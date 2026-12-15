@@ -6,16 +6,23 @@ from __future__ import annotations
 import sys
 import time
 import tkinter as tk
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
+from pathlib import Path
+from tkinter import filedialog
+from typing import Any
 
 from analysis import Explanation, cell_name, explain
-from game import Game, GameStatus
-from generator import Level
+from game import Game, GameStatus, SaveError, dumps, loads
+from generator import PRESETS, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
 CELL = 28
+SAVE_SUFFIX = ".ms4.json"
+MOD = "Command" if sys.platform == "darwin" else "Control"
+MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 NUMBER_COLORS = {
     1: "#6CA6FF",
     2: "#6FCF7F",
@@ -57,7 +64,10 @@ class App:
         self.root.configure(bg=self.theme.background)
         self.root.resizable(False, False)
         self.executor = ThreadPoolExecutor(max_workers=1)
-        self.pending: Future[frozenset[int]] | None = None
+        # Background work (first-click generation, loading). While it is
+        # pending, input is ignored; ``_pending_done`` runs on completion.
+        self.pending: Future[Any] | None = None
+        self._pending_done: Callable[[Future[Any]], None] = lambda _f: None
         self.level = Level.INTERMEDIATE
         self.seed = 0
 
@@ -109,6 +119,13 @@ class App:
                 command=partial(self.new_game, level),
             )
         game_menu.add_separator()
+        game_menu.add_command(
+            label="Save…", accelerator=f"{MOD_LABEL}+S", command=self.save_dialog
+        )
+        game_menu.add_command(
+            label="Open…", accelerator=f"{MOD_LABEL}+O", command=self.open_dialog
+        )
+        game_menu.add_separator()
         game_menu.add_command(label="Quit", command=self.root.destroy)
         menubar.add_cascade(label="Game", menu=game_menu)
         assist = tk.Menu(menubar, tearoff=False)
@@ -129,6 +146,8 @@ class App:
         self.root.config(menu=menubar)
         self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
         self.root.bind("<F2>", lambda _e: self.new_game(self.level))
+        self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
+        self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
 
     def say(self, text: str) -> None:
         """Show text in the explanation panel.
@@ -239,18 +258,128 @@ class App:
             return None
         return self.engine.analyze(self.game.knowledge())
 
+    def save_dialog(self) -> None:
+        """Ask for a file name and save the game there."""
+        if self.pending is not None:
+            return
+        if self.game.generated is None:
+            self.save_to(None)
+            return
+        path = filedialog.asksaveasfilename(
+            parent=self.root,
+            title="Save game",
+            defaultextension=SAVE_SUFFIX,
+            filetypes=[("Minesweeper save", f"*{SAVE_SUFFIX}")],
+        )
+        if path:
+            self.save_to(Path(path))
+
+    def save_to(self, path: Path | None) -> bool:
+        """Save the game, reporting problems in the explanation panel.
+
+        Args:
+            path: Destination file; None only checks that saving is
+                possible.
+
+        Returns:
+            True when the game was written.
+        """
+        try:
+            text = dumps(self.game, time.monotonic())
+        except SaveError as error:
+            self.say(str(error))
+            return False
+        if path is None:
+            return False
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            self.say(f"Could not save: {error}")
+            return False
+        self.say(f"Saved to {path.name}.")
+        return True
+
+    def open_dialog(self) -> None:
+        """Ask for a save file and load it."""
+        if self.pending is not None:
+            return
+        path = filedialog.askopenfilename(
+            parent=self.root,
+            title="Open game",
+            filetypes=[("Minesweeper save", f"*{SAVE_SUFFIX}"), ("All files", "*")],
+        )
+        if path:
+            self.load_from(Path(path))
+
+    def load_from(self, path: Path) -> None:
+        """Load a saved game in the background.
+
+        Loading regenerates and verifies the board, which can take a few
+        seconds; the current game stays until it succeeds.
+
+        Args:
+            path: Save file.
+        """
+        if self.pending is not None:
+            return
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as error:
+            self.say(f"Could not open: {error}")
+            return
+        self._submit(partial(loads, text, time.monotonic()), "Loading…", self._loaded)
+
+    def _loaded(self, future: Future[Any]) -> None:
+        try:
+            game = future.result()
+        except SaveError as error:
+            self.say(str(error))
+            return
+        assert isinstance(game, Game) and game.generated is not None
+        self._install(game)
+        request = game.generated.request
+        for level, preset in PRESETS.items():
+            if (
+                preset.width,
+                preset.height,
+                preset.mines,
+                preset.difficulty,
+            ) == (request.width, request.height, request.mines, request.difficulty):
+                self.level = level
+                break
+        self.say("Game loaded.")
+
+    def _install(self, game: Game) -> None:
+        self.game = game
+        self.autoplay = False
+        grid = game.grid
+        self.canvas.configure(width=grid.width * CELL, height=grid.height * CELL)
+        self.draw()
+
+    def _submit(
+        self,
+        work: Callable[[], Any],
+        message: str,
+        done: Callable[[Future[Any]], None],
+    ) -> None:
+        self.pending = self.executor.submit(work)
+        self._pending_done = done
+        self.status.set(message)
+        self.root.after(30, self._poll)
+
     def new_game(self, level: Level) -> None:
         """Start a fresh game.
+
+        Ignored while background work is pending.
 
         Args:
             level: Difficulty level.
         """
+        if self.pending is not None:
+            return
         self.level = level
         self.seed = time.time_ns()
-        self.game = Game.for_level(level, seed=self.seed)
-        grid = self.game.grid
-        self.canvas.configure(width=grid.width * CELL, height=grid.height * CELL)
-        self.draw()
+        self._install(Game.for_level(level, seed=self.seed))
 
     def cell_at(self, event: tk.Event[tk.Canvas]) -> int | None:
         """Map a mouse event to a cell.
@@ -278,9 +407,11 @@ class App:
         if cell in self.game.revealed:
             self.game.chord(cell, now)
         elif self.game.status is GameStatus.READY:
-            self.pending = self.executor.submit(self.game.reveal, cell, now)
-            self.status.set("Generating a no-guess board…")
-            self.root.after(30, self._poll)
+            self._submit(
+                partial(self.game.reveal, cell, now),
+                "Generating a no-guess board…",
+                lambda future: future.result(),
+            )
             return
         else:
             self.game.reveal(cell, now)
@@ -303,9 +434,9 @@ class App:
         if not self.pending.done():
             self.root.after(30, self._poll)
             return
-        self.pending.result()
-        self.pending = None
-        self.draw()
+        future, self.pending = self.pending, None
+        self._pending_done(future)
+        self.draw(keep_highlight=True)
 
     def _tick(self) -> None:
         if self.pending is None:
