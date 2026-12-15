@@ -107,49 +107,6 @@ def test_difficulty_deficit() -> None:
     assert Difficulty(Tier.T0).floor_met(())
 
 
-def test_resume_round_selection() -> None:
-    from generator.generate import _resume_round
-    from tests.fixtures import ONE_TWO_ONE, ONE_TWO_ONE_CLICK
-
-    oracle = Oracle(ONE_TWO_ONE)
-    result = Solver().solve(oracle.start(ONE_TWO_ONE_CLICK), oracle)
-    # Every cell neighbours the first opening: nothing can be reused.
-    assert _resume_round(result, ONE_TWO_ONE.grid, (1, 1)) is None
-    stuck = Solver(Tier.T0).solve(oracle.start(ONE_TWO_ONE_CLICK), oracle)
-    assert stuck.rounds == ()
-    assert _resume_round(stuck, ONE_TWO_ONE.grid, (1, 1)) is None
-
-
-def test_resumed_solves_equal_fresh_solves() -> None:
-    import random
-
-    from board import Board
-    from generator.generate import _resume_round
-
-    rng = random.Random(5)
-    generated = Generator().generate(_request(Level.INTERMEDIATE, 3))
-    board, click = generated.board, generated.request.first_click
-    solver = Solver(Tier.T1)
-    base = solver.solve(Oracle(board).start(click), Oracle(board))
-    movable = [c for c in board.grid.cells() if c not in base.rounds[0][0].revealed]
-    resumed_some = False
-    for _ in range(60):
-        a = rng.choice(sorted(board.mines))
-        b = rng.choice([c for c in movable if not board.is_mine(c)])
-        swapped = Board(board.grid, board.mines ^ {a, b})
-        oracle = Oracle(swapped)
-        fresh = solver.solve(oracle.start(click), oracle)
-        index = _resume_round(base, board.grid, (a, b))
-        if index is None:
-            continue
-        resumed_some = True
-        resumed = solver.resume(base, index, oracle)
-        assert resumed.steps == fresh.steps
-        assert resumed.status == fresh.status
-        assert resumed.available == fresh.available
-    assert resumed_some
-
-
 @pytest.mark.parametrize("level", (Level.EXPERT, Level.MASTER))
 def test_expert_and_master_generation(level: Level) -> None:
     for seed in range(max(2, SEEDS // 5)):

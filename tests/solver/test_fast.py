@@ -1,0 +1,116 @@
+"""Parity between the Numba FastSolver and the Python Solver.
+
+CI also runs this module with NUMBA_DISABLE_JIT=1 to measure the
+kernel's coverage (see tools/ci.py).
+"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+from hypothesis import assume, given
+from hypothesis import strategies as st
+
+from board import Board, Grid
+from solver import Oracle, Rule, Solver, Tier
+from solver.fast import FastSolver
+from tests.strategies import boards
+
+Summary = tuple[int, bool, tuple[int, ...], int, frozenset[int], frozenset[int]]
+
+
+def python_summary(board: Board, click: int, tier: Tier, cap: int) -> Summary:
+    oracle = Oracle(board)
+    result = Solver(tier, region_cap=cap).solve(oracle.start(click), oracle)
+    by_tier = [0, 0, 0, 0]
+    for step in result.steps:
+        by_tier[step.tier] += 1
+    overlap = sum(1 for step in result.steps if step.rule is Rule.OVERLAP)
+    state = result.state
+    return (
+        len(state.revealed) + len(state.mines),
+        result.solved,
+        tuple(by_tier),
+        overlap,
+        state.unknown,
+        state.frontier(),
+    )
+
+
+def fast_summary(board: Board, click: int, tier: Tier, cap: int) -> Summary:
+    score = FastSolver(board.grid, tier, cap).score(board.mines, click)
+    return (
+        score.decided,
+        score.solved,
+        score.steps_by_tier,
+        score.overlap_steps,
+        score.unknown,
+        score.frontier,
+    )
+
+
+@given(
+    boards(max_width=7, max_height=7, max_density=0.3),
+    st.sampled_from(list(Tier)),
+    st.integers(1, 40),
+    st.randoms(use_true_random=False),
+)
+def test_parity_on_random_boards(
+    board: Board, tier: Tier, cap: int, rng: random.Random
+) -> None:
+    safe = [c for c in board.grid.cells() if not board.is_mine(c)]
+    assume(safe)
+    click = rng.choice(safe)
+    assert fast_summary(board, click, tier, cap) == python_summary(
+        board, click, tier, cap
+    )
+
+
+@pytest.mark.parametrize(
+    ("width", "height", "mines", "seed"),
+    [(16, 16, 40, 1), (16, 16, 40, 2), (30, 16, 99, 3), (30, 16, 99, 4)],
+)
+def test_parity_on_full_size_layouts(
+    width: int, height: int, mines: int, seed: int
+) -> None:
+    rng = random.Random(seed)
+    grid = Grid(width, height)
+    click = grid.cell(width // 2, height // 2)
+    protected = {click, *grid.neighbors(click)}
+    layout = rng.sample([c for c in grid.cells() if c not in protected], mines)
+    board = Board(grid, frozenset(layout))
+    for tier in Tier:
+        assert fast_summary(board, click, tier, 40) == python_summary(
+            board, click, tier, 40
+        )
+
+
+def test_global_count_fills_or_clears_pockets() -> None:
+    # 5x1, opened cell 0 shows 1. With one mine the pocket (cells 2-4) is
+    # safe; with four mines every unknown cell is a mine.
+    grid = Grid(5, 1)
+    for layout in ({1}, {1, 2, 3, 4}):
+        board = Board(grid, frozenset(layout))
+        expected = python_summary(board, 0, Tier.T3, 40)
+        assert fast_summary(board, 0, Tier.T3, 40) == expected
+        assert expected[1]
+
+
+def test_global_count_cannot_split_a_coin_flip() -> None:
+    # 2x2 with one mine, click opposite: every unknown cell touches the
+    # clue, so T3 runs with no off-frontier cells and decides nothing.
+    board = Board(Grid(2, 2), frozenset({0}))
+    expected = python_summary(board, 3, Tier.T3, 40)
+    assert fast_summary(board, 3, Tier.T3, 40) == expected
+    assert not expected[1]
+
+
+def test_score_views() -> None:
+    grid = Grid(3, 3)
+    board = Board(grid, frozenset({0, 2}))
+    score = FastSolver(grid, Tier.T0).score(board.mines, 7)
+    assert not score.solved
+    assert score.unknown == {0, 1, 2}
+    assert score.frontier == {0, 1, 2}
+    assert score.steps_by_tier == (0, 0, 0, 0)

@@ -7,7 +7,8 @@ from dataclasses import dataclass
 from analysis import ProofMetrics, proof_metrics
 from board import Board, Grid, OpeningPolicy, protected_cells
 from proof import ProofChecker
-from solver import KnowledgeState, Oracle, Proof, Solver, SolveResult
+from solver import Oracle, Proof, Solver, SolveResult
+from solver.fast import FastScore, FastSolver
 
 from .difficulty import Difficulty
 
@@ -110,14 +111,16 @@ class Generator:
         protected = protected_cells(grid, request.first_click, request.policy)
         candidates = [c for c in grid.cells() if c not in protected]
         solver = Solver(request.difficulty.max_tier)
+        fast = FastSolver(grid, request.difficulty.max_tier)
         counters = {"repairs": 0, "solves": 0}
 
         for attempt in range(self._max_reseeds + 1):
             rng = random.Random(f"{request.seed}:{attempt}")
             mines = set(rng.sample(candidates, request.mines))
-            board, result = self._search(grid, mines, request, solver, rng, counters)
-            if result is None:
+            found = self._search(grid, mines, request, solver, fast, rng, counters)
+            if found is None:
                 continue
+            board, result = found
             proof = Proof(request.first_click, result.steps)
             self._checker.check(board, proof, request.policy)
             stats = GenerationStats(
@@ -137,38 +140,34 @@ class Generator:
         mines: set[int],
         request: GenerationRequest,
         solver: Solver,
+        fast: FastSolver,
         rng: random.Random,
         counters: dict[str, int],
-    ) -> tuple[Board, SolveResult | None]:
+    ) -> tuple[Board, SolveResult] | None:
         """Local search over layouts: first solvability, then the floor.
 
-        A layout is scored by ``(cells decided, -floor deficit)``.
-        Stuck layouts get frontier repairs; solved layouts below the
-        floor get hardening swaps. Better moves are kept; when a whole
-        candidate list holds no better move, one equal move is taken to
-        cross plateaus. Returns ``None`` as the result when the budget
-        runs out.
+        A layout is scored by ``(cells decided, -floor deficit)``, computed
+        by the Numba ``FastSolver``, which reproduces ``Solver`` exactly
+        (enforced by parity tests). Stuck layouts get frontier repairs;
+        solved layouts below the floor get hardening swaps. Better moves
+        are kept; when a whole candidate list holds no better move, one
+        equal move is taken to cross plateaus. The chosen layout is then
+        solved once by the Python ``Solver`` to build its proof. Returns
+        None when the budget runs out.
         """
         difficulty = request.difficulty
         protected = protected_cells(grid, request.first_click, request.policy)
         movable = [c for c in grid.cells() if c not in protected]
 
-        def evaluate(
-            layout: set[int],
-            base: SolveResult | None = None,
-            swap: tuple[int, int] = (-1, -1),
-        ) -> tuple[Board, SolveResult, tuple[int, int]]:
+        def evaluate(layout: set[int]) -> tuple[FastScore, tuple[int, int]]:
             counters["solves"] += 1
-            board = Board(grid, frozenset(layout))
-            oracle = Oracle(board)
-            index = None if base is None else _resume_round(base, grid, swap)
-            if base is not None and index is not None:
-                result = solver.resume(base, index, oracle)
-            else:
-                result = solver.solve(oracle.start(request.first_click), oracle)
-            return board, result, (_known(result), -difficulty.deficit(result.steps))
+            result = fast.score(layout, request.first_click)
+            deficit = difficulty.deficit_from_counts(
+                result.steps_by_tier, result.overlap_steps
+            )
+            return result, (result.decided, -deficit)
 
-        board, result, score = evaluate(mines)
+        result, score = evaluate(mines)
         budget = self._repair_factor * max(1, request.mines)
         while not (result.solved and score[1] == 0):
             if result.solved:
@@ -177,60 +176,33 @@ class Generator:
                 moves = _repair_moves(result, mines, movable, rng)[
                     : self._moves_per_round
                 ]
-            sideways: tuple[set[int], Board, SolveResult, tuple[int, int]] | None = None
+            sideways: tuple[set[int], FastScore, tuple[int, int]] | None = None
             accepted = False
             for a, b in moves:
                 if budget == 0:
-                    return board, None
+                    return None
                 budget -= 1
                 counters["repairs"] += 1
                 trial = mines ^ {a, b}
-                trial_board, trial_result, trial_score = evaluate(trial, result, (a, b))
+                trial_result, trial_score = evaluate(trial)
                 if trial_score > score:
-                    mines, board, result, score = (
-                        trial,
-                        trial_board,
-                        trial_result,
-                        trial_score,
-                    )
+                    mines, result, score = trial, trial_result, trial_score
                     accepted = True
                     break
                 if trial_score == score and sideways is None:
-                    sideways = (trial, trial_board, trial_result, trial_score)
+                    sideways = (trial, trial_result, trial_score)
             if not accepted:
                 if sideways is None:
-                    return board, None
-                mines, board, result, score = sideways
-        return board, result
+                    return None
+                mines, result, score = sideways
 
-
-def _resume_round(result: SolveResult, grid: Grid, swap: tuple[int, int]) -> int | None:
-    """Find the latest round a swap cannot have influenced.
-
-    A swap changes the status of its two cells and the clues of their
-    neighbours. A round whose starting state has opened none of those
-    cells and proven neither swapped cell a mine sees identical
-    constraints, so a fresh solve would repeat it exactly. Returns the
-    last round before the first affected one, or None when even the
-    first round is affected.
-    """
-    a, b = swap
-    touched = {a, b, *grid.neighbors(a), *grid.neighbors(b)}
-
-    def affected(state: KnowledgeState) -> bool:
-        return bool(touched.intersection(state.revealed) or state.mines & {a, b})
-
-    for index, (state, _) in enumerate(result.rounds):
-        if affected(state):
-            return index - 1 if index > 0 else None
-    if result.rounds and affected(result.state):
-        return len(result.rounds) - 1
-    return None
-
-
-def _known(result: SolveResult) -> int:
-    state = result.state
-    return len(state.revealed) + len(state.mines)
+        board = Board(grid, frozenset(mines))
+        oracle = Oracle(board)
+        solved = solver.solve(oracle.start(request.first_click), oracle)
+        assert solved.solved and difficulty.floor_met(solved.steps), (
+            "FastSolver disagrees with Solver"
+        )
+        return board, solved
 
 
 def _hardening_moves(
@@ -249,7 +221,7 @@ def _hardening_moves(
 
 
 def _repair_moves(
-    result: SolveResult, mines: set[int], movable: list[int], rng: random.Random
+    result: FastScore, mines: set[int], movable: list[int], rng: random.Random
 ) -> list[tuple[int, int]]:
     """List mine-count-preserving swaps around the stuck cells.
 
@@ -259,10 +231,10 @@ def _repair_moves(
     away from the frontier (no opened clue changes there), then other
     stuck cells, then any movable cell.
     """
-    state = result.state
-    frontier = state.frontier()
-    stuck = sorted(frontier or state.unknown)
-    interior = sorted(state.unknown - frontier)
+    unknown = result.unknown
+    frontier = result.frontier
+    stuck = sorted(frontier or unknown)
+    interior = sorted(unknown - frontier)
     rng.shuffle(stuck)
     moves: list[tuple[int, int]] = []
     for cell in stuck:

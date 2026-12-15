@@ -1,0 +1,11 @@
+# Coverage settings for the JIT-disabled run of tests/solver/test_fast.py
+# (see tools/ci.py). The normal run omits solver/fast.py because jitted
+# code is invisible to coverage; this run measures it as plain Python.
+[tool.coverage.run]
+branch = true
+data_file = ".coverage.jit"
+
+[tool.coverage.report]
+include = ["solver/fast.py"]
+show_missing = true
+fail_under = 100

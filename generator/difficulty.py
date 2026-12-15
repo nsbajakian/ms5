@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 
@@ -40,8 +41,23 @@ class Difficulty:
             Missing top-tier steps plus missing Overlap steps; 0 when
             the floor is met.
         """
-        top = sum(1 for step in steps if step.tier == self.max_tier)
+        by_tier = [0, 0, 0, 0]
+        for step in steps:
+            by_tier[step.tier] += 1
         overlap = sum(1 for step in steps if step.rule is Rule.OVERLAP)
+        return self.deficit_from_counts(by_tier, overlap)
+
+    def deficit_from_counts(self, steps_by_tier: Sequence[int], overlap: int) -> int:
+        """Measure the floor deficit from step counts alone.
+
+        Args:
+            steps_by_tier: Number of steps at each tier, indexed by tier.
+            overlap: Number of Overlap steps.
+
+        Returns:
+            Missing top-tier steps plus missing Overlap steps.
+        """
+        top = steps_by_tier[self.max_tier]
         return max(0, self.min_top_steps - top) + max(0, self.min_overlap - overlap)
 
     def floor_met(self, steps: tuple[ProofStep, ...]) -> bool:
