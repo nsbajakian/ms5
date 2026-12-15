@@ -1,0 +1,82 @@
+# Minesweeper 4.0
+
+A no-guess Minesweeper. Every board can be solved from the first click
+by pure deduction, and ships with a proof: an ordered list of
+deductions that an independent checker verifies against the board
+before you see it.
+
+Five levels (Beginner to Master) differ in the reasoning they require,
+from single clues up to the global mine count. Hints explain each
+deduction in plain language, and an optional overlay shows the exact
+mine probability of every hidden cell.
+
+## Requirements
+
+- Python 3.14 with Tk. On macOS with Homebrew:
+
+  ```bash
+  brew install python@3.14 python-tk@3.14
+  ```
+
+## Setup
+
+```bash
+python3.14 -m venv .venv
+```
+
+```bash
+source .venv/bin/activate
+```
+
+```bash
+pip install -e ".[dev]"
+```
+
+## Run
+
+```bash
+python main.py
+```
+
+| Action | Control |
+|---|---|
+| Open a cell | Left click |
+| Flag a cell | Right click, or Ctrl-click |
+| Open a number's unflagged neighbours (chord) | Left click the number |
+| New game (same level) | F2, or the Game menu for any level |
+| Probability overlay | P |
+| Hint | H |
+| Auto step / auto play | A / Shift+A |
+| Step-by-step proof | Assist > Show proof… |
+
+## Development
+
+Run the full CI sequence (docstring audit, `ruff format --check`,
+`ruff check`, `mypy --strict`, `pytest` with 100% statement and branch
+coverage):
+
+```bash
+python tools/ci.py
+```
+
+Benchmark generation across levels and seeds:
+
+```bash
+python tools/benchmark.py --seeds 100 --out docs/benchmarks.md
+```
+
+## Layout
+
+| Package | Purpose |
+|---|---|
+| `board/` | Grid geometry, mine layout, clues, opening policies |
+| `solver/` | Constraints, deduction rules (tiers T0–T3), enumeration, probabilities, proof types |
+| `proof/` | Independent proof checker and proof hashing |
+| `generator/` | Solver-guided board generation and difficulty presets |
+| `analysis/` | Metrics, proof graph, plain-language explanations |
+| `game/` | Pure game rules, hints, auto-solver, save/load |
+| `ui/` | Tkinter front end |
+| `analytics/` | Benchmarks |
+| `tools/` | CI runner, docstring audit, benchmark script |
+
+Design, roadmap and status: [overall_plan.md](overall_plan.md).
