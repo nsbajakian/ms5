@@ -1,1803 +1,614 @@
 
-# Minesweeper 4.0 Master Plan
-### Proof-First, No-Guess, Fully Featured Minesweeper
+# Minesweeper 4.0 Master Plan (Revision 2)
+### No-Guess, Proof-Certified, Fully Featured Minesweeper
+
+---
+
+# About This Revision
+
+Revision 1 of this plan marked M1–M15 complete. A code review on
+2026-12-15 found that the delivered library does not meet the plan's
+central goals, even though the original suite reported 100% coverage:
+
+- The board generator cannot produce a board of any practical size.
+  Realization enumerates every cell of the board (2^(width·height)).
+- The no-guess verifier always passes, because nothing ever populates
+  the set of unresolved cells.
+- Deductions never feed back into the constraints, so multi-step
+  reasoning (the heart of a proof) is never found.
+- The probability engine treats the global mine count as the frontier
+  mine count and ignores off-frontier cells. Real positions yield zero
+  models.
+- Enumeration is brute force over all variables. Region decomposition
+  and the cache are computed but never used for speed.
+- The playable prototype (`main.py`) shares no code with the library.
+
+The lesson for testing: coverage measures which lines ran, not whether
+their answers were right. Revision 2 requires that every solver,
+enumeration and probability result be checked against an independent
+brute-force oracle on small inputs (see Testing Strategy).
+
+Revision 2 also replaces two founding assumptions of Revision 1 that do
+not hold for Minesweeper (next section). All milestone status is reset;
+the new roadmap reuses the parts of the existing code that are correct.
+
+`generator_plan.md` is superseded by this document.
 
 ---
 
 # Vision
 
-Create a modern Minesweeper implementation where:
+A modern Minesweeper where:
 
-- Every generated board is intentionally constructed.
-- No board is created randomly and certified afterward.
-- Every solvable board has an explicit proof of solvability.
-- The solver, generator, probability engine, UI, analytics, and testing systems all share the same mathematical foundation.
-- Exact global mine count is respected.
-- First click is guaranteed safe.
-- Difficulty is controlled by proof complexity, not randomness.
+- Every board is solvable without guessing from the first click.
+- Every published board ships with a proof: an ordered list of
+  deductions that an independent checker verifies against the board.
+- The exact global mine count is respected.
+- The first click is always safe and, by default, opens an area.
+- Difficulty is controlled by the kind of reasoning a board requires,
+  not by mine density alone.
+- Solver, generator, hints, explanations, probability view and auto-solver
+  all share one constraint model and one rule engine.
+- Generation is deterministic for a given seed and bounded in time.
 
 ---
 
-# Core Design Philosophy
+# Why "Proof First, Then Realize" Does Not Work
 
-Current generators typically do:
+Revision 1 proposed: construct an abstract proof (sets of cells with
+mine totals), then search for a mine layout that realizes it. This
+fails for three structural reasons.
+
+1. **Constraints are not free choices.** A clue is fixed by the mine
+   layout: it is the number of mines among the 8 neighbours of a
+   revealed cell. An arbitrary system of "these cells hold k mines"
+   statements generally has no layout on a grid that produces exactly
+   those clues, and nothing else. Finding one is a search over layouts
+   that is at least as hard as the original problem.
+2. **Proofs depend on what is revealed.** Which constraints exist
+   depends on which cells are open. Proving a cell safe opens it,
+   which creates a new clue, and zeros cascade. A proof is therefore
+   bound to a specific layout. It cannot come before the layout.
+3. **Realization cost.** Any realizer that treats cells as free
+   variables faces 2^(cells) layouts. Pruning helps only once real
+   clue geometry is known, which brings us back to point 1.
+
+## Replacement: Solver-Guided Construction
+
+The board and its proof are built together:
 
 ```text
-Generate board
+Seeded layout (first-click area protected)
     ->
-Try to solve board
+Solve from the first click with the allowed rule tiers
+    -> solved: emit the proof
+    -> stuck:  apply a local, mine-count-preserving repair, re-solve
     ->
-Accept or reject
-```
-
-The new system does:
-
-```text
-Construct proof
+Independent proof check
     ->
-Realize proof as mines
-    ->
-Compute clues
-    ->
-Verify proof
-    ->
-Publish board
+Publish board + proof + metrics
 ```
 
-The proof becomes the source of truth.
+This keeps what Revision 1 actually cared about:
 
-The minefield becomes a realization of that proof.
+- The proof is still the product: no board is published without a
+  proof that verifies independently.
+- No blind "generate and hope" loop. The solver tells the generator
+  exactly where it is stuck, and repairs target that spot.
+- Mine count is exact and the first click is safe by construction.
+
+What it changes, stated plainly: generation is a guided local search.
+It has a hard budget. Exhausting the budget triggers a bounded reseed,
+which is counted and reported as a metric. At standard densities
+(≤ ~21%, i.e. Expert 99/480) reseeds should be rare; benchmarks must
+confirm this.
 
 ---
 
-# High-Level Architecture
+# Architecture
+
+## Packages
 
 ```text
-project/
-
-    board/
-    generator/
-    solver/
-    probability/
-    ui/
-    analytics/
-    tests/
+board/        Grid geometry, mine layout, clues, opening area
+solver/       Constraints, rule engine, enumeration, probability
+proof/        ProofStep, Proof, independent ProofChecker
+generator/    Solver-guided construction, repairs, difficulty control
+analysis/     Read-only: metrics, proof graph, explanations
+game/         Pure game state: reveal, flag, chord, win/loss, save/load
+ui/           Tkinter front end (thin; all logic lives in game/)
+analytics/    Benchmarks
+tools/        Docstring audit, benchmark runner
+tests/        Mirrors the package tree
 ```
+
+## Dependency Direction
+
+```text
+board  <-  solver  <-  proof  <-  generator  <-  game  <-  ui
+                          ^                        ^
+                       analysis  -----------------'
+analytics may import anything; nothing imports analytics.
+```
+
+- `solver` never imports `generator`, `game` or `ui`.
+- `analysis` is read-only. It never mutates proofs, boards or state.
+- Probability lives in `solver`, because it is a consumer of
+  enumeration. It never influences generation.
+- Architecture tests enforce these edges by inspecting imports.
+
+## Cell Identity
+
+A cell is an `int` id `y * width + x`. `Grid(width, height)` owns
+coordinate conversion and precomputed neighbour tuples. No other module
+does `% width` arithmetic.
 
 ---
 
-# System Layers
+# Core Model
 
-```text
-UI
- |
-Gameplay
- |
-Probability Engine
- |
-Solver
- |
-Proof System
- |
-Generator
- |
-Mine Realizer
-```
+## Board and Views
 
-All components consume the same constraint framework.
+- `Board`: grid, frozen mine set, clue array. Immutable.
+- `KnowledgeState`: what is known at a point in solving:
+  revealed safe cells (with their clues), proven mines, total mines.
+  Immutable; updates return new instances.
+- `Oracle`: wraps a `Board` and reveals a cell's clue (including zero
+  cascades) when the solver proves the cell safe. Used by generator,
+  verifier and auto-solver. The game uses the player's real reveals.
 
----
+## Constraints
 
-# Generator Architecture
+`Constraint(cells: frozenset[int], mines: int, source: Source)`, where
+`source` records provenance: a revealed cell, the global count, or a
+derivation.
 
-## Phase 1: Proof Construction
+Constraint extraction from a `KnowledgeState`:
 
-The generator creates deduction sequences.
+- Each revealed cell with unknown neighbours gives
+  `{unknown neighbours} = clue − (proven mines among its neighbours)`.
+- The global constraint is
+  `{all unknown cells} = total mines − proven mines`.
+- Reduction: substitute known cells, drop empty constraints, merge
+  duplicates. A contradiction (negative total, or total > size) raises
+  `ContradictionError`, which during generation means a bug.
 
-Example:
-
-```text
-Step 1:
-A B C = 0
-
-Step 2:
-D E = 2
-
-Step 3:
-Subset deduction
-
-Step 4:
-Overlap deduction
-```
-
-Output:
-
-```python
-Proof
-```
-
-No board exists yet.
+The existing `Constraint` and `ConstraintSystem` are kept and extended
+with `source` and `reduce(known_safe, known_mines)`.
 
 ---
 
-## Phase 2: Proof Expansion
+# Rule Engine
 
-Add valid proof steps until targets are reached.
+Rules are grouped into tiers. Each rule is a pure function from the
+reduced constraint system to zero or more `Deduction`s:
+`(rule, tier, premises, safe cells, mine cells)`. Premises are the exact
+constraints used, so every deduction can be explained and checked.
 
-Possible targets:
+| Tier | Rules | Scope |
+|------|-------|-------|
+| T0 | Zero, Full | One constraint |
+| T1 | Pair: subset and overlap, using bound reasoning | Two constraints sharing cells |
+| T2 | Local enumeration: a cell fixed in every model of a connected region | One region, size ≤ `region_cap` |
+| T3 | Global count: region model-count tables combined with the off-frontier cells and the remaining mine total | Whole board |
+
+Notes:
+
+- Subset is the special case of the pair rule. One implementation; the
+  reported rule name (`Subset` or `Overlap`) records which case fired.
+- The pair rule considers each unordered pair once. This removes the
+  duplicate steps produced by the old code.
+- No SAT, CDCL or clause learning. T2/T3 use exact backtracking (see
+  Enumeration). Revision 1's optional "L5 SAT layer" is dropped.
+
+## Propagation to a Fixpoint
 
 ```text
-proof_depth
-deduction_count
-forced_cells
-opened_cells
-difficulty_score
+loop:
+    reduce constraints with all known cells
+    find deductions at the lowest tier that yields any
+    if none at any allowed tier: stop (solved or stuck)
+    record one Proof step per deduction
+    apply: mark mines; reveal safe cells through the Oracle
+           (new clues and zero cascades enter the state)
 ```
 
-Output:
-
-```python
-CompletedProof
-```
+- Lowest tier first keeps proofs as simple as possible and makes the
+  tier mix a faithful difficulty signal.
+- Within a tier, deterministic order: sorted by smallest premise cell.
+- Output: `SolveResult(status, proof, final_state, metrics)`, where
+  status is `SOLVED` or `STUCK` (with the stuck frontier).
 
 ---
 
-## Phase 3: Mine Realization
-
-Convert proof constraints into a legal mine layout.
-
-Requirements:
-
-```text
-Exact mine count
-First click opening
-No contradictions
-Constraint completeness
-```
-
-Output:
-
-```python
-MineLayout
-```
-
----
-
-## Phase 4: Board Creation
-
-Generate clues from mine locations.
-
-```text
-MineLayout
-    ->
-Clues
-    ->
-Board
-```
-
----
-
-## Phase 5: Verification
-
-Solver replays the proof.
-
-Must verify:
-
-```text
-All deductions valid
-No contradictions
-Mine count correct
-Board solvable
-```
-
-A failure is a generator bug.
-
-Not a normal generation outcome.
-
----
-
-# Generator Modules
-
-```text
-
-generator/
-    construction/
-        board_construction.py
-        opening_constraints.py
-
-    expansion/
-        branching_factor.py
-        difficulty_targets.py
-        proof_expander.py
-        proof_expansion_strategy.py
-        proof_objectives.py
-
-    realization/
-        proof_realizer.py
-        global_mine_realizer.py
-
-    rules/
-        proof_builder.py
-        proof_templates.py
-
-    verification/
-        board_verifier.py
-
-    proof.py
-    proof_generator.py
-    proof_state.py
-    proof_step.py
-
-```
-
----
-
-# Proof System
-
-## ProofStep
-
-```python
-@dataclass
-class ProofStep:
-    rule: str
-    inputs: tuple[int, ...]
-    outputs: tuple[int, ...]
-```
-
----
-
-## Proof Object
-
-```python
-@dataclass
-class Proof:
-    steps: list[ProofStep]
-```
-
----
-
-## Supported Rules
-
-### Fundamental Rules
-
-```text
-Zero
-Full
-```
-
-### Set Logic
-
-```text
-Subset
-Overlap
-```
-
-### Frontier Logic
-
-```text
-Forced Mine
-Forced Safe
-```
-
-### Enumeration
-
-```text
-Unique Model
-Model Elimination
-```
-
-### Advanced
-
-```text
-Region Decomposition
-Global Mine Count
-Component Combination
-```
-
----
-
-# Solver Architecture
-
-The solver becomes a replay engine.
-
-Goal:
-
-```text
-Validate proofs.
-Solve boards.
-Provide probability analysis.
-```
-
----
-
-## Solver Levels
-
-### L0
-
-```text
-Zero Rule
-Full Rule
-```
-
----
-
-### L1
-
-```text
-Subset Rule
-Overlap Rule
-```
-
----
-
-### L2
-
-```text
-Region Enumeration
-```
-
----
-
-### L3
-
-```text
-Global Mine Count Integration
-```
-
----
-
-### L4
-
-```text
-Full Exact Frontier Enumeration
-```
-
----
-
-### L5 (Optional)
-
-```text
-SAT/CDCL Layer
-```
-
-Not required for generation.
-
-Only for experimentation.
-
----
-
-# Remove Synthetic Generation
-
-Completely remove:
-
-```text
-build_best_proof()
-
-build_seed_constraints()
-
-build_constraint_family()
-
-build_synthetic_frontier()
-
-synthetic_to_constraints()
-```
-
-These create arbitrary constraint systems.
-
-The new architecture should never invent constraints without proof intent.
-
----
-
-# Model Enumeration
-
-Replace CDCL-driven enumeration.
-
-Use:
-
-```text
-Pure CSP Enumeration
-```
-
-Features:
-
-```text
-Constraint propagation
-Region decomposition
-Exact model enumeration
-Caching
-```
-
-No:
-
-```text
-Nogoods
-Clause learning
-Backjumping
-First-UIP
-```
-
-Generation should not depend on SAT-learning machinery.
+# Enumeration
+
+Used by T2, T3, probability and hints.
+
+- **Regions.** Split frontier constraints (global excluded) into
+  connected components by shared cells. The existing `RegionDecomposer`
+  is kept.
+- **Per-region backtracking.** Order cells by constraint degree.
+  Propagate bounds at each node; prune when any constraint becomes
+  impossible.
+- **Count tables.** For each region, map each mine total k to:
+  number of models, and per-cell mine counts across those models.
+  Exact Python ints.
+- **Global combination.** Convolve the region tables. Weight each
+  combination by C(U, M − k), where U is the number of off-frontier
+  unknown cells, M the remaining mines and k the frontier mine total.
+  This is exact, and is what Revision 1's engine got wrong.
+- **Cache.** Key a region's table by its canonical constraint set only.
+  The global count is applied after lookup, so one table serves every
+  mine total. LRU with a fixed limit.
+- **Cap.** Regions above `region_cap` cells (default 40; tuned by
+  benchmark) are not enumerated. T2 skips them; probability reports
+  them as `APPROXIMATE` or `UNAVAILABLE` rather than hanging.
 
 ---
 
 # Probability Engine
 
-Probability becomes a read-only consumer.
+Read-only. Built from enumeration tables.
 
-Never influences generation.
-
----
-
-## Features
-
-```text
-Exact probabilities
-Exact region statistics
-Entropy maps
-Mine likelihood maps
-```
+- Exact mine probability for every unknown cell, including one shared
+  value for all off-frontier cells. Stored as `Fraction`, exposed as
+  `float`.
+- Forced safe / forced mine sets: cells at probability 0 or 1.
+- Shannon entropy per cell, using the existing `entropy()` helper.
+- Total model count (big int) and per-region statistics.
+- An inconsistent state raises `ContradictionError`. Revision 1 instead
+  returned zeros silently.
 
 ---
 
-## UI Integration
+# Proofs and Independent Checking
 
-Can render:
+- `ProofStep(rule, tier, premises, safe, mines)`
+- `Proof(steps)` plus the generation inputs (size, mines, first click,
+  opening policy, seed, generator version).
 
-```text
-Safe %
-Mine %
-Entropy
-Forced deductions
-```
+`ProofChecker` is the trust anchor. It is deliberately simple and
+shares no code with the rule engine or enumeration beyond `Board`,
+`Grid` and the constraint model. Given a board and a proof, it:
 
----
+1. Replays from the first click: reveal, cascade, then step by step.
+2. For each step, confirms every premise is a real, correctly reduced
+   constraint of the current state.
+3. Confirms each conclusion holds in every assignment of the premises'
+   cells. Brute force for small premise sets, plain backtracking
+   otherwise. T3 steps are checked with the global-count formula
+   computed directly.
+4. Confirms that at the end every safe cell is revealed and every mine
+   proven.
 
-# Difficulty System
-
-Difficulty derives from proof metrics.
-
-Not mine density.
-
----
-
-## Metrics
-
-```text
-proof_depth
-deduction_count
-forced_cells
-region_count
-enumeration_steps
-branching_factor
-
-Definition:
-Average number of valid proof-expansion candidates
-available at each expansion step.
-```
+No board reaches a player unless its proof passes. A failure is a bug
+and fails the test suite; it is never a normal generation outcome.
 
 ---
 
-## Difficulty Levels
+# Generator
 
-### Beginner
+## Inputs
 
-```text
-Mostly Zero/Full
-```
+`GenerationRequest(width, height, mines, first_click, opening_policy,
+difficulty, seed)`
 
-### Intermediate
+Opening policies:
 
-```text
-Subset deductions
-```
+- `SAFE_CELL`: the clicked cell is safe.
+- `OPENING` (default): the clicked cell is a zero, so its 3×3
+  neighbourhood is mine-free and cascades.
 
-### Advanced
+Mine counts that cannot fit outside the protected area are rejected up
+front.
 
-```text
-Overlap deductions
-```
+## Algorithm
 
-### Expert
+1. Seeded `random.Random(seed)`; no module-level randomness anywhere.
+2. Place mines uniformly outside the protected area.
+3. Solve with the tiers the difficulty allows.
+4. If solving gets stuck, repair:
+   - Pick a stuck region. Candidate moves swap a mine between a stuck
+     frontier cell and an off-frontier unknown cell. This keeps the
+     mine count exact and never touches the protected area.
+   - Prefer swaps that make some stuck constraint trivially decidable
+     (total 0 or total = size).
+   - Re-solve. Keep the move if the number of resolved cells increases;
+     otherwise revert and try the next candidate.
+   - Each request has a repair budget (default 10 × mines). If it is
+     exhausted, reseed deterministically from the request seed and
+     record a reseed. Raise `GenerationFailed` after a small reseed
+     limit.
+5. Once solved, enforce the difficulty floor (below).
+6. Run `ProofChecker`, then publish
+   `GeneratedBoard(board, proof, metrics)`.
 
-```text
-High overlap complexity
-```
+Re-solving from scratch after each repair is the baseline. Reusing the
+unaffected proof prefix is a later optimization (R9) and must produce
+identical output.
 
-### Master
+## Difficulty Control
 
-```text
-Large proof depth
-```
+- **Ceiling:** the tiers allowed to the solver during generation. A
+  board generated with tiers ≤ T is solvable with tiers ≤ T, by
+  construction.
+- **Floor:** a solved proof must use its top tier at least `min_steps`
+  times. A board that is too easy gets targeted hardening repairs
+  (swaps that break a lower-tier deduction while keeping the board
+  solvable at tier T), then a reseed if needed.
+
+| Level | Allowed tiers | Floor | Typical size / mines |
+|-------|---------------|-------|----------------------|
+| Beginner | T0 | — | 9×9 / 10 |
+| Intermediate | T0–T1 | ≥ 3 T1 steps | 16×16 / 40 |
+| Advanced | T0–T1 | ≥ 10 T1 steps, ≥ 3 overlap | 16×16 / 40 |
+| Expert | T0–T2 | ≥ 2 T2 steps | 30×16 / 99 |
+| Master | T0–T3 | ≥ 1 T3 step | 30×16 / 99 |
+
+Floors are starting values, calibrated in R8 from benchmark data.
+Custom sizes and densities are allowed for any level.
+
+---
+
+# Metrics
+
+Every metric has one definition, computed in `analysis`:
+
+- `steps_by_tier`, `steps_by_rule`, `max_tier`
+- `deduction_count`: cells resolved by deduction, excluding cascades
+- `proof_depth`: longest dependency chain in the proof graph (the single
+  definition; Revision 1 had two conflicting ones)
+- `mean_available_deductions`: average number of deductions available
+  at each solver round (replaces the unused "branching factor")
+- `repairs`, `reseeds`, `generation_ms`
+- `enumeration_nodes`, `max_region_size`, `cache_hits` / `cache_misses`
+
+Difficulty score = a weighted sum of `steps_by_tier` and
+`proof_depth`. Weights are calibrated in R8.
 
 ---
 
 # Game Features
 
-## Classic Play
+All game rules live in `game/` as pure, fully tested code. `ui/` only
+draws and forwards input.
+
+- **Classic play.** Reveal, flag, chord, restart, win/loss detection,
+  mine counter, timer (time supplied by the caller), board presets.
+- **Hint.** Run the solver on the player's current view (revealed cells
+  only; player flags are ignored because they may be wrong). Return the
+  lowest-tier available deduction. If the player has wrongly flagged a
+  cell the deduction relies on, say so.
+- **Explain move.** Show the premises as highlighted cells with their
+  constraints, the rule, and the conclusion in plain language.
+- **Probability overlay.** Mine % per unknown cell from the probability
+  engine. Shows "approximate" when a region exceeds the cap.
+- **Proof viewer.** Step list with board highlighting. A graph view uses
+  the existing `ProofGraph` and is optional polish.
+- **Auto-solver.** Step, or play automatically, using the same solver.
+  Replays the published proof.
+- **Save / load.** JSON holding size, mines, layout, revealed, flags,
+  elapsed time, difficulty, seed and a proof hash. Loading checks the
+  proof hash against the regenerated proof.
+
+UI notes: Tkinter, cross-platform. Platform-specific touches (such as
+the Windows dark title bar) are behind a platform check. Window title
+and theme are configuration values.
+
+---
+
+# Engineering Standards
+
+## Tooling
+
+- Python 3.14+ (`target-version = "py314"`).
+- `ruff check` and `ruff format`. Ruff's formatter replaces Black, so
+  there is one formatter.
+- `mypy --strict`.
+- `pytest` with `pytest-cov` and `hypothesis`.
+- Coverage: 100% statement and 100% branch, enforced with
+  `fail_under = 100`. `ui/` is excluded from coverage: it must stay a
+  thin layer, and everything testable lives in `game/`.
+
+## CI Sequence
 
 ```text
-Left click
-Right click
-Chord click
-Restart
-```
-
----
-
-## Probability Mode
-
-```text
-Exact probabilities
-Safe percentages
-Mine percentages
-```
-
----
-
-## Hint Mode
-
-Provide:
-
-```text
-Safe move
-Forced mine
-Proof explanation
-```
-
----
-
-## Explain Move
-
-Click any deduction.
-
-Display:
-
-```text
-Constraint A
-Constraint B
-Rule Applied
-Conclusion
-```
-
-Example:
-
-```text
-{A,B}=1
-
-{A,B,C}=1
-
-Therefore
-
-C is safe
-```
-
----
-
-## Proof Viewer
-
-Visual proof graph.
-
-```text
-Axioms
-|
-Subset
-|
-Overlap
-|
-Forced Cells
-```
-
----
-
-## Analysis Mode
-
-Show:
-
-```text
-Region count
-Entropy
-Model count
-Difficulty score
-```
-
----
-
-## Auto-Solver
-
-Uses same solver stack.
-
-Can:
-
-```text
-Step
-Play automatically
-Replay proof
-```
-
----
-
-# Analytics
-
-Track generation statistics.
-
-## Generator Metrics
-
-```text
-generation_time
-proof_depth
-proof_nodes
-forced_moves
-enumeration_calls
-region_count
-```
-
----
-
-## Solver Metrics
-
-```text
-nodes_visited
-models_enumerated
-deductions_found
-```
-
----
-
-# Performance Strategy
-
-## Enumeration
-
-Use:
-
-```text
-Region decomposition
-Constraint reduction
-Normalization
-Caching
-```
-
----
-
-## Realization
-
-Use:
-
-```text
-Incremental realization
-Proof-local solving
-Exact mine balancing
-```
-
----
-
-## Acceleration
-
-Optional:
-
-```text
-Numba
-Bitmasks
-Parallel region solving
-```
-
----
-
-# Save System
-
-Store:
-
-```python
-BoardSave
-```
-
-Containing:
-
-```text
-Board
-Mines
-Shown
-Flags
-Timer
-Difficulty
-Proof ID
-```
-
----
-
-# Benchmark Suite
-
-Measure:
-
-```text
-Generation speed
-Proof complexity
-Solver speed
-Probability speed
-```
-
----
-
-# Documentation Standards
-
-All production code must use Google-style docstrings.
-
-## Scope
-
-Required:
-
-- Public functions
-- Public methods
-- Public classes
-- Exception classes
-- Properties
-- Static methods
-- Class methods
-
-Exclusions:
-
-- Test functions
-- Test fixtures
-- Constants
-- Module-level configuration values
-- __init__.py export declarations
-
-## Google Docstring Format
-
-Example:
-
-```python
-def realize(self) -> dict[int, bool]:
-    """Generate a satisfying assignment.
-
-    Returns:
-        Mapping of variable IDs to mine assignments.
-
-    Raises:
-        UnrealizableProofError: No satisfying assignment exists.
-    """
-```
-
-
-## Documentation Audit
-
-Repository must contain:
-
-tools/
-    audit_docstrings.py
-
-Audit requirements:
-
-- Missing class docstrings
-- Missing exception docstrings
-- Missing function docstrings
-- Missing method docstrings
-- Missing property docstrings
-- Missing Google-style Args sections
-- Missing Google-style Returns sections
-- Missing Google-style Raises sections
-
-Validation rules:
-
-- Class docstrings must be present.
-- Function and method docstrings must be present.
-- Summary line required.
-- Args required when arguments exist.
-- Returns required when a value is returned.
-- Raises required when exceptions are intentionally raised.
-
-Class docstrings are not required to contain a minimum number
-of lines. A concise descriptive summary is sufficient.
-
-Ignored:
-
-- tests/
-- __init__.py
-- private helpers beginning with "_"
-
-The audit must exit non-zero if any violation exists.
-
-Google-style requirements are enforced through
-tools/audit_docstrings.py.
-
-The auditor is considered authoritative.
-
-If project standards and auditor behavior disagree,
-the auditor must be updated before milestone completion.
-
-
----
-
-## Property Requirements
-
-Properties must:
-
-- Include a docstring.
-- Include a Returns section.
-- Not include an Args section.
-- Document the value exposed by the property.
-
-Constructor Requirements
-
-Constructors must:
-
-- Include a docstring.
-- Include an Args section when constructor parameters exist.
-- Not include a Returns section.
-
-Class Requirements
-
-Classes must:
-
-- Include a descriptive docstring.
-- Clearly communicate the purpose of the class.
-
-Additional implementation details and responsibilities are optional.
-
-Additional implementation details and responsibilities are encouraged but not required.
-
----
-
-## Continuous Integration
-
-The documentation audit must run before pytest.
-
-Required CI sequence:
-
 python tools/audit_docstrings.py
+ruff format --check .
 ruff check .
 mypy .
 pytest
+```
 
-Any documentation audit failure is a CI failure.
+Any failure fails CI.
+
+## Documentation
+
+Google-style docstrings, enforced by `tools/audit_docstrings.py`, which
+is authoritative.
+
+- Required on: public classes, exceptions, functions, methods,
+  properties, `@staticmethod` and `@classmethod`.
+- Not required on: tests, fixtures, constants, `__init__.py` exports,
+  private helpers (leading `_`).
+- Rules:
+  - A summary line is always required.
+  - `Args:` when there are parameters; never on properties.
+  - `Returns:` when a value is returned, including properties; never
+    on constructors.
+  - `Raises:` when exceptions are raised intentionally.
+- The audit exits non-zero on any violation. Its default roots must
+  match `[tool.docstring_audit].paths`.
 
 ---
-
 
 # Testing Strategy
 
-## Unit Tests
+Coverage is necessary but not sufficient. Each layer is checked against
+a brute-force oracle.
 
-Every rule independently validated.
+## Oracle Tests (Hypothesis)
 
-```text
-Zero
-Full
-Subset
-Overlap
-Enumeration
-Realization
-```
+- **Rule soundness.** For random small constraint systems (≤ 12 cells),
+  every deduction from every rule holds in all brute-force models.
+- **Rule completeness, per tier.** T0 and T1 find every deduction their
+  definition implies. T2 finds every cell fixed across all models of a
+  region below the cap.
+- **Enumeration.** Region count tables equal brute-force counts.
+- **Probability.** On small full boards (e.g. 5×5) with random reveals,
+  engine probabilities equal brute-force enumeration over every layout
+  consistent with the view and the global mine count.
+- **Checker.** Mutated proofs are rejected: a wrong conclusion, a
+  missing premise, a premise not derivable from the board, or a step
+  out of order.
 
----
+## Generator Properties
 
-## Proof Tests
+Over thousands of seeds per preset:
 
-```text
-Proof replay
-Proof validity
-Proof determinism
-```
+- Exact mine count.
+- First click safe; under `OPENING`, the click is a zero.
+- The proof passes `ProofChecker`.
+- Solvable within the level's tier ceiling; meets the level's floor.
+- The same request produces the same board and proof.
+- Within time budget; reseed rate reported.
 
----
+## Unit and Integration
 
-## Generator Tests
-
-```text
-Mine count exact
-First click safe
-No contradictions
-Difficulty matches target
-```
-
----
-
-## Property Tests
-
-Generate thousands of boards.
-
-Verify:
-
-```text
-Proof valid
-Board realizable
-Mine count correct
-No crashes
-```
+- Geometry, clues, reduction, each rule, propagation and cascades.
+- Game state transitions: reveal, flag, chord, win, loss, save
+  round-trip.
+- Architecture: forbidden import edges.
+- Regression: every bug found gets a test named after it.
 
 ---
 
 # Roadmap
 
-## Current Status
+Each milestone lands with its tests at 100% coverage and a clean CI
+run. Status is only "Done" when its acceptance criteria are demonstrated
+by tests that exist in the repository.
 
-### Completed Milestones
+## Existing Code: Keep, Rework, Remove
 
-#### M1 — Trusted Constraint Framework ✅
+| Disposition | Items |
+|-------------|-------|
+| Keep (tests rewritten) | `Constraint` (adding `source`), `RegionDecomposer`, `build_clues`, `entropy`, `ProofGraph`/`ProofGraphBuilder`/`ProofGraphAnalyzer`, `ExplanationFormatter`, `BenchmarkSuite`, `tools/audit_docstrings.py` |
+| Rework | `ConstraintSystem` (adding reduction), rule templates (merged into the Pair rule; premises recorded), `ProofStep`/`Proof` (moved to `proof/`), `OpeningArea`, `EnumerationCache` (region tables), `ProbabilityEngine` (rewritten on count tables), `ExplanationBuilder` (moved to `analysis/`, built from premises), `analyze_proof` |
+| Remove | `ModelEnumerator` brute force, `CountConstrainedEnumerator`, `ProofRealizer`, `GlobalMineRealizer`, both `Incremental*` realizers, `ProofExpander`, `ProofExpansionStrategy`, `ProofObjectives`, `branching_factor.py`, `DifficultyTarget` presets, `ConstraintReducer`, `Constraint.normalized`, `Variable`, `EnumerationProfiler`, `generate_zero_full_proof`, `RuleAggregation`/`RuleSequenceSummary`/`ExpansionTreeProjection` (folded into metrics), the self-contained game in `main.py` |
 
-Implemented:
+## R0 — Foundation Reset
 
-- Variable
-- Constraint
-- ConstraintSystem
-- Validation
-- Normalization
-- Canonicalization
+- Package moves per Architecture. Removal of dead code.
+- `pyproject.toml`: ruff format instead of Black, `fail_under = 100`,
+  Hypothesis dependency, coverage source updated.
+- CI script running the full sequence; architecture-edge tests.
 
-Status:
-Complete and fully tested.
+**Acceptance:** CI green on the reduced codebase; import-edge test in
+place.
 
----
+## R1 — Geometry and Knowledge
 
-#### M2 — Proof Infrastructure ✅
+- `Grid`, `Board`, `OpeningArea`, `KnowledgeState`, `Oracle` with
+  zero-cascade reveal, constraint extraction and reduction,
+  `ContradictionError`.
 
-Implemented:
+**Acceptance:** extracted constraints match hand-built fixtures; cascade
+matches a naive flood fill on random boards.
 
-- ProofStep
-- Proof
-- ProofState
+## R2 — Rule Engine T0–T1 and ProofChecker
 
-Status:
-Complete and fully tested.
+- Zero/Full and Pair rules with premises; propagation loop;
+  `SolveResult`; `ProofStep`/`Proof`; independent `ProofChecker`.
 
----
+**Acceptance:** soundness and completeness oracle tests; the checker
+rejects every mutation class; the solver solves known T1 fixtures (e.g.
+the 1-2-1 and 1-2-2-1 patterns).
 
-#### M3 — Zero/Full Proof Generation ✅
+## R3 — Generator for Beginner to Advanced
 
-Implemented:
+- `GenerationRequest`, seeded placement, stuck-region repair, budgets
+  and reseeds, ceiling and floor control for tiers T0–T1, publishing
+  checked boards.
 
-- Zero rule
-- Full rule
-- ProofBuilder
-- Proof replay
+**Acceptance:** generator properties hold for Beginner, Intermediate
+and Advanced over ≥ 1,000 seeds each; p95 generation < 500 ms for
+16×16/40.
 
-Status:
-Complete and fully tested.
+## R4 — Playable Game
 
----
+- `game/` state machine (reveal, flag, chord, win/loss, timer input,
+  presets) and the Tkinter UI on top of it. Replaces the `main.py`
+  prototype; `main.py` becomes a 10-line entry point.
 
-#### M4 — Subset Rule Proof Construction ✅
+**Acceptance:** game-state tests at 100%; manual smoke test on Windows
+and macOS.
 
-Implemented:
+## R5 — Enumeration, T2 and T3
 
-- SubsetSafe deductions
-- SubsetMine deductions
-- Proof integration
+- Region backtracking, count tables, global combination, region cache,
+  `region_cap`; T2 and T3 rules; checker support for both. Expert and
+  Master generation.
 
-Status:
-Complete and fully tested.
+**Acceptance:** enumeration oracle tests; generator properties for
+Expert and Master; p95 generation < 2 s for 30×16/99.
 
----
+## R6 — Probability Engine and Overlay
 
-#### M5 — Overlap Rule Proof Construction ✅
+- Exact probabilities from tables, off-frontier probability, entropy,
+  forced sets, approximate/unavailable status; UI overlay.
 
-Implemented:
+**Acceptance:** full-board brute-force probability oracle passes; a
+typical mid-game Expert position analyzes in < 100 ms.
 
-- OverlapSafe deductions
-- OverlapMine deductions
-- Proof integration
+## R7 — Hints, Explanations, Proof Viewer, Auto-Solver
 
-Status:
-Complete and fully tested.
+- Hint from the player's view, including wrong-flag detection.
+- Explanations built from premises.
+- Step-list proof viewer with highlighting.
+- Auto-solver step and play.
+- Optional graph view.
 
----
+**Acceptance:** every rule has an explanation test; following hints
+alone solves every generated board.
 
-#### M6 — Proof Realization ✅
+## R8 — Metrics, Difficulty Calibration, Benchmarks
 
-Implemented:
+- Metrics as defined above.
+- Benchmark runner across presets × seeds, reporting p50/p95 and reseed
+  rate.
+- Floor and score weights calibrated from data; table updated in this
+  document.
 
-- ProofRealizer
-- Exact satisfying-assignment generation
-- Model enumeration
-- Model counting
+**Acceptance:** reproducible benchmark report committed; difficulty
+levels separate cleanly on score.
 
-Status:
-Complete and fully tested.
+## R9 — Persistence and Performance
 
----
+- Save/load.
+- Proof-prefix reuse during repair.
+- Bitmask constraint representation in hot paths, if profiling shows
+  it is needed.
+- Optional parallel region enumeration, only if benchmarks justify it.
 
-#### M7 — Exact Global Mine Counts ✅
-
-Implemented:
-
-- GlobalMineRealizer
-- Exact mine-count filtering
-- Count-constrained model enumeration
-- Exact mine-count realization
-
-Status:
-Complete and fully tested.
-
----
-
-#### M8 — Fully Solvable Board Construction ✅
-
-Implemented:
-
-- Board model
-- Clue generation
-- Assignment-to-board conversion
-- Board solvability verification
-- SolvableBoardGenerator
-- End-to-end integration tests
-
-Status:
-Complete and fully tested.
+**Acceptance:** save round-trip tests; optimizations produce identical
+boards and proofs for fixed seeds (golden tests) and meet R8 targets
+with margin.
 
 ---
-
-Current Test Status
-
-- 100% statement coverage
-- 100% branch coverage
-- End-to-end M8 integration tests
-- Board-construction tests
-- Clue-generation tests
-- Realization tests
-- Proof tests
-
----
-
-#### M9 — Difficulty-Aware Proof Validation ✅
-
-Implemented:
-- ProofMetrics
-- DifficultyTarget
-- Difficulty levels
-- Difficulty scoring
-- ProofExpander
-- Difficulty validation
-- Overlap-complexity measurement
-- Coverage-complete test suite
-
-Status:
-Complete and fully tested.
-
-Notes:
-M9 introduced proof-difficulty measurement and validation.
-
-Active difficulty-driven proof construction was completed
-in M11 using ProofObjectives, ProofExpansionStrategy,
-and ProofExpander.
-
----
-
-#### M10 — First-Click Safe Integration ✅
-
-Implemented:
-- OpeningArea
-- OpeningPolicy
-- Opening constraints
-- Protected-cell realization
-- Opening verification
-- Generator integration
-- Integration tests
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- 98 tests passing
-- 100% statement coverage
-- 100% branch coverage
-
----
-
-#### M11 — Active Difficulty Expansion ✅
-
-Implemented:
-- ProofObjectives
-- ProofExpansionStrategy
-- Active ProofExpander
-- Branching-factor metrics
-- Difficulty profiles
-- Generator integration
-- Realizability-gated expansion
-- Deterministic difficulty targeting
-- Full unit and integration coverage
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- 110 tests passing
-- 100% statement coverage
-- 100% branch coverage
-- Realizability verification enforced
-- Difficulty-driven proof construction operational
-
-Notes:
-Current branching-factor measurement uses frontier size as a
-lightweight approximation.
-
-M12 is expected to replace this metric with the architectural definition of branching factor:
-the average number of valid proof-expansion candidates available at each expansion step.
-
----
-
-#### M12 — Advanced Frontier Enumeration ✅
-
-Implemented:
-- FrontierRegion
-- RegionDecomposer
-- ConstraintReducer
-- EnumerationCache
-- Constraint-system normalization pipeline
-- Enumeration cache keys
-- Architectural branching-factor measurement
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- 123 tests passing
-- 100% statement coverage
-- 100% branch coverage
-- Region decomposition tests
-- Constraint reduction tests
-- Enumeration cache tests
-- Branching-factor tests
-
-Notes:
-M12 replaces the temporary frontier-size approximation introduced in M11 and establishes the infrastructure required for exact probability computation in M13.
-
----
-
-#### M13 — Probability Engine ✅
-
-Implemented:
-- ProbabilityEngine
-- ProbabilityResult
-- RegionStatistics
-- Entropy calculation
-- Exact probability enumeration
-- Global-mine-count-aware probability analysis
-- Forced-cell detection
-- Enumeration-cache integration
-- Probability validation
-- Full probability test suite
-- Probability integration tests
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- 158 tests passing
-- 100% statement coverage
-- 100% branch coverage
-- Probability integration tests
-- Cache integration tests
-- Entropy validation tests
-- Region-analysis tests
-- Forced-cell detection tests
-
-Notes:
-
-Probability remains a read-only consumer of existing enumeration infrastructure.
-
-Probability does not influence:
-
-- proof construction
-- proof expansion
-- proof realization
-- board generation
-
-Probability results are derived exclusively from exact model enumeration.
-
-All M1–M13 tests pass.
-
-Coverage remains at:
-
-- 100% statement coverage
-- 100% branch coverage
-
----
-
-#### M13.5 — Architecture Consolidation ✅
-
-Implemented:
-- Solver-owned enumeration infrastructure.
-- Solver-owned region decomposition, normalization, and caching.
-- Generator reorganization into:
-  - construction
-  - expansion
-  - realization
-  - rules
-  - verification
-- Analysis package introduction.
-- Public package APIs.
-- Dependency-boundary validation.
-- Architecture validation tests.
-- Test hierarchy aligned with package structure.
-- Repository-wide Black formatting enforcement.
-
-Architecture:
-
-project/
-    analysis/
-    board/
-    generator/
-        construction/
-        expansion/
-        realization/
-        rules/
-        verification/
-    probability/
-    solver/
-        decomposition/
-        enumeration/
-        models/
-        normalization/
-    tests/
-    tools/
-
-Status:
-Complete and fully tested.
-
-Verification:
-- Docstring audit passing.
-- Black clean.
-- Ruff clean.
-- mypy clean.
-- Import validation passing.
-- Architecture validation passing.
-- Dependency-boundary validation passing.
-- 100% statement coverage.
-- 100% branch coverage.
-
-Notes:
-- Solver owns enumeration functionality.
-- Probability consumes solver infrastructure.
-- Realizers remain separate public APIs while sharing the same
-  solver-owned enumeration foundation.
-- No behavioral changes were introduced during refactoring.
-
-
-#### M14 — Explanation System ✅
-
-Implemented:
-- ExplanationStep
-- ProofExplanation
-- ExplanationBuilder
-- Proof-to-explanation conversion
-- Rule-specific explanation generation
-- Explanation validation
-- ExplanationFormatter
-- ExplanationContext
-- Public explanation APIs
-- Explanation architecture validation
-- Explanation import validation
-- Dependency-boundary enforcement
-- Explanation integration test suite
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- All M1–M14 tests passing
-- 100% statement coverage
-- 100% branch coverage
-- Architecture validation passing
-- Dependency-boundary validation passing
-- Import validation passing
-- Docstring audit passing
-- Black clean
-- Ruff clean
-- mypy clean
-
-Notes:
-
-Explanation remains a read-only consumer of existing proof infrastructure.
-
-Explanation generation does not:
-
-- introduce solver behavior
-- introduce deduction logic
-- modify proof generation
-- modify proof expansion
-- modify realization behavior
-- modify probability behavior
-
-Explanation objects preserve proof ordering and provide a human-readable projection of existing deductions.
-
-Architecture preserves M13.5 ownership boundaries:
-
-- Analysis does not depend on Probability.
-- Explanation modules do not depend on Solver.
-- Explanation modules do not depend on Board.
-- Explanation modules do not depend on Probability.
-
-All M14 acceptance criteria (AC14.1–AC14.8) are satisfied.
-
-
-
-#### M15 — Proof Visualization ✅
-
-Implemented:
-
-- ProofNode
-- ProofEdge
-- ProofGraph
-- ProofGraphBuilder
-- Deterministic graph serialization
-- Immediate-provenance dependency tracking
-- ProofGraphMetrics
-- ProofGraphAnalyzer
-- RuleAggregation
-- RuleSequenceSummary
-- ExpansionTreeProjection
-- ExplanationGraphNode
-- ExplanationGraphMapper
-- Visualization architecture validation
-- Visualization import validation
-- Dependency-boundary enforcement
-- Proof-graph integration test suite
-
-Status:
-Complete and fully tested.
-
-Current Test Status:
-- All M1–M15 tests passing
-- 276 tests passing
-- 100% statement coverage
-- 100% branch coverage
-- Architecture validation passing
-- Dependency-boundary validation passing
-- Import validation passing
-- Docstring audit passing
-- Black clean
-- Ruff clean
-- mypy clean
-
-Notes:
-
-Proof visualization remains a strictly read-only analysis layer.
-
-Visualization consumes:
-
-- Proof
-- ProofStep
-- ProofExplanation
-- ExplanationStep
-- ProofMetrics
-
-Visualization does not:
-
-- perform deductions
-- modify proofs
-- invoke proof expansion
-- invoke realization logic
-- invoke probability analysis
-- modify generator state
-- modify solver state
-- modify board state
-
-Dependency graphs are derived exclusively from
-ProofStep.inputs and ProofStep.outputs.
-
-Graph dependencies represent immediate variable
-provenance:
-
-- consumers depend on the most recent producer
-- transitive closure edges are not emitted
-- dependency graphs remain deterministic
-- graph construction remains read-only
-
-Visualization architecture preserves M13.5 ownership
-boundaries:
-
-- Analysis does not depend on Probability.
-- Analysis does not depend on Board.
-- Analysis does not depend on generator.realization.
-- Analysis does not depend on solver.enumeration.
-
-M15 introduces no:
-
-- solving behavior
-- generation behavior
-- realization behavior
-- probability behavior
-- gameplay behavior
-
-All M15 acceptance criteria (AC15.1–AC15.6) are satisfied.
-
----
-
-#### M16 — Production Optimization
-
-Goal:
-
-Improve generation, realization, enumeration, analysis, and
-verification performance without changing behavior.
-
-M16 is a performance milestone, not a feature milestone.
-
-No new deduction rules.
-No new proof semantics.
-No new probability semantics.
-No gameplay changes.
-
-The objective is to make existing functionality scale to larger
-boards, deeper proofs, and more complex frontier structures while
-preserving exact correctness.
-
-Success Criteria:
-
-- M1–M15 behavior remains unchanged.
-- All existing tests continue to pass.
-- Exact determinism is preserved.
-- Exact probabilities are preserved.
-- Exact mine counts are preserved.
-- Proof realizability guarantees are preserved.
-- Proof replay remains unchanged.
-- Coverage remains at:
-  - 100% statement coverage
-  - 100% branch coverage
-
----
-
-##### Phase 1 — Benchmark Infrastructure
-
-Implement:
-
-- BenchmarkResult
-- BenchmarkSuite
-- GenerationBenchmark
-- EnumerationBenchmark
-- ProbabilityBenchmark
-
-New package:
-
-analytics/
-    benchmark_result.py
-    benchmark_suite.py
-
-Measurements:
-
-- generation_time_ms
-- realization_time_ms
-- enumeration_time_ms
-- probability_time_ms
-- model_count
-- proof_depth
-- frontier_size
-
-Acceptance Criteria
-
-AC16.1.1
-Benchmark runs are deterministic.
-
-AC16.1.2
-Benchmark results are immutable.
-
-AC16.1.3
-Benchmark execution is isolated from production behavior.
-
-AC16.1.4
-Benchmark suite measures generation timing.
-
-AC16.1.5
-Benchmark suite measures realization timing.
-
-AC16.1.6
-Benchmark suite measures enumeration timing.
-
-AC16.1.7
-Benchmark suite measures probability timing.
-
-AC16.1.8
-Benchmark tests achieve 100% statement coverage.
-
-AC16.1.9
-Benchmark tests achieve 100% branch coverage.
-
----
-
-##### Phase 2 — Enumeration Profiling
-
-Implement:
-
-- Enumerator instrumentation
-- Model-count statistics
-- Region-size statistics
-- Cache-hit statistics
-
-New package:
-
-solver/
-    profiling/
-
-Metrics:
-
-- model_count
-- branch_count
-- cache_hits
-- cache_misses
-- region_count
-
-Acceptance Criteria
-
-AC16.2.1
-Enumeration profiling is read-only.
-
-AC16.2.2
-Profiling does not alter enumerator output.
-
-AC16.2.3
-Profiling output is deterministic.
-
-AC16.2.4
-Profiling captures cache-hit rate.
-
-AC16.2.5
-Profiling captures cache-miss rate.
-
-AC16.2.6
-Profiling captures region statistics.
-
----
-
-##### Phase 3 — Incremental Realization
-
-Implement:
-
-- IncrementalProofRealizer
-- IncrementalGlobalMineRealizer
-
-Optimization:
-
-Avoid rebuilding realization state from scratch when only a small
-number of constraints change.
-
-Acceptance Criteria
-
-AC16.3.1
-Incremental realization produces identical assignments.
-
-AC16.3.2
-Incremental realization produces identical model counts.
-
-AC16.3.3
-Incremental realization preserves exact mine counts.
-
-AC16.3.4
-Incremental realization preserves protected-cell guarantees.
-
-AC16.3.5
-Existing realization tests continue to pass unchanged.
-
----
-
-##### Phase 4 — Enumeration Cache Enhancements
-
-Extend:
-
-- EnumerationCache
-- EnumerationKey
-
-Implement:
-
-- model-cache statistics
-- bounded cache policies
-- cache invalidation tests
-
-Acceptance Criteria
-
-AC16.4.1
-Cache keys remain deterministic.
-
-AC16.4.2
-Cached and uncached enumeration produce identical results.
-
-AC16.4.3
-Cache does not affect solver correctness.
-
-AC16.4.4
-Cache statistics are exposed for analytics.
-
-AC16.4.5
-Cache tests remain coverage-complete.
-
----
-
-##### Phase 5 — Region-Level Parallel Enumeration
-
-Implement optional parallel execution for independent regions.
-
-Requirements:
-
-- region decomposition remains solver-owned
-- parallelism operates only across independent regions
-- deterministic output ordering is preserved
-
-Acceptance Criteria
-
-AC16.5.1
-Parallel enumeration returns identical models.
-
-AC16.5.2
-Parallel enumeration returns identical model counts.
-
-AC16.5.3
-Parallel enumeration returns identical probabilities.
-
-AC16.5.4
-Output ordering remains deterministic.
-
-AC16.5.5
-Single-thread and parallel modes produce equal results.
-
-AC16.5.6
-Parallel execution remains optional.
-
----
-
-##### Phase 6 — Large-Board Scalability
-
-Add benchmark scenarios:
-
-- 16x16
-- 24x24
-- 30x16
-- 40x20
-
-Measure:
-
-- generation
-- realization
-- verification
-- probability
-
-Acceptance Criteria
-
-AC16.6.1
-Large-board benchmarks execute successfully.
-
-AC16.6.2
-No behavioral divergence occurs.
-
-AC16.6.3
-Generation remains deterministic.
-
-AC16.6.4
-Verification remains deterministic.
-
-AC16.6.5
-Probability remains deterministic.
-
----
-
-##### Phase 7 — Visualization Optimization
-
-Optimize M15 visualization infrastructure.
-
-Targets:
-
-- ProofGraphBuilder
-- ProofGraphAnalyzer
-- ExplanationGraphMapper
-
-Requirements:
-
-- no visualization semantics change
-- no public API changes
-
-Acceptance Criteria
-
-AC16.7.1
-Graph output remains identical.
-
-AC16.7.2
-Serialization remains identical.
-
-AC16.7.3
-Explanation mappings remain identical.
-
-AC16.7.4
-Visualization remains read-only.
-
----
-
-##### Phase 8 — Hardening
-
-Implement:
-
-- performance regression tests
-- benchmark baselines
-- architecture validation
-- dependency validation
-
-Acceptance Criteria
-
-AC16.8.1
-All M1–M16 tests pass.
-
-AC16.8.2
-Import validation passes.
-
-AC16.8.3
-Architecture validation passes.
-
-AC16.8.4
-Dependency-boundary validation passes.
-
-AC16.8.5
-Docstring audit passes.
-
-AC16.8.6
-Black passes.
-
-AC16.8.7
-Ruff passes.
-
-AC16.8.8
-mypy passes.
-
-AC16.8.9
-100% statement coverage maintained.
-
-AC16.8.10
-100% branch coverage maintained.
-
-AC16.8.11
-Performance benchmarks are reproducible.
-
-AC16.8.12
-No behavioral regressions are introduced.
-
-Status:
-Planned.
-
-Dependencies:
-Requires completion of M15.
-
-Risk Level:
-Low.
-
-Architectural Notes:
-
-- M16 introduces optimization only.
-- M16 introduces no new deduction rules.
-- M16 introduces no new probability behavior.
-- M16 introduces no new realization behavior.
-- M16 introduces no gameplay behavior.
-- M16 preserves all M13.5 ownership boundaries.
-- Solver remains the owner of enumeration.
-- Probability remains a read-only consumer.
-- Analysis remains a read-only consumer.
-- Generator remains proof-first.
-
-
 
 # Non-Negotiable Rules
 
-Never:
-
-```text
-Generate a board and hope it is solvable.
-```
-
-Never:
-
-```text
-Generate random constraints and hope they realize.
-```
-
-Never:
-
-```text
-Require certification loops to determine validity.
-```
-
-Always:
-
-```text
-Proof
-    ->
-Realization
-    ->
-Board
-```
-
-The proof is the product.
-
-The minefield is merely an implementation detail of that proof.
+- No board reaches the player without a proof that passes the
+  independent `ProofChecker`.
+- The mine count is exact. The first click is safe, and under
+  `OPENING` it is a zero.
+- The same request and seed always yield the same board and proof.
+- Generation is bounded. Budget exhaustion is reported, never an
+  infinite loop.
+- Probability and analysis never influence generation.
+- Every solver, enumeration and probability result is tested against a
+  brute-force oracle. Coverage alone is not evidence of correctness.
+- A milestone is "Done" only when its acceptance tests are in the
+  repository and passing.
