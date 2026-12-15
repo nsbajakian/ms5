@@ -7,3 +7,4 @@ project.utf8
 .DS_Store
 *.7z
 *.utf8
+*.egg-info/
