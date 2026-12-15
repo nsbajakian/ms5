@@ -80,10 +80,12 @@ def test_parity_on_full_size_layouts(
     protected = {click, *grid.neighbors(click)}
     layout = rng.sample([c for c in grid.cells() if c not in protected], mines)
     board = Board(grid, frozenset(layout))
+    # A cap of 2 forces the over-cap path on every multi-cell region.
     for tier in Tier:
-        assert fast_summary(board, click, tier, 40) == python_summary(
-            board, click, tier, 40
-        )
+        for cap in (40, 2):
+            assert fast_summary(board, click, tier, cap) == python_summary(
+                board, click, tier, cap
+            )
 
 
 def test_global_count_fills_or_clears_pockets() -> None:
