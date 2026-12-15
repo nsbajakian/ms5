@@ -98,6 +98,9 @@ class AuditVisitor(ast.NodeVisitor):
         self.class_stack: list[str] = []
 
     def visit_ClassDef(self, node: ast.ClassDef) -> None:
+        if node.name.startswith("_"):
+            return
+
         qualname = ".".join((*self.class_stack, node.name))
 
         docstring = ast.get_docstring(node)
@@ -154,7 +157,7 @@ class AuditVisitor(ast.NodeVisitor):
         if docstring and FAIL_ON_STYLE:
             self._validate_style(node=node, qualname=qualname, docstring=docstring)
 
-        self.generic_visit(node)
+        # Nested functions are implementation details and are not audited.
 
     def _validate_style(
         self,

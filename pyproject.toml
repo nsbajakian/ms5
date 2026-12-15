@@ -58,6 +58,11 @@ explicit_package_bases = true
 exclude = ["^\\.venv/"]
 
 [[tool.mypy.overrides]]
+# Tests compare frozensets against set literals, which is valid at runtime.
+module = ["tests.*"]
+disable_error_code = ["comparison-overlap"]
+
+[[tool.mypy.overrides]]
 module = ["hypothesis.*"]
 follow_untyped_imports = true
 
