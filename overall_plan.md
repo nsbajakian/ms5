@@ -618,9 +618,8 @@ T2/T3 rules, Expert and Master generation"). Region tables, the
 combined distribution, and T2/T3 soundness and completeness match brute
 force. Proof-prefix reuse was brought forward from R9 to make
 generation practical; it is exact (a resumed solve equals a fresh solve,
-tested). On a 20-seed sample, Expert p95 is about 5 s, over the 2 s
-target; Master p95 is about 1.5 s. Numba acceleration is in progress on
-a separate branch.
+tested). The time target was met in R9 by the Numba scorer: Expert
+p95 is about 0.1 s (it was about 5 s before), Master about 0.05 s.
 
 ## R6 — Probability Engine and Overlay
 
@@ -684,8 +683,16 @@ with margin.
 **Status: In progress.** Save/load is done ("R9 (part 1): save and
 load"): JSON with the request, layout and proof hash, and loading
 regenerates, verifies and validates. Proof-prefix reuse landed in R5.
-Numba acceleration of the generator's layout scoring is in progress on
-a separate branch.
+Numba acceleration is done ("R9 (part 2): Numba fast scorer for the
+generator's local search"): a jitted scorer reproduces the Python
+solver's decided cells and per-tier step counts exactly (parity tests,
+plus a kernel-coverage run with JIT disabled), and boards, proofs and
+statistics are identical to before. Expert p95 fell from about 3.6 s to
+about 0.1 s. Parallel generation followed: seeded attempts run in a
+persistent worker pool and the lowest-numbered success wins, so results
+are identical to sequential generation (tested); the app uses up to 4
+workers, which cuts Expert p95 by about a third. Remaining: the
+benchmark report and fixed-seed golden tests.
 
 ---
 

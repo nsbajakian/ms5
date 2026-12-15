@@ -60,6 +60,15 @@ coverage):
 python tools/ci.py
 ```
 
+Tests run in parallel (`pytest -n auto`). On GitHub Actions, lint, type
+checking, the tests on Linux, Windows and macOS, and the Numba kernel's
+coverage run as separate parallel jobs.
+
+Board generation uses Numba-compiled scoring and, in the app, up to 4
+worker processes for its reseed attempts. Results are identical to
+single-process generation. The first run compiles the kernels (a few
+seconds); later runs load them from Numba's cache.
+
 Benchmark generation across levels and seeds:
 
 ```bash

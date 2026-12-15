@@ -115,3 +115,51 @@ def test_expert_and_master_generation(level: Level) -> None:
         ProofChecker().check(result.board, result.proof, request.policy)
         assert request.difficulty.floor_met(result.proof.steps)
         assert max(s.tier for s in result.proof.steps) == request.difficulty.max_tier
+
+
+def test_parallel_generation_is_identical_to_sequential() -> None:
+    # Advanced seed 4 needs three reseeds, so with two workers the winning
+    # attempt arrives in a later batch and earlier attempts must be skipped
+    # in order; seed 1 succeeds on the first attempt while others run.
+    requests = [_request(Level.ADVANCED, 4), _request(Level.ADVANCED, 1)]
+    sequential = [Generator().generate(r) for r in requests]
+    with Generator(workers=2) as parallel:
+        assert parallel.workers == 2
+        parallel.start()
+        results = [parallel.generate(r) for r in requests]
+    assert results[0].stats.reseeds == 3
+    for seq, par in zip(sequential, results, strict=True):
+        assert par.board == seq.board
+        assert par.proof == seq.proof
+        assert (par.stats.repairs, par.stats.reseeds, par.stats.solves) == (
+            seq.stats.repairs,
+            seq.stats.reseeds,
+            seq.stats.solves,
+        )
+
+
+def test_parallel_generation_failure_and_lifecycle() -> None:
+    coin = GenerationRequest(
+        2, 2, 1, 3, Difficulty(Tier.T1), policy=OpeningPolicy.SAFE_CELL
+    )
+    generator = Generator(workers=2, max_reseeds=3)
+    with pytest.raises(GenerationFailed):
+        generator.generate(coin)
+    generator.close()
+    generator.close()  # closing twice is harmless
+    sequential = Generator()
+    sequential.start()  # no pool to start
+    sequential.close()
+    with pytest.raises(ValueError, match="workers"):
+        Generator(workers=0)
+
+
+def test_worker_warm_up_and_attempts_run_in_process() -> None:
+    from generator.generate import SearchSettings, run_attempt, warm_worker
+
+    warm_worker()
+    request = _request(Level.BEGINNER, 2)
+    first = run_attempt(request, 0, SearchSettings())
+    assert first == run_attempt(request, 0, SearchSettings())
+    assert first.mines is not None
+    assert len(first.mines) == request.mines

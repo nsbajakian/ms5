@@ -10,7 +10,7 @@ requires-python = ">=3.14"
 dependencies = ["numba>=0.68", "numpy"]
 
 [project.optional-dependencies]
-dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "ruff"]
+dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "pytest-xdist", "ruff==0.17.7"]
 
 [tool.setuptools.packages.find]
 include = ["analysis*", "analytics*", "board*", "game*", "generator*", "proof*", "solver*", "ui*"]

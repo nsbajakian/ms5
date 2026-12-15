@@ -5,6 +5,8 @@ import os
 from hypothesis import HealthCheck, settings
 
 settings.register_profile("default", deadline=None)
+# CI: fixed seeds, so results and coverage are reproducible across runs.
+settings.register_profile("ci", deadline=None, derandomize=True)
 settings.register_profile(
     "thorough",
     deadline=None,

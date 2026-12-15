@@ -1,13 +1,18 @@
 from __future__ import annotations
 
+import multiprocessing
 import random
 import time
+from collections import deque
+from collections.abc import Iterator
+from concurrent.futures import Future, ProcessPoolExecutor
 from dataclasses import dataclass
+from functools import lru_cache
 
 from analysis import ProofMetrics, proof_metrics
 from board import Board, Grid, OpeningPolicy, protected_cells
 from proof import ProofChecker
-from solver import Oracle, Proof, Solver, SolveResult
+from solver import Oracle, Proof, Solver, Tier
 from solver.fast import FastScore, FastSolver
 
 from .difficulty import Difficulty
@@ -72,14 +77,81 @@ class GeneratedBoard:
         return proof_metrics(self.proof, self.board.grid, self.available)
 
 
+@dataclass(frozen=True, slots=True)
+class AttemptResult:
+    """Outcome of one seeded layout's local search.
+
+    ``mines`` is the chosen layout, or None when the budget ran out.
+    """
+
+    mines: frozenset[int] | None
+    repairs: int
+    solves: int
+
+
+@dataclass(frozen=True, slots=True)
+class SearchSettings:
+    """Budget settings for one attempt's local search."""
+
+    repair_factor: int = 2
+    moves_per_round: int = 12
+
+
+def run_attempt(
+    request: GenerationRequest, attempt: int, settings: SearchSettings
+) -> AttemptResult:
+    """Run the local search for one seeded layout.
+
+    This is a pure function of its arguments, so attempts can run in any
+    process and in any order.
+
+    Args:
+        request: Generation request.
+        attempt: Attempt index; seeds the layout and the search.
+        settings: Search budget.
+
+    Returns:
+        The chosen layout (or None) and the work it took.
+    """
+    grid = Grid(request.width, request.height)
+    protected = protected_cells(grid, request.first_click, request.policy)
+    movable = [c for c in grid.cells() if c not in protected]
+    rng = random.Random(f"{request.seed}:{attempt}")
+    mines = set(rng.sample(movable, request.mines))
+    counters = {"repairs": 0, "solves": 0}
+    fast = _fast_solver(request.width, request.height, request.difficulty.max_tier)
+    found = _search(mines, movable, request, fast, rng, counters, settings)
+    return AttemptResult(found, counters["repairs"], counters["solves"])
+
+
+@lru_cache(maxsize=16)
+def _fast_solver(width: int, height: int, tier: Tier) -> FastSolver:
+    return FastSolver(Grid(width, height), tier)
+
+
+def warm_worker() -> None:
+    """Load the compiled kernels in a worker process before it is needed."""
+    grid = Grid(3, 3)
+    for tier in Tier:
+        _fast_solver(3, 3, tier).score(frozenset({0}), grid.cell(2, 2))
+
+
 class Generator:
-    """Build no-guess boards by solver-guided repair."""
+    """Build no-guess boards by solver-guided repair.
+
+    With ``workers > 1``, seeded attempts run in parallel worker
+    processes and the lowest-numbered successful attempt wins, which is
+    exactly what the sequential loop picks: boards, proofs and statistics
+    are identical either way. The pool is created on first use and kept
+    until ``close``.
+    """
 
     def __init__(
         self,
         repair_factor: int = 2,
         max_reseeds: int = 50,
         moves_per_round: int = 12,
+        workers: int = 1,
     ) -> None:
         """Initialize the generator.
 
@@ -88,11 +160,68 @@ class Generator:
             max_reseeds: Fresh layouts tried before giving up.
             moves_per_round: Candidate moves tried before taking a
                 sideways move.
+            workers: Worker processes for parallel attempts; 1 runs
+                everything in this process.
+
+        Raises:
+            ValueError: ``workers`` is below 1.
         """
-        self._repair_factor = repair_factor
-        self._moves_per_round = moves_per_round
+        if workers < 1:
+            raise ValueError("workers must be at least 1")
+        self._settings = SearchSettings(repair_factor, moves_per_round)
         self._max_reseeds = max_reseeds
+        self._workers = workers
+        self._pool: ProcessPoolExecutor | None = None
         self._checker = ProofChecker()
+
+    @property
+    def workers(self) -> int:
+        """Return the number of worker processes.
+
+        Returns:
+            Worker count; 1 means sequential.
+        """
+        return self._workers
+
+    def start(self) -> None:
+        """Start and warm the worker pool now rather than on first use."""
+        pool = self._ensure_pool()
+        if pool is not None:
+            for future in [pool.submit(warm_worker) for _ in range(self._workers)]:
+                future.result()
+
+    def close(self) -> None:
+        """Shut down the worker pool, if one was started."""
+        if self._pool is not None:
+            self._pool.shutdown(wait=False, cancel_futures=True)
+            self._pool = None
+
+    def __enter__(self) -> Generator:
+        """Enter a context that closes the pool on exit.
+
+        Returns:
+            This generator.
+        """
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        """Close the pool.
+
+        Args:
+            *exc: Exception details, ignored.
+        """
+        self.close()
+
+    def _ensure_pool(self) -> ProcessPoolExecutor | None:
+        if self._workers == 1:
+            return None
+        if self._pool is None:
+            self._pool = ProcessPoolExecutor(
+                max_workers=self._workers,
+                mp_context=multiprocessing.get_context("spawn"),
+                initializer=warm_worker,
+            )
+        return self._pool
 
     def generate(self, request: GenerationRequest) -> GeneratedBoard:
         """Generate a verified board.
@@ -107,26 +236,25 @@ class Generator:
             GenerationFailed: Every layout exhausted its repair budget.
         """
         started = time.perf_counter()
-        grid = Grid(request.width, request.height)
-        protected = protected_cells(grid, request.first_click, request.policy)
-        candidates = [c for c in grid.cells() if c not in protected]
-        solver = Solver(request.difficulty.max_tier)
-        fast = FastSolver(grid, request.difficulty.max_tier)
-        counters = {"repairs": 0, "solves": 0}
-
-        for attempt in range(self._max_reseeds + 1):
-            rng = random.Random(f"{request.seed}:{attempt}")
-            mines = set(rng.sample(candidates, request.mines))
-            found = self._search(grid, mines, request, solver, fast, rng, counters)
-            if found is None:
+        repairs = solves = 0
+        for attempt, outcome in enumerate(self._attempts(request)):
+            repairs += outcome.repairs
+            solves += outcome.solves
+            if outcome.mines is None:
                 continue
-            board, result = found
+            board = Board(Grid(request.width, request.height), outcome.mines)
+            oracle = Oracle(board)
+            solver = Solver(request.difficulty.max_tier)
+            result = solver.solve(oracle.start(request.first_click), oracle)
+            assert result.solved and request.difficulty.floor_met(result.steps), (
+                "FastSolver disagrees with Solver"
+            )
             proof = Proof(request.first_click, result.steps)
             self._checker.check(board, proof, request.policy)
             stats = GenerationStats(
-                repairs=counters["repairs"],
+                repairs=repairs,
                 reseeds=attempt,
-                solves=counters["solves"],
+                solves=solves,
                 elapsed_ms=(time.perf_counter() - started) * 1000.0,
             )
             return GeneratedBoard(request, board, proof, result.available, stats)
@@ -134,75 +262,87 @@ class Generator:
             f"No board after {self._max_reseeds + 1} layouts for {request}"
         )
 
-    def _search(
-        self,
-        grid: Grid,
-        mines: set[int],
-        request: GenerationRequest,
-        solver: Solver,
-        fast: FastSolver,
-        rng: random.Random,
-        counters: dict[str, int],
-    ) -> tuple[Board, SolveResult] | None:
-        """Local search over layouts: first solvability, then the floor.
+    def _attempts(self, request: GenerationRequest) -> Iterator[AttemptResult]:
+        # Yields attempt outcomes in attempt order until the caller stops.
+        total = self._max_reseeds + 1
+        pool = self._ensure_pool()
+        if pool is None:
+            for attempt in range(total):
+                yield run_attempt(request, attempt, self._settings)
+            return
+        pending: deque[Future[AttemptResult]] = deque()
+        submitted = 0
+        try:
+            while submitted < total or pending:
+                while submitted < total and len(pending) < self._workers:
+                    pending.append(
+                        pool.submit(run_attempt, request, submitted, self._settings)
+                    )
+                    submitted += 1
+                yield pending.popleft().result()
+        finally:
+            for future in pending:
+                future.cancel()
 
-        A layout is scored by ``(cells decided, -floor deficit)``, computed
-        by the Numba ``FastSolver``, which reproduces ``Solver`` exactly
-        (enforced by parity tests). Stuck layouts get frontier repairs;
-        solved layouts below the floor get hardening swaps. Better moves
-        are kept; when a whole candidate list holds no better move, one
-        equal move is taken to cross plateaus. The chosen layout is then
-        solved once by the Python ``Solver`` to build its proof. Returns
-        None when the budget runs out.
-        """
-        difficulty = request.difficulty
-        protected = protected_cells(grid, request.first_click, request.policy)
-        movable = [c for c in grid.cells() if c not in protected]
 
-        def evaluate(layout: set[int]) -> tuple[FastScore, tuple[int, int]]:
-            counters["solves"] += 1
-            result = fast.score(layout, request.first_click)
-            deficit = difficulty.deficit_from_counts(
-                result.steps_by_tier, result.overlap_steps
-            )
-            return result, (result.decided, -deficit)
+def _search(
+    mines: set[int],
+    movable: list[int],
+    request: GenerationRequest,
+    fast: FastSolver,
+    rng: random.Random,
+    counters: dict[str, int],
+    settings: SearchSettings,
+) -> frozenset[int] | None:
+    """Local search over layouts: first solvability, then the floor.
 
-        result, score = evaluate(mines)
-        budget = self._repair_factor * max(1, request.mines)
-        while not (result.solved and score[1] == 0):
-            if result.solved:
-                moves = _hardening_moves(mines, movable, rng)
-            else:
-                moves = _repair_moves(result, mines, movable, rng)[
-                    : self._moves_per_round
-                ]
-            sideways: tuple[set[int], FastScore, tuple[int, int]] | None = None
-            accepted = False
-            for a, b in moves:
-                if budget == 0:
-                    return None
-                budget -= 1
-                counters["repairs"] += 1
-                trial = mines ^ {a, b}
-                trial_result, trial_score = evaluate(trial)
-                if trial_score > score:
-                    mines, result, score = trial, trial_result, trial_score
-                    accepted = True
-                    break
-                if trial_score == score and sideways is None:
-                    sideways = (trial, trial_result, trial_score)
-            if not accepted:
-                if sideways is None:
-                    return None
-                mines, result, score = sideways
+    A layout is scored by ``(cells decided, -floor deficit)``, computed
+    by the Numba ``FastSolver``, which reproduces ``Solver`` exactly
+    (enforced by parity tests). Stuck layouts get frontier repairs;
+    solved layouts below the floor get hardening swaps. Better moves are
+    kept; when a whole candidate list holds no better move, one equal
+    move is taken to cross plateaus. Returns the chosen layout, or None
+    when the budget runs out.
+    """
+    difficulty = request.difficulty
 
-        board = Board(grid, frozenset(mines))
-        oracle = Oracle(board)
-        solved = solver.solve(oracle.start(request.first_click), oracle)
-        assert solved.solved and difficulty.floor_met(solved.steps), (
-            "FastSolver disagrees with Solver"
+    def evaluate(layout: set[int]) -> tuple[FastScore, tuple[int, int]]:
+        counters["solves"] += 1
+        result = fast.score(layout, request.first_click)
+        deficit = difficulty.deficit_from_counts(
+            result.steps_by_tier, result.overlap_steps
         )
-        return board, solved
+        return result, (result.decided, -deficit)
+
+    result, score = evaluate(mines)
+    budget = settings.repair_factor * max(1, request.mines)
+    while not (result.solved and score[1] == 0):
+        if result.solved:
+            moves = _hardening_moves(mines, movable, rng)
+        else:
+            moves = _repair_moves(result, mines, movable, rng)[
+                : settings.moves_per_round
+            ]
+        sideways: tuple[set[int], FastScore, tuple[int, int]] | None = None
+        accepted = False
+        for a, b in moves:
+            if budget == 0:
+                return None
+            budget -= 1
+            counters["repairs"] += 1
+            trial = mines ^ {a, b}
+            trial_result, trial_score = evaluate(trial)
+            if trial_score > score:
+                mines, result, score = trial, trial_result, trial_score
+                accepted = True
+                break
+            if trial_score == score and sideways is None:
+                sideways = (trial, trial_result, trial_score)
+        if not accepted:
+            if sideways is None:
+                return None
+            mines, result, score = sideways
+    return frozenset(mines)
 
 
 def _hardening_moves(

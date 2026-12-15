@@ -3,6 +3,7 @@ and forwards input."""
 
 from __future__ import annotations
 
+import os
 import sys
 import time
 import tkinter as tk
@@ -16,7 +17,7 @@ from typing import Any
 
 from analysis import Explanation, cell_name, explain
 from game import Game, GameStatus, SaveError, dumps, loads
-from generator import PRESETS, Level
+from generator import PRESETS, Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
 CELL = 28
@@ -64,6 +65,10 @@ class App:
         self.root.configure(bg=self.theme.background)
         self.root.resizable(False, False)
         self.executor = ThreadPoolExecutor(max_workers=1)
+        # One shared generator; its worker processes warm up in the
+        # background so the first board is not delayed by start-up.
+        self.generator = Generator(workers=default_workers())
+        self.executor.submit(self.generator.start)
         # Background work (first-click generation, loading). While it is
         # pending, input is ignored; ``_pending_done`` runs on completion.
         self.pending: Future[Any] | None = None
@@ -327,7 +332,11 @@ class App:
         except OSError as error:
             self.say(f"Could not open: {error}")
             return
-        self._submit(partial(loads, text, time.monotonic()), "Loading…", self._loaded)
+        self._submit(
+            partial(loads, text, time.monotonic(), self.generator),
+            "Loading…",
+            self._loaded,
+        )
 
     def _loaded(self, future: Future[Any]) -> None:
         try:
@@ -379,7 +388,7 @@ class App:
             return
         self.level = level
         self.seed = time.time_ns()
-        self._install(Game.for_level(level, seed=self.seed))
+        self._install(Game.for_level(level, seed=self.seed, generator=self.generator))
 
     def cell_at(self, event: tk.Event[tk.Canvas]) -> int | None:
         """Map a mouse event to a cell.
@@ -529,6 +538,16 @@ class App:
         """Enter the Tk main loop."""
         self.root.mainloop()
         self.executor.shutdown(wait=False, cancel_futures=True)
+        self.generator.close()
+
+
+def default_workers() -> int:
+    """Pick the generator's worker count for this machine.
+
+    Returns:
+        Up to 4 workers, leaving one core for the UI; at least 1.
+    """
+    return max(1, min(4, (os.cpu_count() or 1) - 1))
 
 
 def _risk_color(probability: float) -> str:

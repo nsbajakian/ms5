@@ -14,7 +14,8 @@ STEPS: tuple[tuple[str, ...], ...] = (
     (sys.executable, "-m", "ruff", "format", "--check", "."),
     (sys.executable, "-m", "ruff", "check", "."),
     (sys.executable, "-m", "mypy", "."),
-    (sys.executable, "-m", "pytest"),
+    # Spread tests over all cores (pytest-xdist).
+    (sys.executable, "-m", "pytest", "-n", "auto"),
 )
 
 # The Numba kernel, run as plain Python so its coverage can be measured.

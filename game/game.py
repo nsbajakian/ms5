@@ -66,18 +66,22 @@ class Game:
         self._solver = Solver()
 
     @classmethod
-    def for_level(cls, level: Level, seed: int | str = 0) -> Game:
-        """Create a game using a preset and the standard generator.
+    def for_level(
+        cls, level: Level, seed: int | str = 0, generator: Generator | None = None
+    ) -> Game:
+        """Create a game using a preset.
 
         Args:
             level: Difficulty level.
             seed: Generation seed.
+            generator: Generator to use, e.g. a shared parallel one; a
+                sequential one is made if omitted.
 
         Returns:
             New game.
         """
         preset = PRESETS[level]
-        generator = Generator()
+        generator = generator or Generator()
 
         def factory(click: int) -> GeneratedBoard:
             request = GenerationRequest(
