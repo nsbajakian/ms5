@@ -12,6 +12,7 @@ from functools import partial
 
 from game import Game, GameStatus
 from generator import Level
+from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
 CELL = 28
 NUMBER_COLORS = {
@@ -78,6 +79,8 @@ class App:
         self.canvas.bind(right, self.on_right)
         self.canvas.bind("<Control-Button-1>", self.on_right)
 
+        self.show_probability = tk.BooleanVar(value=False)
+        self.engine = ProbabilityEngine()
         self._build_menu()
         self.new_game(self.level)
         self.root.after(200, self._tick)
@@ -93,8 +96,34 @@ class App:
         game_menu.add_separator()
         game_menu.add_command(label="Quit", command=self.root.destroy)
         menubar.add_cascade(label="Game", menu=game_menu)
+        assist = tk.Menu(menubar, tearoff=False)
+        assist.add_checkbutton(
+            label="Probability overlay (P)",
+            variable=self.show_probability,
+            command=self.draw,
+        )
+        menubar.add_cascade(label="Assist", menu=assist)
         self.root.config(menu=menubar)
+        self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
         self.root.bind("<F2>", lambda _e: self.new_game(self.level))
+
+    def _toggle(self, variable: tk.BooleanVar) -> None:
+        variable.set(not variable.get())
+        self.draw()
+
+    def probabilities(self) -> ProbabilityResult | None:
+        """Analyze the player's view when the overlay is on.
+
+        Returns:
+            Probability result, or None when the overlay is off or the
+            game is not in progress.
+        """
+        if (
+            not self.show_probability.get()
+            or self.game.status is not GameStatus.PLAYING
+        ):
+            return None
+        return self.engine.analyze(self.game.knowledge())
 
     def new_game(self, level: Level) -> None:
         """Start a fresh game.
@@ -186,6 +215,8 @@ class App:
         canvas.delete("all")
         board = game.board
         show_mines = game.finished and board is not None
+        odds = self.probabilities()
+        exact = odds is not None and odds.status is ProbabilityStatus.EXACT
         for cell in game.grid.cells():
             x, y = game.grid.coords(cell)
             x1, y1 = x * CELL, y * CELL
@@ -209,12 +240,29 @@ class App:
                     fill=NUMBER_COLORS[clue],
                     font=("TkDefaultFont", 13, "bold"),
                 )
+            elif exact and odds is not None and cell in odds.mine_probability:
+                p = odds.probability(cell)
+                canvas.create_text(
+                    *center,
+                    text=f"{round(p * 100)}",
+                    fill=_risk_color(p),
+                    font=("TkDefaultFont", 9),
+                )
         self._update_status()
+        if odds is not None and not exact:
+            self.status.set(self.status.get() + "  (probabilities unavailable)")
 
     def run(self) -> None:
         """Enter the Tk main loop."""
         self.root.mainloop()
         self.executor.shutdown(wait=False, cancel_futures=True)
+
+
+def _risk_color(probability: float) -> str:
+    """Blend from green (safe) to red (mine)."""
+    red = int(80 + 175 * probability)
+    green = int(80 + 175 * (1 - probability))
+    return f"#{red:02X}{green:02X}60"
 
 
 def run() -> None:
