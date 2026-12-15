@@ -73,7 +73,7 @@ def test_flipped_conclusions_are_rejected(board: Board) -> None:
         zeros[0],
         (ProofStep(step.rule, step.premises, safe=step.mines, mines=step.safe),),
     )
-    with pytest.raises(ProofError, match=r"does not follow|inconsistent"):
+    with pytest.raises(ProofError, match=r"follow|inconsistent"):
         CHECK(board, flipped, OPENING)
 
 

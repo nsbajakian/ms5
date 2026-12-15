@@ -1,4 +1,4 @@
-"""Tier 0 and tier 1 deduction rules.
+"""Deduction rules for tiers 0 to 3.
 
 Every rule takes reduced constraints (unknown cells only) and returns
 proof steps whose conclusions follow from the listed premises alone.
@@ -9,6 +9,8 @@ from __future__ import annotations
 from collections.abc import Sequence
 
 from .constraint import Constraint, ContradictionError
+from .enumeration import RegionCache, combine, region_cells, split_regions
+from .knowledge import KnowledgeState
 from .proof import ProofStep, Rule
 
 
@@ -102,3 +104,65 @@ def pair_steps(constraints: Sequence[Constraint]) -> list[ProofStep]:
             if step is not None:
                 steps.append(step)
     return steps
+
+
+def region_steps(
+    constraints: Sequence[Constraint], cache: RegionCache, region_cap: int
+) -> list[ProofStep]:
+    """Apply local enumeration (T2) to every region within the cap.
+
+    Args:
+        constraints: Reduced clue constraints.
+        cache: Region-table cache.
+        region_cap: Largest region (in cells) to enumerate.
+
+    Returns:
+        One step per region with cells fixed in every model.
+    """
+    steps: list[ProofStep] = []
+    for region in split_regions(constraints):
+        if len(region_cells(region)) > region_cap:
+            continue
+        safe, mines = cache.table(region).fixed_cells()
+        if safe or mines:
+            steps.append(ProofStep(Rule.REGION, region, safe, mines))
+    return steps
+
+
+def global_steps(
+    state: KnowledgeState,
+    constraints: Sequence[Constraint],
+    cache: RegionCache,
+    region_cap: int,
+) -> list[ProofStep]:
+    """Apply the global mine count (T3) across all regions.
+
+    Requires every region to be within the cap, since the count couples
+    them all.
+
+    Args:
+        state: Current knowledge (for unknown cells and remaining mines).
+        constraints: Reduced clue constraints.
+        cache: Region-table cache.
+        region_cap: Largest region (in cells) to enumerate.
+
+    Returns:
+        A single step deciding every forced cell, or nothing.
+    """
+    regions = split_regions(constraints)
+    if any(len(region_cells(r)) > region_cap for r in regions):
+        return []
+    tables = [cache.table(region) for region in regions]
+    frontier = frozenset().union(*(region_cells(r) for r in regions))
+    distribution = combine(tables, state.unknown - frontier, state.remaining_mines)
+    total = distribution.total
+    safe = {c for c, w in distribution.mine_weight.items() if w == 0}
+    mines = {c for c, w in distribution.mine_weight.items() if w == total}
+    if distribution.off_weight == 0:
+        safe |= distribution.off_cells
+    elif distribution.off_weight == total:
+        mines |= distribution.off_cells
+    if not safe and not mines:
+        return []
+    premises = (*constraints, state.global_constraint())
+    return [ProofStep(Rule.GLOBAL, premises, frozenset(safe), frozenset(mines))]

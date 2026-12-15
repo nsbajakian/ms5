@@ -23,6 +23,11 @@ class KnowledgeState:
     revealed: Mapping[int, int] = field(default_factory=dict)
     mines: frozenset[int] = frozenset()
     safe: frozenset[int] = frozenset()
+    # Caches. ``_active`` holds opened cells that may still have unknown
+    # neighbours (None means "all opened cells"); a settled cell never
+    # becomes active again, so derived states inherit the narrowed set.
+    _unknown: frozenset[int] | None = field(default=None, init=False, repr=False)
+    _active: frozenset[int] | None = field(default=None, init=False, repr=False)
 
     def __post_init__(self) -> None:
         """Validate and freeze the state.
@@ -64,7 +69,11 @@ class KnowledgeState:
         Returns:
             Unknown cells.
         """
-        return frozenset(self.grid.cells()) - self.known_safe - self.mines
+        if self._unknown is None:
+            unknown = frozenset(self.grid.cells()) - self.known_safe - self.mines
+            object.__setattr__(self, "_unknown", unknown)
+            return unknown
+        return self._unknown
 
     @property
     def remaining_mines(self) -> int:
@@ -85,9 +94,15 @@ class KnowledgeState:
         return len(self.revealed) + len(self.safe) + len(self.mines) == self.grid.size
 
     def _derive(
-        self, revealed: Mapping[int, int], mines: frozenset[int], safe: frozenset[int]
+        self,
+        revealed: Mapping[int, int],
+        mines: frozenset[int],
+        safe: frozenset[int],
+        changed: frozenset[int],
+        opened: Iterable[int] = (),
     ) -> KnowledgeState:
         # Updates validate only the changed cells, then skip __post_init__.
+        # ``changed`` lists cells that just became known.
         new = object.__new__(KnowledgeState)
         object.__setattr__(new, "grid", self.grid)
         object.__setattr__(new, "total_mines", self.total_mines)
@@ -96,6 +111,9 @@ class KnowledgeState:
         object.__setattr__(new, "revealed", revealed)
         object.__setattr__(new, "mines", mines)
         object.__setattr__(new, "safe", safe)
+        object.__setattr__(new, "_unknown", self.unknown - changed)
+        active = None if self._active is None else self._active.union(opened)
+        object.__setattr__(new, "_active", active)
         return new
 
     def _check_cells(self, cells: Iterable[int]) -> None:
@@ -122,8 +140,13 @@ class KnowledgeState:
                 raise ValueError(f"Clue {clue} is impossible at cell {cell}")
         if self.mines.intersection(clues):
             raise ContradictionError("Opened a proven mine")
+        opened = frozenset(clues)
         return self._derive(
-            {**self.revealed, **clues}, self.mines, self.safe - clues.keys()
+            {**self.revealed, **clues},
+            self.mines,
+            self.safe - opened,
+            opened,
+            opened,
         )
 
     def with_mines(self, cells: Iterable[int]) -> KnowledgeState:
@@ -147,7 +170,7 @@ class KnowledgeState:
         mines = self.mines | new
         if len(mines) > self.total_mines:
             raise ContradictionError("More proven mines than the mine total")
-        return self._derive(self.revealed, mines, self.safe)
+        return self._derive(self.revealed, mines, self.safe, new)
 
     def with_safe(self, cells: Iterable[int]) -> KnowledgeState:
         """Mark cells as proven safe without opening them.
@@ -166,7 +189,7 @@ class KnowledgeState:
         self._check_cells(new)
         if new & self.mines:
             raise ContradictionError("A cell is both a mine and safe")
-        return self._derive(self.revealed, self.mines, self.safe | new)
+        return self._derive(self.revealed, self.mines, self.safe | new, new)
 
     def frontier(self) -> frozenset[int]:
         """Return unknown cells adjacent to an opened cell.
@@ -195,22 +218,27 @@ class KnowledgeState:
             ContradictionError: A clue contradicts the known mines.
         """
         unknown = self.unknown
+        mines = self.mines
+        candidates = self.revealed.keys() if self._active is None else self._active
         seen: set[tuple[frozenset[int], int]] = set()
         result: list[Constraint] = []
-        for cell in sorted(self.revealed):
+        active: list[int] = []
+        for cell in sorted(candidates):
             neighbors = self.grid.neighbors(cell)
             cells = frozenset(n for n in neighbors if n in unknown)
-            known = sum(1 for n in neighbors if n in self.mines)
+            known = sum(1 for n in neighbors if n in mines)
             if not cells:
                 if self.revealed[cell] != known:
                     raise ContradictionError(f"Clue at cell {cell} is violated")
                 continue
+            active.append(cell)
             constraint = Constraint(
                 cells, self.revealed[cell] - known, Source.clue(cell)
             )
             if constraint.key not in seen:
                 seen.add(constraint.key)
                 result.append(constraint)
+        object.__setattr__(self, "_active", frozenset(active))
         return tuple(result)
 
     def global_constraint(self) -> Constraint:

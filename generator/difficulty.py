@@ -72,6 +72,6 @@ PRESETS: dict[Level, Preset] = {
     Level.ADVANCED: Preset(
         16, 16, 40, Difficulty(Tier.T1, min_top_steps=10, min_overlap=3)
     ),
-    Level.EXPERT: Preset(30, 16, 99, Difficulty(Tier.T2, min_top_steps=2)),
+    Level.EXPERT: Preset(30, 16, 99, Difficulty(Tier.T2, min_top_steps=1)),
     Level.MASTER: Preset(30, 16, 99, Difficulty(Tier.T3, min_top_steps=1)),
 }

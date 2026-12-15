@@ -6,7 +6,7 @@ from dataclasses import dataclass
 
 from board import Board, Grid, OpeningPolicy, protected_cells
 from proof import ProofChecker
-from solver import Oracle, Proof, Solver, SolveResult
+from solver import KnowledgeState, Oracle, Proof, Solver, SolveResult
 
 from .difficulty import Difficulty
 
@@ -66,7 +66,10 @@ class Generator:
     """Build no-guess boards by solver-guided repair."""
 
     def __init__(
-        self, repair_factor: int = 2, max_reseeds: int = 50, moves_per_round: int = 12
+        self,
+        repair_factor: int = 2,
+        max_reseeds: int = 50,
+        moves_per_round: int = 12,
     ) -> None:
         """Initialize the generator.
 
@@ -141,11 +144,19 @@ class Generator:
         protected = protected_cells(grid, request.first_click, request.policy)
         movable = [c for c in grid.cells() if c not in protected]
 
-        def evaluate(layout: set[int]) -> tuple[Board, SolveResult, tuple[int, int]]:
+        def evaluate(
+            layout: set[int],
+            base: SolveResult | None = None,
+            swap: tuple[int, int] = (-1, -1),
+        ) -> tuple[Board, SolveResult, tuple[int, int]]:
             counters["solves"] += 1
             board = Board(grid, frozenset(layout))
             oracle = Oracle(board)
-            result = solver.solve(oracle.start(request.first_click), oracle)
+            index = None if base is None else _resume_round(base, grid, swap)
+            if base is not None and index is not None:
+                result = solver.resume(base, index, oracle)
+            else:
+                result = solver.solve(oracle.start(request.first_click), oracle)
             return board, result, (_known(result), -difficulty.deficit(result.steps))
 
         board, result, score = evaluate(mines)
@@ -154,7 +165,9 @@ class Generator:
             if result.solved:
                 moves = _hardening_moves(mines, movable, rng)
             else:
-                moves = _repair_moves(result, mines, rng)[: self._moves_per_round]
+                moves = _repair_moves(result, mines, movable, rng)[
+                    : self._moves_per_round
+                ]
             sideways: tuple[set[int], Board, SolveResult, tuple[int, int]] | None = None
             accepted = False
             for a, b in moves:
@@ -163,7 +176,7 @@ class Generator:
                 budget -= 1
                 counters["repairs"] += 1
                 trial = mines ^ {a, b}
-                trial_board, trial_result, trial_score = evaluate(trial)
+                trial_board, trial_result, trial_score = evaluate(trial, result, (a, b))
                 if trial_score > score:
                     mines, board, result, score = (
                         trial,
@@ -180,6 +193,30 @@ class Generator:
                     return board, None
                 mines, board, result, score = sideways
         return board, result
+
+
+def _resume_round(result: SolveResult, grid: Grid, swap: tuple[int, int]) -> int | None:
+    """Find the latest round a swap cannot have influenced.
+
+    A swap changes the status of its two cells and the clues of their
+    neighbours. A round whose starting state has opened none of those
+    cells and proven neither swapped cell a mine sees identical
+    constraints, so a fresh solve would repeat it exactly. Returns the
+    last round before the first affected one, or None when even the
+    first round is affected.
+    """
+    a, b = swap
+    touched = {a, b, *grid.neighbors(a), *grid.neighbors(b)}
+
+    def affected(state: KnowledgeState) -> bool:
+        return bool(touched.intersection(state.revealed) or state.mines & {a, b})
+
+    for index, (state, _) in enumerate(result.rounds):
+        if affected(state):
+            return index - 1 if index > 0 else None
+    if result.rounds and affected(result.state):
+        return len(result.rounds) - 1
+    return None
 
 
 def _known(result: SolveResult) -> int:
@@ -203,24 +240,27 @@ def _hardening_moves(
 
 
 def _repair_moves(
-    result: SolveResult, mines: set[int], rng: random.Random
+    result: SolveResult, mines: set[int], movable: list[int], rng: random.Random
 ) -> list[tuple[int, int]]:
-    """List mine-count-preserving swaps around the stuck frontier.
+    """List mine-count-preserving swaps around the stuck cells.
 
-    Each move swaps a stuck frontier cell with an unknown cell of the
-    opposite status, preferring cells away from the frontier so that no
-    other opened clue changes.
+    Stuck cells are the frontier, or every unknown cell when the unknown
+    cells form pockets with no opened neighbour. Each stuck cell is
+    swapped with a cell of the opposite status, preferring unknown cells
+    away from the frontier (no opened clue changes there), then other
+    stuck cells, then any movable cell.
     """
     state = result.state
-    frontier = sorted(state.frontier())
-    interior = sorted(state.unknown - state.frontier())
-    rng.shuffle(frontier)
+    frontier = state.frontier()
+    stuck = sorted(frontier or state.unknown)
+    interior = sorted(state.unknown - frontier)
+    rng.shuffle(stuck)
     moves: list[tuple[int, int]] = []
-    for cell in frontier:
+    for cell in stuck:
         is_mine = cell in mines
-        far = [c for c in interior if (c in mines) is not is_mine]
-        # Every stuck frontier cell shares an undecided constraint with a
-        # cell of the opposite status, so ``near`` is never empty.
-        near = [c for c in frontier if (c in mines) is not is_mine]
-        moves.append((cell, rng.choice(far or near)))
+        for pool in (interior, stuck, movable):
+            partners = [c for c in pool if (c in mines) is not is_mine]
+            if partners:
+                moves.append((cell, rng.choice(partners)))
+                break
     return moves

@@ -103,3 +103,22 @@ def test_proof_container() -> None:
         ProofStep(Rule.ZERO, (premise,))
     with pytest.raises(ValueError):
         ProofStep(Rule.ZERO, (premise,), safe=frozenset({1}), mines=frozenset({1}))
+
+
+def test_solver_exposes_cache_and_resume_matches_fresh_solve() -> None:
+    oracle = Oracle(ONE_TWO_ONE)
+    solver = Solver()
+    assert len(solver.cache) == 0
+    fresh = solver.solve(oracle.start(ONE_TWO_ONE_CLICK), oracle)
+    assert len(fresh.rounds) == 2
+    for index in range(len(fresh.rounds)):
+        resumed = solver.resume(fresh, index, oracle)
+        assert resumed.steps == fresh.steps
+        assert resumed.available == fresh.available
+
+
+def test_region_and_global_tiers_on_a_coin_flip() -> None:
+    # COIN with T2/T3 and a cap below the region size: nothing applies.
+    oracle = Oracle(COIN)
+    state = oracle.start(COIN_CLICK)
+    assert Solver(Tier.T3, region_cap=2).next_steps(state) == []
