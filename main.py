@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import ctypes
 import random
+import sys
 import tkinter as tk
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -139,6 +140,8 @@ class ProofSolver:
 
 
 def enable_dark_title_bar(root: tk.Tk) -> None:
+    if sys.platform != "win32":
+        return
     try:
         root.update()
 

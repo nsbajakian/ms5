@@ -2,6 +2,18 @@
 requires = ["setuptools>=80"]
 build-backend = "setuptools.build_meta"
 
+[project]
+name = "minesweeper4"
+version = "0.1.0"
+description = "No-guess, proof-certified Minesweeper"
+requires-python = ">=3.14"
+
+[project.optional-dependencies]
+dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "ruff"]
+
+[tool.setuptools.packages.find]
+include = ["analysis*", "analytics*", "board*", "game*", "generator*", "proof*", "solver*", "ui*"]
+
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
@@ -13,78 +25,44 @@ addopts = [
     "--cov-branch",
     "--cov-report=term-missing:skip-covered",
 ]
+markers = ["slow: long-running property tests"]
 
 [tool.coverage.run]
 branch = true
-source = [
-    "analysis",
-    "analytics",
-    "board",
-    "generator",
-    "solver",
-    "probability",
-]
+source = ["analysis", "analytics", "board", "game", "generator", "proof", "solver"]
 
 [tool.coverage.report]
 show_missing = true
 skip_covered = false
-# fail_under = 100
-
-[tool.black]
-line-length = 88
-target-version = ["py314"]
-
-# Formatting behavior
-skip-string-normalization = false
-skip-magic-trailing-comma = true
-unstable = false
-verbose = false
+fail_under = 100
+exclude_also = ["if TYPE_CHECKING:", "raise NotImplementedError", "@overload"]
 
 [tool.ruff]
 line-length = 88
 indent-width = 4
 target-version = "py314"
+extend-exclude = [".venv"]
 
 [tool.ruff.lint]
-select = [
-    "E",
-    "F",
-    "W",
-    "I",
-    "B",
-    "UP",
-    "RUF",
-]
-# Allow unused variables when underscore-prefixed.
-dummy-variable-rgx = "^(_+|(_+[\\p{XID_Continue}]*[\\p{XID_Continue}--_]+?))$"
-
+select = ["E", "F", "W", "I", "B", "UP", "RUF"]
 
 [tool.ruff.format]
-# Like Black, indent with spaces, rather than tabs.
 indent-style = "space"
-
-# Like Black, respect magic trailing commas.
-skip-magic-trailing-comma = true
-
-# Like Black, automatically detect the appropriate line ending.
-line-ending = "auto"
+line-ending = "lf"
 docstring-code-format = true
-docstring-code-line-length = "dynamic"
 
 [tool.mypy]
 python_version = "3.14"
 strict = true
 explicit_package_bases = true
+exclude = ["^\\.venv/"]
+
+[[tool.mypy.overrides]]
+module = ["hypothesis.*"]
+follow_untyped_imports = true
 
 [tool.docstring_audit]
 enabled = true
-paths = [
-    "analysis",
-    "analytics",
-    "board",
-    "generator",
-    "solver",
-    "probability",
-]
+paths = ["analysis", "analytics", "board", "game", "generator", "proof", "solver", "ui"]
 fail_on_missing = true
 fail_on_invalid_google_style = true

@@ -6,7 +6,16 @@ import tomllib
 from collections.abc import Iterator
 from pathlib import Path
 
-DEFAULT_ROOTS = ("board", "generator", "solver")
+DEFAULT_ROOTS = (
+    "analysis",
+    "analytics",
+    "board",
+    "game",
+    "generator",
+    "proof",
+    "solver",
+    "ui",
+)
 
 GOOGLE_ARGS = re.compile(r"^\s*Args:\s*$", re.MULTILINE)
 GOOGLE_RETURNS = re.compile(r"^\s*Returns:\s*$", re.MULTILINE)
@@ -22,7 +31,7 @@ def load_config() -> tuple[list[Path], bool, bool]:
     """
     pyproject = Path("pyproject.toml")
 
-    if tomllib is None or not pyproject.exists():
+    if not pyproject.exists():
         return ([Path(x) for x in DEFAULT_ROOTS], True, True)
 
     data = tomllib.loads(pyproject.read_text("utf-8"))
@@ -165,7 +174,8 @@ class AuditVisitor(ast.NodeVisitor):
             )
             return
 
-        args = [arg.arg for arg in node.args.args if arg.arg not in {"self", "cls"}]
+        every_arg = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        args = [arg.arg for arg in every_arg if arg.arg not in {"self", "cls"}]
 
         if is_property:
             args = []

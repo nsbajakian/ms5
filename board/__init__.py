@@ -1,5 +1,5 @@
-from .board_model import Board
-from .clue_builder import build_clues
-from .opening_area import OpeningArea, OpeningPolicy
+from .board import Board
+from .grid import Grid
+from .opening import OpeningPolicy, protected_cells
 
-__all__ = ["Board", "OpeningArea", "OpeningPolicy", "build_clues"]
+__all__ = ["Board", "Grid", "OpeningPolicy", "protected_cells"]
