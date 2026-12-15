@@ -1,0 +1,261 @@
+from __future__ import annotations
+
+from collections.abc import Callable, Mapping
+from enum import StrEnum
+from types import MappingProxyType
+
+from board import Board, Grid
+from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
+from solver import KnowledgeState
+
+BoardFactory = Callable[[int], GeneratedBoard]
+
+
+class GameStatus(StrEnum):
+    """Lifecycle of one game."""
+
+    READY = "ready"
+    PLAYING = "playing"
+    WON = "won"
+    LOST = "lost"
+
+
+class Game:
+    """Pure game rules: reveal, flag, chord, win and loss.
+
+    The board is generated on the first reveal, so the first click is
+    always safe. Times are supplied by the caller in seconds.
+    """
+
+    def __init__(
+        self, width: int, height: int, mines: int, factory: BoardFactory
+    ) -> None:
+        """Initialize a game that has not started.
+
+        Args:
+            width: Board width.
+            height: Board height.
+            mines: Mine count.
+            factory: Builds the board for a given first click.
+        """
+        self._grid = Grid(width, height)
+        self._mine_total = mines
+        self._factory = factory
+        self._generated: GeneratedBoard | None = None
+        self._revealed: dict[int, int] = {}
+        self._flags: set[int] = set()
+        self._status = GameStatus.READY
+        self._exploded: int | None = None
+        self._started_at: float | None = None
+        self._ended_at: float | None = None
+
+    @classmethod
+    def for_level(cls, level: Level, seed: int | str = 0) -> Game:
+        """Create a game using a preset and the standard generator.
+
+        Args:
+            level: Difficulty level.
+            seed: Generation seed.
+
+        Returns:
+            New game.
+        """
+        preset = PRESETS[level]
+        generator = Generator()
+
+        def factory(click: int) -> GeneratedBoard:
+            request = GenerationRequest(
+                preset.width,
+                preset.height,
+                preset.mines,
+                click,
+                preset.difficulty,
+                seed=seed,
+            )
+            return generator.generate(request)
+
+        return cls(preset.width, preset.height, preset.mines, factory)
+
+    @property
+    def grid(self) -> Grid:
+        """Return the board geometry.
+
+        Returns:
+            Grid.
+        """
+        return self._grid
+
+    @property
+    def status(self) -> GameStatus:
+        """Return the game status.
+
+        Returns:
+            Current status.
+        """
+        return self._status
+
+    @property
+    def generated(self) -> GeneratedBoard | None:
+        """Return the generated board, once the game has started.
+
+        Returns:
+            Generated board, or None before the first reveal.
+        """
+        return self._generated
+
+    @property
+    def board(self) -> Board | None:
+        """Return the mine layout, once the game has started.
+
+        Returns:
+            Board, or None before the first reveal.
+        """
+        return None if self._generated is None else self._generated.board
+
+    @property
+    def revealed(self) -> Mapping[int, int]:
+        """Return opened cells and their clues.
+
+        Returns:
+            Read-only mapping.
+        """
+        return MappingProxyType(self._revealed)
+
+    @property
+    def flags(self) -> frozenset[int]:
+        """Return flagged cells.
+
+        Returns:
+            Flagged cells.
+        """
+        return frozenset(self._flags)
+
+    @property
+    def exploded(self) -> int | None:
+        """Return the mine that ended the game, if any.
+
+        Returns:
+            Cell id or None.
+        """
+        return self._exploded
+
+    @property
+    def mines_left(self) -> int:
+        """Return mines minus flags, as shown on the counter.
+
+        Returns:
+            Counter value; negative when over-flagged.
+        """
+        return self._mine_total - len(self._flags)
+
+    @property
+    def finished(self) -> bool:
+        """Determine whether the game is over.
+
+        Returns:
+            True when won or lost.
+        """
+        return self._status in (GameStatus.WON, GameStatus.LOST)
+
+    def elapsed(self, now: float) -> float:
+        """Return seconds played.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            Elapsed seconds; frozen once the game ends.
+        """
+        if self._started_at is None:
+            return 0.0
+        end = self._ended_at if self._ended_at is not None else now
+        return end - self._started_at
+
+    def reveal(self, cell: int, now: float) -> frozenset[int]:
+        """Open a cell, cascading through zeros.
+
+        Args:
+            cell: Cell to open.
+            now: Current time in seconds.
+
+        Returns:
+            Cells opened by this action.
+        """
+        if self.finished or cell in self._flags or cell in self._revealed:
+            return frozenset()
+        if self._generated is None:
+            self._generated = self._factory(cell)
+            self._started_at = now
+            self._status = GameStatus.PLAYING
+        return self._open(self._generated.board, (cell,), now)
+
+    def chord(self, cell: int, now: float) -> frozenset[int]:
+        """Open the unflagged neighbours of a satisfied number.
+
+        Args:
+            cell: An opened number whose flags match its clue.
+            now: Current time in seconds.
+
+        Returns:
+            Cells opened by this action.
+        """
+        generated = self._generated
+        if generated is None or self.finished or cell not in self._revealed:
+            return frozenset()
+        neighbors = self._grid.neighbors(cell)
+        if sum(1 for n in neighbors if n in self._flags) != self._revealed[cell]:
+            return frozenset()
+        targets = [
+            n for n in neighbors if n not in self._flags and n not in self._revealed
+        ]
+        return self._open(generated.board, targets, now)
+
+    def toggle_flag(self, cell: int) -> bool:
+        """Flag or unflag an unopened cell.
+
+        Args:
+            cell: Cell to toggle.
+
+        Returns:
+            True when the cell is now flagged.
+        """
+        if self.finished or cell in self._revealed:
+            return False
+        if cell in self._flags:
+            self._flags.remove(cell)
+            return False
+        self._flags.add(cell)
+        return True
+
+    def knowledge(self) -> KnowledgeState:
+        """Return what the player has seen, ignoring flags.
+
+        Returns:
+            Knowledge state built from opened cells only.
+        """
+        return KnowledgeState(self._grid, self._mine_total, self._revealed)
+
+    def _open(
+        self, board: Board, cells: tuple[int, ...] | list[int], now: float
+    ) -> frozenset[int]:
+        opened: set[int] = set()
+        stack = list(cells)
+        while stack:
+            cell = stack.pop()
+            if cell in self._revealed or cell in self._flags:
+                continue
+            if board.is_mine(cell):
+                self._status = GameStatus.LOST
+                self._exploded = cell
+                self._ended_at = now
+                return frozenset(opened)
+            clue = board.clue(cell)
+            self._revealed[cell] = clue
+            opened.add(cell)
+            if clue == 0:
+                stack.extend(self._grid.neighbors(cell))
+        if len(self._revealed) == self._grid.size - board.mine_count:
+            self._status = GameStatus.WON
+            self._ended_at = now
+            self._flags = set(board.mines)
+        return frozenset(opened)
