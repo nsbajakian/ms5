@@ -92,6 +92,61 @@ class Game:
 
         return cls(preset.width, preset.height, preset.mines, factory)
 
+    @classmethod
+    def restore(
+        cls,
+        generated: GeneratedBoard,
+        *,
+        revealed: list[int],
+        flags: list[int],
+        status: GameStatus,
+        exploded: int | None,
+        started_at: float,
+        now: float,
+    ) -> Game:
+        """Rebuild a game in progress from saved state.
+
+        Args:
+            generated: The game's board and proof.
+            revealed: Opened cells.
+            flags: Flagged cells.
+            status: Saved status (not READY).
+            exploded: Mine that ended a lost game.
+            started_at: Start time on the caller's clock.
+            now: Current time; a finished game ends here.
+
+        Returns:
+            Restored game.
+
+        Raises:
+            ValueError: The saved state is inconsistent with the board.
+        """
+        board = generated.board
+        grid = board.grid
+        if status is GameStatus.READY:
+            raise ValueError("A saved game has already started")
+        if any(not 0 <= c < grid.size or board.is_mine(c) for c in revealed):
+            raise ValueError("Saved opened cells include a mine")
+        if any(not 0 <= c < grid.size for c in flags) or set(flags) & set(revealed):
+            raise ValueError("Saved flags are invalid")
+        if (status is GameStatus.LOST) != (exploded is not None) or (
+            exploded is not None and not board.is_mine(exploded)
+        ):
+            raise ValueError("Saved loss does not match the board")
+
+        def no_new_boards(click: int) -> GeneratedBoard:
+            raise AssertionError("A restored game never generates")
+
+        game = cls(grid.width, grid.height, board.mine_count, no_new_boards)
+        game._generated = generated
+        game._revealed = {cell: board.clue(cell) for cell in revealed}
+        game._flags = set(flags)
+        game._status = status
+        game._exploded = exploded
+        game._started_at = started_at
+        game._ended_at = now if game.finished else None
+        return game
+
     @property
     def grid(self) -> Grid:
         """Return the board geometry.

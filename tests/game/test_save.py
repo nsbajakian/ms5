@@ -1,0 +1,85 @@
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from game import Game, GameStatus, SaveError, dumps, loads
+from generator import Level
+
+
+def _started(level: Level = Level.BEGINNER, seed: int = 4) -> Game:
+    game = Game.for_level(level, seed=seed)
+    grid = game.grid
+    game.reveal(grid.cell(grid.width // 2, grid.height // 2), 100.0)
+    return game
+
+
+def test_round_trip_in_progress() -> None:
+    game = _started()
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    game.toggle_flag(hidden)
+    restored = loads(dumps(game, 130.0), now=500.0)
+    assert restored.status is GameStatus.PLAYING
+    assert dict(restored.revealed) == dict(game.revealed)
+    assert restored.flags == game.flags
+    assert restored.board == game.board
+    assert restored.elapsed(510.0) == pytest.approx(40.0)
+    assert restored.hint().step is not None
+
+
+def test_round_trip_finished_games() -> None:
+    lost = _started()
+    assert lost.board is not None
+    mine = min(lost.board.mines)
+    lost.reveal(mine, 110.0)
+    restored = loads(dumps(lost, 200.0), now=300.0)
+    assert restored.status is GameStatus.LOST
+    assert restored.exploded == mine
+    assert restored.elapsed(999.0) == pytest.approx(10.0)
+
+    won = _started()
+    while not won.finished:
+        won.auto_step(120.0)
+    assert loads(dumps(won, 130.0), now=0.0).status is GameStatus.WON
+
+
+def test_nothing_to_save_before_start() -> None:
+    with pytest.raises(SaveError, match="first click"):
+        dumps(Game.for_level(Level.BEGINNER), 0.0)
+
+
+def _tampered(**changes: object) -> str:
+    data = json.loads(dumps(_started(), 101.0))
+    data.update(changes)
+    return json.dumps(data)
+
+
+@pytest.mark.parametrize(
+    ("changes", "message"),
+    [
+        ({"version": 99}, "version"),
+        ({"layout": [0]}, "layout"),
+        ({"proof": "0" * 64}, "proof"),
+        ({"status": "ready"}, "already started"),
+        ({"flags": [-1]}, "flags"),
+        ({"status": "lost"}, "loss"),
+        ({"request": "nonsense"}, "Malformed"),
+    ],
+)
+def test_tampered_saves_are_rejected(changes: dict[str, object], message: str) -> None:
+    with pytest.raises(SaveError, match=message):
+        loads(_tampered(**changes), now=0.0)
+
+
+def test_mine_in_opened_cells_is_rejected() -> None:
+    data = json.loads(dumps(_started(), 101.0))
+    data["revealed"].append(data["layout"][0])
+    with pytest.raises(SaveError, match="mine"):
+        loads(json.dumps(data), now=0.0)
+
+
+def test_restored_games_never_generate() -> None:
+    game = loads(dumps(_started(), 101.0), now=0.0)
+    with pytest.raises(AssertionError):
+        game._factory(0)

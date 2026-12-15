@@ -1,0 +1,112 @@
+"""Save and load games as JSON."""
+
+from __future__ import annotations
+
+import json
+from typing import Any
+
+from board import OpeningPolicy
+from generator import Difficulty, GenerationRequest, Generator
+from proof import proof_digest
+from solver import Tier
+
+from .game import Game, GameStatus
+
+FORMAT_VERSION = 1
+
+
+class SaveError(ValueError):
+    """Raised when a save cannot be written or does not verify."""
+
+
+def dumps(game: Game, now: float) -> str:
+    """Serialize a started game.
+
+    Args:
+        game: Game to save.
+        now: Current time in seconds.
+
+    Returns:
+        JSON text.
+
+    Raises:
+        SaveError: The game has not started, so there is no board yet.
+    """
+    generated = game.generated
+    if generated is None:
+        raise SaveError("Nothing to save before the first click")
+    request = generated.request
+    data = {
+        "version": FORMAT_VERSION,
+        "request": {
+            "width": request.width,
+            "height": request.height,
+            "mines": request.mines,
+            "first_click": request.first_click,
+            "policy": request.policy.value,
+            "seed": request.seed,
+            "difficulty": {
+                "max_tier": int(request.difficulty.max_tier),
+                "min_top_steps": request.difficulty.min_top_steps,
+                "min_overlap": request.difficulty.min_overlap,
+            },
+        },
+        "layout": sorted(generated.board.mines),
+        "proof": proof_digest(generated.proof),
+        "revealed": sorted(game.revealed),
+        "flags": sorted(game.flags),
+        "status": game.status.value,
+        "exploded": game.exploded,
+        "elapsed": game.elapsed(now),
+    }
+    return json.dumps(data, indent=1)
+
+
+def loads(text: str, now: float, generator: Generator | None = None) -> Game:
+    """Restore a game, regenerating and verifying its board.
+
+    Args:
+        text: JSON produced by ``dumps``.
+        now: Current time in seconds.
+        generator: Generator to regenerate with; a default one if omitted.
+
+    Returns:
+        Restored game.
+
+    Raises:
+        SaveError: The save is malformed or does not match the
+            regenerated board and proof.
+    """
+    try:
+        data: dict[str, Any] = json.loads(text)
+        if data["version"] != FORMAT_VERSION:
+            raise SaveError(f"Unsupported save version {data['version']}")
+        r = data["request"]
+        d = r["difficulty"]
+        request = GenerationRequest(
+            r["width"],
+            r["height"],
+            r["mines"],
+            r["first_click"],
+            Difficulty(Tier(d["max_tier"]), d["min_top_steps"], d["min_overlap"]),
+            policy=OpeningPolicy(r["policy"]),
+            seed=r["seed"],
+        )
+        generated = (generator or Generator()).generate(request)
+        if sorted(generated.board.mines) != data["layout"]:
+            raise SaveError("Saved layout does not match the regenerated board")
+        if proof_digest(generated.proof) != data["proof"]:
+            raise SaveError("Saved proof does not match the regenerated proof")
+        return Game.restore(
+            generated,
+            revealed=data["revealed"],
+            flags=data["flags"],
+            status=GameStatus(data["status"]),
+            exploded=data["exploded"],
+            started_at=now - float(data["elapsed"]),
+            now=now,
+        )
+    except (KeyError, TypeError, ValueError) as error:
+        if isinstance(error, SaveError):
+            raise
+        raise SaveError(f"Malformed save: {error}") from error
