@@ -1,0 +1,90 @@
+[build-system]
+requires = ["setuptools>=80"]
+build-backend = "setuptools.build_meta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--cov",
+    "--cov-branch",
+    "--cov-report=term-missing:skip-covered",
+]
+
+[tool.coverage.run]
+branch = true
+source = [
+    "analysis",
+    "analytics",
+    "board",
+    "generator",
+    "solver",
+    "probability",
+]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+# fail_under = 100
+
+[tool.black]
+line-length = 88
+target-version = ["py314"]
+
+# Formatting behavior
+skip-string-normalization = false
+skip-magic-trailing-comma = true
+unstable = false
+verbose = false
+
+[tool.ruff]
+line-length = 88
+indent-width = 4
+target-version = "py314"
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "F",
+    "W",
+    "I",
+    "B",
+    "UP",
+    "RUF",
+]
+# Allow unused variables when underscore-prefixed.
+dummy-variable-rgx = "^(_+|(_+[\\p{XID_Continue}]*[\\p{XID_Continue}--_]+?))$"
+
+
+[tool.ruff.format]
+# Like Black, indent with spaces, rather than tabs.
+indent-style = "space"
+
+# Like Black, respect magic trailing commas.
+skip-magic-trailing-comma = true
+
+# Like Black, automatically detect the appropriate line ending.
+line-ending = "auto"
+docstring-code-format = true
+docstring-code-line-length = "dynamic"
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+explicit_package_bases = true
+
+[tool.docstring_audit]
+enabled = true
+paths = [
+    "analysis",
+    "analytics",
+    "board",
+    "generator",
+    "solver",
+    "probability",
+]
+fail_on_missing = true
+fail_on_invalid_google_style = true

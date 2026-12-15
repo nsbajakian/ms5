@@ -1,0 +1,9 @@
+__pycache__/
+.coverage
+.*/
+*.ps1
+*.bat
+project.utf8
+.DS_Store
+*.7z
+*.utf8
