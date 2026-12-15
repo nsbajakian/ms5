@@ -4,6 +4,7 @@ import random
 import time
 from dataclasses import dataclass
 
+from analysis import ProofMetrics, proof_metrics
 from board import Board, Grid, OpeningPolicy, protected_cells
 from proof import ProofChecker
 from solver import KnowledgeState, Oracle, Proof, Solver, SolveResult
@@ -60,6 +61,14 @@ class GeneratedBoard:
     proof: Proof
     available: tuple[int, ...]
     stats: GenerationStats
+
+    def metrics(self) -> ProofMetrics:
+        """Compute the proof's complexity metrics.
+
+        Returns:
+            Proof metrics.
+        """
+        return proof_metrics(self.proof, self.board.grid, self.available)
 
 
 class Generator:

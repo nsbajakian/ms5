@@ -1,4 +1,3 @@
-from .benchmark_result import BenchmarkResult
-from .benchmark_suite import BenchmarkSuite
+from .benchmark import LevelReport, percentile, render_markdown, run_level
 
-__all__ = ["BenchmarkResult", "BenchmarkSuite"]
+__all__ = ["LevelReport", "percentile", "render_markdown", "run_level"]
