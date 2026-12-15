@@ -1,12 +1,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
+from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
 
+from analysis import Explanation, explain
 from board import Board, Grid
 from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
-from solver import KnowledgeState
+from solver import KnowledgeState, ProofStep, Solver
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -18,6 +20,19 @@ class GameStatus(StrEnum):
     PLAYING = "playing"
     WON = "won"
     LOST = "lost"
+
+
+@dataclass(frozen=True, slots=True)
+class Hint:
+    """The next deduction available to the player.
+
+    ``wrong_flags`` lists flagged cells that are not mines; when a step
+    exists, only those among the step's cells are listed.
+    """
+
+    step: ProofStep | None
+    explanation: Explanation | None
+    wrong_flags: frozenset[int]
 
 
 class Game:
@@ -48,6 +63,7 @@ class Game:
         self._exploded: int | None = None
         self._started_at: float | None = None
         self._ended_at: float | None = None
+        self._solver = Solver()
 
     @classmethod
     def for_level(cls, level: Level, seed: int | str = 0) -> Game:
@@ -226,6 +242,43 @@ class Game:
             return False
         self._flags.add(cell)
         return True
+
+    def hint(self) -> Hint:
+        """Find the simplest useful deduction from what the player has seen.
+
+        Flags are ignored, since they may be wrong. A step is useful if it
+        proves a hidden cell safe or proves an unflagged cell a mine.
+
+        Returns:
+            Hint; empty when the game is not in progress.
+        """
+        generated = self._generated
+        if generated is None or self._status is not GameStatus.PLAYING:
+            return Hint(None, None, frozenset())
+        wrong = frozenset(self._flags - generated.board.mines)
+        for step in self._solver.solve(self.knowledge()).steps:
+            if step.safe or step.mines - self._flags:
+                relevant = wrong & (step.premise_cells | step.conclusions)
+                return Hint(step, explain(step, self._grid), relevant)
+        return Hint(None, None, wrong)
+
+    def auto_step(self, now: float) -> Hint:
+        """Play the next hint: flag its mines and open its safe cells.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            The hint that was played.
+        """
+        hint = self.hint()
+        generated = self._generated
+        if hint.step is None or generated is None:
+            return hint
+        self._flags |= hint.step.mines
+        self._flags -= hint.step.safe
+        self._open(generated.board, sorted(hint.step.safe), now)
+        return hint
 
     def knowledge(self) -> KnowledgeState:
         """Return what the player has seen, ignoring flags.

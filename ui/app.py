@@ -10,6 +10,7 @@ from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from functools import partial
 
+from analysis import Explanation, cell_name, explain
 from game import Game, GameStatus
 from generator import Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
@@ -73,7 +74,21 @@ class App:
         self.canvas = tk.Canvas(
             self.root, bg=self.theme.background, highlightthickness=0
         )
-        self.canvas.pack(padx=8, pady=(0, 8))
+        self.canvas.pack(padx=8, pady=(0, 4))
+        self.explanation = tk.Text(
+            self.root,
+            height=4,
+            wrap="word",
+            bg=self.theme.hidden,
+            fg=self.theme.text,
+            relief="flat",
+            padx=6,
+            pady=4,
+        )
+        self.explanation.pack(fill="x", padx=8, pady=(0, 8))
+        self.explanation.configure(state="disabled")
+        self.highlight: Explanation | None = None
+        self.autoplay = False
         self.canvas.bind("<Button-1>", self.on_left)
         right = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
         self.canvas.bind(right, self.on_right)
@@ -102,10 +117,109 @@ class App:
             variable=self.show_probability,
             command=self.draw,
         )
+        assist.add_separator()
+        assist.add_command(label="Hint (H)", command=self.show_hint)
+        assist.add_command(label="Auto step (A)", command=self.auto_step)
+        assist.add_command(label="Auto play (Shift+A)", command=self.toggle_autoplay)
+        assist.add_command(label="Show proof…", command=self.show_proof)
         menubar.add_cascade(label="Assist", menu=assist)
+        self.root.bind("<h>", lambda _e: self.show_hint())
+        self.root.bind("<a>", lambda _e: self.auto_step())
+        self.root.bind("<A>", lambda _e: self.toggle_autoplay())
         self.root.config(menu=menubar)
         self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
         self.root.bind("<F2>", lambda _e: self.new_game(self.level))
+
+    def say(self, text: str) -> None:
+        """Show text in the explanation panel.
+
+        Args:
+            text: Text to show.
+        """
+        self.explanation.configure(state="normal")
+        self.explanation.delete("1.0", "end")
+        self.explanation.insert("1.0", text)
+        self.explanation.configure(state="disabled")
+
+    def show_hint(self) -> None:
+        """Highlight and explain the next deduction."""
+        hint = self.game.hint()
+        self.highlight = hint.explanation
+        if hint.explanation is None:
+            self.say("No hint available." if not self.game.finished else "")
+        else:
+            warning = ""
+            if hint.wrong_flags:
+                names = ", ".join(
+                    cell_name(self.game.grid, c) for c in sorted(hint.wrong_flags)
+                )
+                warning = f"\nCareful: the flag on {names} is wrong."
+            self.say(f"{hint.explanation.rule.value}: {hint.explanation.text}{warning}")
+        self.draw(keep_highlight=True)
+
+    def auto_step(self) -> None:
+        """Play the next deduction."""
+        if self.game.status is not GameStatus.PLAYING:
+            self.autoplay = False
+            return
+        hint = self.game.auto_step(time.monotonic())
+        self.highlight = hint.explanation
+        if hint.explanation is not None:
+            self.say(f"{hint.explanation.rule.value}: {hint.explanation.text}")
+        else:
+            self.autoplay = False
+        self.draw(keep_highlight=True)
+
+    def toggle_autoplay(self) -> None:
+        """Start or stop playing deductions automatically."""
+        self.autoplay = not self.autoplay
+        if self.autoplay:
+            self._autoplay_tick()
+
+    def _autoplay_tick(self) -> None:
+        if not self.autoplay:
+            return
+        self.auto_step()
+        if self.autoplay:
+            self.root.after(250, self._autoplay_tick)
+
+    def show_proof(self) -> None:
+        """Open a window listing the published proof, step by step."""
+        generated = self.game.generated
+        if generated is None:
+            self.say("Start a game first: the board is generated on the first click.")
+            return
+        grid = self.game.grid
+        explanations = [explain(step, grid) for step in generated.proof.steps]
+        window = tk.Toplevel(self.root)
+        window.title("Proof")
+        window.configure(bg=self.theme.background)
+        listbox = tk.Listbox(
+            window,
+            width=60,
+            height=24,
+            bg=self.theme.hidden,
+            fg=self.theme.text,
+            selectbackground=self.theme.opened,
+        )
+        for index, item in enumerate(explanations, start=1):
+            decided = len(item.safe) + len(item.mines)
+            listbox.insert(
+                "end",
+                f"{index:>3}. T{generated.proof.steps[index - 1].tier} "
+                f"{item.rule.value:<8} decides {decided} cell(s)",
+            )
+        listbox.pack(fill="both", expand=True, padx=8, pady=8)
+
+        def on_select(_event: object) -> None:
+            chosen = listbox.curselection()  # type: ignore[no-untyped-call]  # untyped in typeshed
+            if chosen:
+                item = explanations[chosen[0]]
+                self.highlight = item
+                self.say(f"{item.rule.value}: {item.text}")
+                self.draw(keep_highlight=True)
+
+        listbox.bind("<<ListboxSelect>>", on_select)
 
     def _toggle(self, variable: tk.BooleanVar) -> None:
         variable.set(not variable.get())
@@ -209,8 +323,15 @@ class App:
         }[game.status]
         self.status.set(f"Mines {game.mines_left:>3}   Time {seconds:>4}   {text}")
 
-    def draw(self) -> None:
-        """Redraw the whole board."""
+    def draw(self, keep_highlight: bool = False) -> None:
+        """Redraw the whole board.
+
+        Args:
+            keep_highlight: Keep the current hint highlight; any other
+                redraw follows a move and clears it.
+        """
+        if not keep_highlight:
+            self.highlight = None
         theme, game, canvas = self.theme, self.game, self.canvas
         canvas.delete("all")
         board = game.board
@@ -248,9 +369,30 @@ class App:
                     fill=_risk_color(p),
                     font=("TkDefaultFont", 9),
                 )
+        if self.highlight is not None:
+            self._draw_highlight(self.highlight)
         self._update_status()
         if odds is not None and not exact:
             self.status.set(self.status.get() + "  (probabilities unavailable)")
+
+    def _draw_highlight(self, item: Explanation) -> None:
+        layers = (
+            (item.premise_cells, "#E0C341", 1),
+            (item.sources, "#6CA6FF", 2),
+            (item.safe, "#6FCF7F", 3),
+            (item.mines, "#FF5C5C", 3),
+        )
+        for cells, color, width in layers:
+            for cell in cells:
+                x, y = self.game.grid.coords(cell)
+                self.canvas.create_rectangle(
+                    x * CELL + 2,
+                    y * CELL + 2,
+                    (x + 1) * CELL - 2,
+                    (y + 1) * CELL - 2,
+                    outline=color,
+                    width=width,
+                )
 
     def run(self) -> None:
         """Enter the Tk main loop."""

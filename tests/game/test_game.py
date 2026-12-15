@@ -1,7 +1,9 @@
 from __future__ import annotations
 
-from board import Board
-from game import Game, GameStatus
+import pytest
+
+from board import Board, OpeningPolicy
+from game import Game, GameStatus, Hint
 from generator import (
     Difficulty,
     GeneratedBoard,
@@ -9,21 +11,22 @@ from generator import (
     GenerationStats,
     Level,
 )
-from solver import Proof, Tier
+from solver import Proof, Rule, Tier
 from tests.fixtures import ONE_TWO_ONE, ONE_TWO_ONE_CLICK
 
 
-def fixed(board: Board) -> GeneratedBoard:
+def fixed(board: Board, click: int = ONE_TWO_ONE_CLICK) -> GeneratedBoard:
     grid = board.grid
     request = GenerationRequest(
         grid.width,
         grid.height,
         board.mine_count,
-        ONE_TWO_ONE_CLICK,
+        click,
         Difficulty(Tier.T1),
+        policy=OpeningPolicy.SAFE_CELL,
     )
     return GeneratedBoard(
-        request, board, Proof(ONE_TWO_ONE_CLICK, ()), (), GenerationStats(0, 0, 0, 0.0)
+        request, board, Proof(click, ()), (), GenerationStats(0, 0, 0, 0.0)
     )
 
 
@@ -115,3 +118,52 @@ def test_for_level_generates_a_preset_board() -> None:
     assert game.board is not None
     assert game.board.mine_count == 10
     assert game.revealed[center] == 0
+
+
+def test_hints_and_auto_step() -> None:
+    game = new_game()
+    assert game.hint() == Hint(None, None, frozenset())
+    game.reveal(7, 0.0)
+    game.toggle_flag(1)  # wrong
+    hint = game.hint()
+    assert hint.step is not None and hint.explanation is not None
+    assert hint.step.rule is Rule.SUBSET
+    assert hint.wrong_flags == {1}
+    played = game.auto_step(1.0)
+    assert played.step is not None
+    assert played.step.mines <= game.flags
+    while not game.finished:
+        assert game.auto_step(2.0).step is not None
+    assert game.status is GameStatus.WON
+    assert game.auto_step(3.0).step is None
+
+
+def test_hint_skips_mines_already_flagged() -> None:
+    game = new_game()
+    game.reveal(7, 0.0)
+    game.toggle_flag(0)
+    game.toggle_flag(2)
+    hint = game.hint()
+    assert hint.step is not None
+    assert (hint.step.rule, hint.step.safe) == (Rule.ZERO, {1})
+
+
+def test_hint_reports_wrong_flags_when_stuck() -> None:
+    from tests.fixtures import COIN, COIN_CLICK
+
+    game = Game(2, 2, 1, lambda click: fixed(COIN, COIN_CLICK))
+    game.reveal(COIN_CLICK, 0.0)
+    game.toggle_flag(1)
+    assert game.hint() == Hint(None, None, frozenset({1}))
+    assert game.auto_step(1.0).step is None
+
+
+@pytest.mark.parametrize("level", list(Level))
+def test_following_hints_alone_wins(level: Level) -> None:
+    for seed in range(2):
+        game = Game.for_level(level, seed=seed)
+        grid = game.grid
+        game.reveal(grid.cell(grid.width // 2, grid.height // 2), 0.0)
+        while not game.finished:
+            assert game.auto_step(1.0).step is not None
+        assert game.status is GameStatus.WON

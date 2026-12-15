@@ -1,3 +1,3 @@
-from .game import BoardFactory, Game, GameStatus
+from .game import BoardFactory, Game, GameStatus, Hint
 
-__all__ = ["BoardFactory", "Game", "GameStatus"]
+__all__ = ["BoardFactory", "Game", "GameStatus", "Hint"]
