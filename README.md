@@ -61,8 +61,14 @@ python tools/ci.py
 ```
 
 Tests run in parallel (`pytest -n auto`). On GitHub Actions, lint, type
-checking, the tests on Linux, Windows and macOS, and the Numba kernel's
-coverage run as separate parallel jobs.
+checking, the tests on Linux and Windows, the Numba kernel's coverage,
+and a scripted smoke test of the real app (Linux and Windows) run as
+separate parallel jobs. Run the UI smoke test locally (a window appears
+briefly):
+
+```bash
+python tools/ui_smoke.py
+```
 
 Board generation uses Numba-compiled scoring and, in the app, up to 4
 worker processes for its reseed attempts. Results are identical to
