@@ -141,3 +141,21 @@ def test_oracle_refuses_mines_and_skips_opened() -> None:
     assert oracle.reveal(state, [1]).revealed == state.revealed
     with pytest.raises(MineRevealedError):
         oracle.reveal(state, [2])
+
+
+def test_updates_validate_changed_cells() -> None:
+    state = KnowledgeState(Grid(3, 1), 1, {0: 1}, mines=frozenset({1}))
+    with pytest.raises(ValueError, match="range"):
+        state.with_safe([5])
+    with pytest.raises(ValueError, match="impossible"):
+        state.with_revealed({2: 3})
+    with pytest.raises(ContradictionError):
+        state.with_revealed({1: 1})
+    with pytest.raises(ContradictionError):
+        state.with_mines([0])
+    with pytest.raises(ContradictionError):
+        state.with_mines([2])
+    with pytest.raises(ContradictionError):
+        state.with_safe([1])
+    with pytest.raises(ContradictionError):
+        KnowledgeState(Grid(3, 1), 2, safe=frozenset({2})).with_mines([2])

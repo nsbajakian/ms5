@@ -84,6 +84,25 @@ class KnowledgeState:
         """
         return len(self.revealed) + len(self.safe) + len(self.mines) == self.grid.size
 
+    def _derive(
+        self, revealed: Mapping[int, int], mines: frozenset[int], safe: frozenset[int]
+    ) -> KnowledgeState:
+        # Updates validate only the changed cells, then skip __post_init__.
+        new = object.__new__(KnowledgeState)
+        object.__setattr__(new, "grid", self.grid)
+        object.__setattr__(new, "total_mines", self.total_mines)
+        if not isinstance(revealed, MappingProxyType):
+            revealed = MappingProxyType(revealed)
+        object.__setattr__(new, "revealed", revealed)
+        object.__setattr__(new, "mines", mines)
+        object.__setattr__(new, "safe", safe)
+        return new
+
+    def _check_cells(self, cells: Iterable[int]) -> None:
+        size = self.grid.size
+        if any(not 0 <= cell < size for cell in cells):
+            raise ValueError("Cell out of range")
+
     def with_revealed(self, clues: Mapping[int, int]) -> KnowledgeState:
         """Open cells.
 
@@ -92,13 +111,19 @@ class KnowledgeState:
 
         Returns:
             Updated state; opened cells leave the unopened-safe set.
+
+        Raises:
+            ValueError: A cell or clue is invalid.
+            ContradictionError: An opened cell is a proven mine.
         """
-        return KnowledgeState(
-            self.grid,
-            self.total_mines,
-            {**self.revealed, **clues},
-            self.mines,
-            self.safe - clues.keys(),
+        self._check_cells(clues)
+        for cell, clue in clues.items():
+            if not 0 <= clue <= len(self.grid.neighbors(cell)):
+                raise ValueError(f"Clue {clue} is impossible at cell {cell}")
+        if self.mines.intersection(clues):
+            raise ContradictionError("Opened a proven mine")
+        return self._derive(
+            {**self.revealed, **clues}, self.mines, self.safe - clues.keys()
         )
 
     def with_mines(self, cells: Iterable[int]) -> KnowledgeState:
@@ -109,14 +134,20 @@ class KnowledgeState:
 
         Returns:
             Updated state.
+
+        Raises:
+            ValueError: A cell is out of range.
+            ContradictionError: A cell is known safe, or the mine total
+                is exceeded.
         """
-        return KnowledgeState(
-            self.grid,
-            self.total_mines,
-            self.revealed,
-            self.mines | frozenset(cells),
-            self.safe,
-        )
+        new = frozenset(cells)
+        self._check_cells(new)
+        if new & self.safe or any(cell in self.revealed for cell in new):
+            raise ContradictionError("A cell is both a mine and safe")
+        mines = self.mines | new
+        if len(mines) > self.total_mines:
+            raise ContradictionError("More proven mines than the mine total")
+        return self._derive(self.revealed, mines, self.safe)
 
     def with_safe(self, cells: Iterable[int]) -> KnowledgeState:
         """Mark cells as proven safe without opening them.
@@ -126,11 +157,16 @@ class KnowledgeState:
 
         Returns:
             Updated state.
+
+        Raises:
+            ValueError: A cell is out of range.
+            ContradictionError: A cell is a proven mine.
         """
         new = frozenset(cells) - self.revealed.keys()
-        return KnowledgeState(
-            self.grid, self.total_mines, self.revealed, self.mines, self.safe | new
-        )
+        self._check_cells(new)
+        if new & self.mines:
+            raise ContradictionError("A cell is both a mine and safe")
+        return self._derive(self.revealed, self.mines, self.safe | new)
 
     def frontier(self) -> frozenset[int]:
         """Return unknown cells adjacent to an opened cell.

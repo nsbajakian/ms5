@@ -1,0 +1,107 @@
+from __future__ import annotations
+
+import os
+
+import pytest
+
+from board import OpeningPolicy
+from generator import (
+    PRESETS,
+    Difficulty,
+    GenerationFailed,
+    GenerationRequest,
+    Generator,
+    Level,
+)
+from proof import ProofChecker
+from solver import Oracle, Solver, Tier
+
+SEEDS = int(os.environ.get("GENERATOR_SEEDS", "15"))
+R3_LEVELS = (Level.BEGINNER, Level.INTERMEDIATE, Level.ADVANCED)
+
+
+def _request(level: Level, seed: int, corner: bool = False) -> GenerationRequest:
+    preset = PRESETS[level]
+    click = 0 if corner else (preset.height // 2) * preset.width + preset.width // 2
+    return GenerationRequest(
+        preset.width, preset.height, preset.mines, click, preset.difficulty, seed=seed
+    )
+
+
+@pytest.mark.parametrize("level", R3_LEVELS)
+def test_generator_properties(level: Level) -> None:
+    generator = Generator()
+    for seed in range(SEEDS):
+        request = _request(level, seed, corner=seed % 3 == 0)
+        result = generator.generate(request)
+        board = result.board
+        assert board.mine_count == request.mines
+        assert board.clue(request.first_click) == 0
+        assert not board.is_mine(request.first_click)
+        ProofChecker().check(board, result.proof, request.policy)
+        assert (
+            max(step.tier for step in result.proof.steps) <= request.difficulty.max_tier
+        )
+        assert request.difficulty.floor_met(result.proof.steps)
+        # The ceiling solver alone solves the published board.
+        oracle = Oracle(board)
+        replay = Solver(request.difficulty.max_tier).solve(
+            oracle.start(request.first_click), oracle
+        )
+        assert replay.solved
+
+
+def test_generation_is_deterministic() -> None:
+    first = Generator().generate(_request(Level.INTERMEDIATE, 7))
+    second = Generator().generate(_request(Level.INTERMEDIATE, 7))
+    assert first.board == second.board
+    assert first.proof == second.proof
+    assert first.stats.repairs == second.stats.repairs
+    other = Generator().generate(_request(Level.INTERMEDIATE, 8))
+    assert other.board != first.board
+
+
+def test_safe_cell_policy() -> None:
+    request = GenerationRequest(
+        8, 8, 10, 0, Difficulty(Tier.T1), policy=OpeningPolicy.SAFE_CELL, seed=3
+    )
+    result = Generator().generate(request)
+    assert not result.board.is_mine(0)
+    ProofChecker().check(result.board, result.proof, OpeningPolicy.SAFE_CELL)
+    assert result.stats.elapsed_ms > 0
+    assert result.stats.solves >= 1
+
+
+def test_request_validation() -> None:
+    with pytest.raises(ValueError, match="off the board"):
+        GenerationRequest(3, 3, 1, 9, Difficulty(Tier.T0))
+    with pytest.raises(ValueError, match="fit"):
+        GenerationRequest(3, 3, 1, 4, Difficulty(Tier.T0))
+    with pytest.raises(ValueError, match="fit"):
+        GenerationRequest(3, 3, -1, 0, Difficulty(Tier.T0))
+
+
+def test_unsolvable_requests_fail_within_budget() -> None:
+    # 2x2, one mine, first click in a corner: always a three-way guess.
+    coin = GenerationRequest(
+        2, 2, 1, 3, Difficulty(Tier.T1), policy=OpeningPolicy.SAFE_CELL
+    )
+    with pytest.raises(GenerationFailed):
+        Generator(max_reseeds=2).generate(coin)
+    # No mines can never contain a T1 step.
+    empty = GenerationRequest(4, 4, 0, 0, Difficulty(Tier.T1, min_top_steps=1))
+    with pytest.raises(GenerationFailed):
+        Generator(max_reseeds=0).generate(empty)
+    # A full board has no safe cell to swap a mine into.
+    full = GenerationRequest(
+        3, 1, 2, 0, Difficulty(Tier.T0, min_top_steps=5), policy=OpeningPolicy.SAFE_CELL
+    )
+    with pytest.raises(GenerationFailed):
+        Generator(max_reseeds=0).generate(full)
+
+
+def test_difficulty_deficit() -> None:
+    hard = Difficulty(Tier.T1, min_top_steps=2, min_overlap=1)
+    assert hard.deficit(()) == 3
+    assert not hard.floor_met(())
+    assert Difficulty(Tier.T0).floor_met(())
