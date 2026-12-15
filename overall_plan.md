@@ -34,6 +34,11 @@ the new roadmap reuses the parts of the existing code that are correct.
 
 `generator_plan.md` is superseded by this document.
 
+**Implementation status (2026-12-15):** R0–R8 are implemented and R9 is
+partly done. Each roadmap milestone below carries a **Status** line, and
+[Implementation Deviations](#implementation-deviations) records every
+place where the build departed from this plan and why.
+
 ---
 
 # Vision
@@ -112,7 +117,8 @@ confirm this.
 ```text
 board/        Grid geometry, mine layout, clues, opening area
 solver/       Constraints, rule engine, enumeration, probability
-proof/        ProofStep, Proof, independent ProofChecker
+proof/        Independent ProofChecker and proof_digest
+              (ProofStep and Proof live in solver/)
 generator/    Solver-guided construction, repairs, difficulty control
 analysis/     Read-only: metrics, proof graph, explanations
 game/         Pure game state: reveal, flag, chord, win/loss, save/load
@@ -124,12 +130,21 @@ tests/        Mirrors the package tree
 
 ## Dependency Direction
 
+Each package may import only the packages listed for it; this is
+enforced by `tests/test_architecture.py`.
+
 ```text
-board  <-  solver  <-  proof  <-  generator  <-  game  <-  ui
-                          ^                        ^
-                       analysis  -----------------'
-analytics may import anything; nothing imports analytics.
+board      -> (nothing)
+solver     -> board
+proof      -> board, solver
+analysis   -> board, solver
+generator  -> board, solver, proof, analysis
+game       -> board, solver, proof, generator, analysis
+ui         -> board, solver, proof, generator, analysis, game
+analytics  -> board, solver, proof, generator, analysis, game
 ```
+
+Nothing imports `analytics`.
 
 - `solver` never imports `generator`, `game` or `ui`.
 - `analysis` is read-only. It never mutates proofs, boards or state.
@@ -255,18 +270,26 @@ Read-only. Built from enumeration tables.
   value for all off-frontier cells. Stored as `Fraction`, exposed as
   `float`.
 - Forced safe / forced mine sets: cells at probability 0 or 1.
-- Shannon entropy per cell, using the existing `entropy()` helper.
+- Shannon entropy per cell, using `entropy()` (which lives in
+  `solver.probability`; `analysis` re-exports it).
 - Total model count (big int) and per-region statistics.
 - An inconsistent state raises `ContradictionError`. Revision 1 instead
   returned zeros silently.
+- If any region exceeds `region_cap`, the result is `UNAVAILABLE` (no
+  probabilities) rather than approximate: the global count couples
+  every region, so one oversized region makes every value inexact.
 
 ---
 
 # Proofs and Independent Checking
 
-- `ProofStep(rule, tier, premises, safe, mines)`
-- `Proof(steps)` plus the generation inputs (size, mines, first click,
-  opening policy, seed, generator version).
+- `ProofStep(rule, premises, safe, mines, revealed)`; the tier follows
+  from the rule.
+- `Proof(first_click, steps)`. The generation inputs travel alongside
+  it in `GeneratedBoard.request`.
+- Both types live in `solver` (the solver produces them). The `proof`
+  package holds only the independent `ProofChecker` and
+  `proof_digest`, a canonical hash used by save files.
 
 `ProofChecker` is the trust anchor. It is deliberately simple and
 shares no code with the rule engine or enumeration beyond `Board`,
@@ -333,21 +356,28 @@ identical output.
 - **Ceiling:** the tiers allowed to the solver during generation. A
   board generated with tiers ≤ T is solvable with tiers ≤ T, by
   construction.
-- **Floor:** a solved proof must use its top tier at least `min_steps`
-  times. A board that is too easy gets targeted hardening repairs
-  (swaps that break a lower-tier deduction while keeping the board
-  solvable at tier T), then a reseed if needed.
+- **Floor:** a solved proof must use its top tier at least
+  `min_top_steps` times (and Overlap `min_overlap` times). A board that
+  is too easy gets hardening swaps, then a reseed if the budget runs
+  out. The hardening swaps are random mine/safe swaps: swaps targeted
+  at lower-tier deductions were benchmarked and broke solvability more
+  often.
 
 | Level | Allowed tiers | Floor | Typical size / mines |
 |-------|---------------|-------|----------------------|
 | Beginner | T0 | — | 9×9 / 10 |
 | Intermediate | T0–T1 | ≥ 3 T1 steps | 16×16 / 40 |
 | Advanced | T0–T1 | ≥ 10 T1 steps, ≥ 3 overlap | 16×16 / 40 |
-| Expert | T0–T2 | ≥ 2 T2 steps | 30×16 / 99 |
+| Expert | T0–T2 | ≥ 1 T2 step | 30×16 / 99 |
 | Master | T0–T3 | ≥ 1 T3 step | 30×16 / 99 |
 
-Floors are starting values, calibrated in R8 from benchmark data.
+Floors were calibrated from benchmark data. Expert started at ≥ 2 T2
+steps, which repaired boards rarely reach (most have 0–2), so it is 1.
 Custom sizes and densities are allowed for any level.
+
+Levels are separated by the tier they require, not by score. Score
+medians rise with level, but adjacent levels overlap; in a 12-seed
+sample Expert scored 29–70 and Master 34–66 on the same board size.
 
 ---
 
@@ -402,7 +432,9 @@ and theme are configuration values.
 
 ## Tooling
 
-- Python 3.14+ (`target-version = "py314"`).
+- Python 3.14 is the target and the version development runs on
+  (`target-version = "py314"`). Numba is allowed for hot paths; all code
+  stays Python.
 - `ruff check` and `ruff format`. Ruff's formatter replaces Black, so
   there is one formatter.
 - `mypy --strict`.
@@ -421,7 +453,9 @@ mypy .
 pytest
 ```
 
-Any failure fails CI.
+`python tools/ci.py` runs the sequence locally, and
+`.github/workflows/ci.yml` runs it on Ubuntu and Windows. Any failure
+fails CI.
 
 ## Documentation
 
@@ -431,7 +465,8 @@ is authoritative.
 - Required on: public classes, exceptions, functions, methods,
   properties, `@staticmethod` and `@classmethod`.
 - Not required on: tests, fixtures, constants, `__init__.py` exports,
-  private helpers (leading `_`).
+  private helpers (leading `_`), private classes and everything inside
+  them, and nested functions.
 - Rules:
   - A summary line is always required.
   - `Args:` when there are parameters; never on properties.
@@ -495,7 +530,7 @@ by tests that exist in the repository.
 | Disposition | Items |
 |-------------|-------|
 | Keep (tests rewritten) | `Constraint` (adding `source`), `RegionDecomposer`, `build_clues`, `entropy`, `ProofGraph`/`ProofGraphBuilder`/`ProofGraphAnalyzer`, `ExplanationFormatter`, `BenchmarkSuite`, `tools/audit_docstrings.py` |
-| Rework | `ConstraintSystem` (adding reduction), rule templates (merged into the Pair rule; premises recorded), `ProofStep`/`Proof` (moved to `proof/`), `OpeningArea`, `EnumerationCache` (region tables), `ProbabilityEngine` (rewritten on count tables), `ExplanationBuilder` (moved to `analysis/`, built from premises), `analyze_proof` |
+| Rework | `ConstraintSystem` (adding reduction), rule templates (merged into the Pair rule; premises recorded), `ProofStep`/`Proof` (moved to `solver/`), `OpeningArea`, `EnumerationCache` (region tables), `ProbabilityEngine` (rewritten on count tables), `ExplanationBuilder` (moved to `analysis/`, built from premises), `analyze_proof` |
 | Remove | `ModelEnumerator` brute force, `CountConstrainedEnumerator`, `ProofRealizer`, `GlobalMineRealizer`, both `Incremental*` realizers, `ProofExpander`, `ProofExpansionStrategy`, `ProofObjectives`, `branching_factor.py`, `DifficultyTarget` presets, `ConstraintReducer`, `Constraint.normalized`, `Variable`, `EnumerationProfiler`, `generate_zero_full_proof`, `RuleAggregation`/`RuleSequenceSummary`/`ExpansionTreeProjection` (folded into metrics), the self-contained game in `main.py` |
 
 ## R0 — Foundation Reset
@@ -508,6 +543,10 @@ by tests that exist in the repository.
 **Acceptance:** CI green on the reduced codebase; import-edge test in
 place.
 
+**Status: Done**, together with R1 in one commit ("R0-R1: foundation
+reset, geometry and knowledge model"). Line endings were normalized to
+LF and the docstring audit's default roots now match its configuration.
+
 ## R1 — Geometry and Knowledge
 
 - `Grid`, `Board`, `OpeningArea`, `KnowledgeState`, `Oracle` with
@@ -517,6 +556,10 @@ place.
 **Acceptance:** extracted constraints match hand-built fixtures; cascade
 matches a naive flood fill on random boards.
 
+**Status: Done** ("R0-R1: foundation reset, geometry and knowledge
+model"). The oracle cascade matches a naive flood fill on random boards
+(Hypothesis).
+
 ## R2 — Rule Engine T0–T1 and ProofChecker
 
 - Zero/Full and Pair rules with premises; propagation loop;
@@ -525,6 +568,13 @@ matches a naive flood fill on random boards.
 **Acceptance:** soundness and completeness oracle tests; the checker
 rejects every mutation class; the solver solves known T1 fixtures (e.g.
 the 1-2-1 and 1-2-2-1 patterns).
+
+**Status: Done** ("R2: T0-T1 rule engine, propagation and independent
+ProofChecker"). The rules are sound against brute force, and pair
+completeness holds for every pair. Solver proofs verify; flipped
+conclusions, wrong or missing premises, reordered or repeated steps and
+mismatched reveals are rejected. A solver bug that silently accepted
+contradictory deductions was found and fixed.
 
 ## R3 — Generator for Beginner to Advanced
 
@@ -536,6 +586,11 @@ the 1-2-1 and 1-2-2-1 patterns).
 and Advanced over ≥ 1,000 seeds each; p95 generation < 500 ms for
 16×16/40.
 
+**Status: Done** ("R3: solver-guided generator for Beginner to
+Advanced"). All properties held over 1,000 seeds per level. After the
+R5 speed-ups, p95 for 16×16/40 on Python 3.14 is about 80 ms
+(Intermediate) and about 500 ms (Advanced), based on a 20-seed sample.
+
 ## R4 — Playable Game
 
 - `game/` state machine (reveal, flag, chord, win/loss, timer input,
@@ -544,6 +599,10 @@ and Advanced over ≥ 1,000 seeds each; p95 generation < 500 ms for
 
 **Acceptance:** game-state tests at 100%; manual smoke test on Windows
 and macOS.
+
+**Status: Partly done** ("R4: playable game"). Game-state tests are at
+100%. A scripted smoke test passed on macOS (Python 3.14, Tk 9.1). The
+Windows smoke test has **not** been done yet.
 
 ## R5 — Enumeration, T2 and T3
 
@@ -554,6 +613,15 @@ and macOS.
 **Acceptance:** enumeration oracle tests; generator properties for
 Expert and Master; p95 generation < 2 s for 30×16/99.
 
+**Status: Done except the time target** ("R5: region enumeration,
+T2/T3 rules, Expert and Master generation"). Region tables, the
+combined distribution, and T2/T3 soundness and completeness match brute
+force. Proof-prefix reuse was brought forward from R9 to make
+generation practical; it is exact (a resumed solve equals a fresh solve,
+tested). On a 20-seed sample, Expert p95 is about 5 s, over the 2 s
+target; Master p95 is about 1.5 s. Numba acceleration is in progress on
+a separate branch.
+
 ## R6 — Probability Engine and Overlay
 
 - Exact probabilities from tables, off-frontier probability, entropy,
@@ -561,6 +629,11 @@ Expert and Master; p95 generation < 2 s for 30×16/99.
 
 **Acceptance:** full-board brute-force probability oracle passes; a
 typical mid-game Expert position analyzes in < 100 ms.
+
+**Status: Done** ("R6: exact probability engine and UI overlay").
+Probabilities equal brute-force enumeration over every consistent
+layout. A mid-game Expert position analyzes in about 0.2 ms. An
+oversized region reports `UNAVAILABLE` (see Probability Engine).
 
 ## R7 — Hints, Explanations, Proof Viewer, Auto-Solver
 
@@ -573,6 +646,11 @@ typical mid-game Expert position analyzes in < 100 ms.
 **Acceptance:** every rule has an explanation test; following hints
 alone solves every generated board.
 
+**Status: Done** ("R7: hints, explanations, auto-solver and proof
+viewer"), except the optional graph view. Every rule has an explanation
+test, and following hints alone wins at every level (2 seeds per level
+in CI).
+
 ## R8 — Metrics, Difficulty Calibration, Benchmarks
 
 - Metrics as defined above.
@@ -583,6 +661,13 @@ alone solves every generated board.
 
 **Acceptance:** reproducible benchmark report committed; difficulty
 levels separate cleanly on score.
+
+**Status: Partly done** ("R8: metrics, proof graph, difficulty score
+and benchmark runner"). Metrics, the proof graph, the score and
+`tools/benchmark.py` exist. The committed report (`docs/benchmarks.md`)
+is pending; see the TODO in Benchmark Results. The score criterion was
+not met as written: levels separate by required tier, and scores of
+adjacent levels overlap (see Difficulty Control).
 
 ## R9 — Persistence and Performance
 
@@ -595,6 +680,57 @@ levels separate cleanly on score.
 **Acceptance:** save round-trip tests; optimizations produce identical
 boards and proofs for fixed seeds (golden tests) and meet R8 targets
 with margin.
+
+**Status: In progress.** Save/load is done ("R9 (part 1): save and
+load"): JSON with the request, layout and proof hash, and loading
+regenerates, verifies and validates. Proof-prefix reuse landed in R5.
+Numba acceleration of the generator's layout scoring is in progress on
+a separate branch.
+
+---
+
+# Implementation Deviations
+
+Decisions made during implementation that depart from the plan above
+(the plan text has been updated where noted):
+
+- **R0 and R1 merged.** Keeping R0 alone green would have meant writing
+  tests for board and constraint code that R1 replaced immediately.
+- **Proof-prefix reuse moved from R9 to R5.** Without it, Expert
+  generation re-solved whole boards after every swap. It is exact: a
+  round whose starting state has not opened any cell a swap affects
+  sees identical constraints, and a test checks resumed solves against
+  fresh ones.
+- **Proof types live in `solver`.** `ProofStep` and `Proof` are produced
+  by the solver; `proof/` holds the independent checker and
+  `proof_digest`. The checker still shares no rule or enumeration code.
+- **`analysis` may import `board` and `solver`** (for `Grid` and proof
+  types). The enforced edges are listed under Dependency Direction.
+- **Probability is `UNAVAILABLE`, not approximate,** when a region
+  exceeds the cap.
+- **`entropy` lives in `solver.probability`;** `analysis` re-exports it.
+- **Expert floor is 1 T2 step,** not 2 (see Difficulty Control).
+- **Hardening uses random swaps;** targeted swaps benchmarked worse.
+- **Pocket repairs:** when the unknown cells are pockets with no opened
+  neighbour (often enclosed by mines), they become the repair targets.
+  Without this, such layouts were abandoned after a few attempts.
+- **Score does not separate levels cleanly;** required tiers do.
+- **Python 3.14 is the target and the development interpreter;** Numba
+  is allowed for performance (work in progress on a separate branch).
+- **Windows UI smoke test not yet done** (R4).
+- **The docstring audit skips private classes and nested functions,**
+  in line with the existing exemption for private helpers.
+
+---
+
+# Benchmark Results
+
+> **TODO:** final numbers go here after the Numba work is merged, from
+> `python tools/benchmark.py --seeds 100 --out docs/benchmarks.md`
+> (p50/p95/max, reseeds and repairs per level, score ranges and mean
+> steps per tier). Until then, the figures in the milestone Status
+> lines come from 12–60-seed samples on Python 3.14 and are indicative
+> only.
 
 ---
 
