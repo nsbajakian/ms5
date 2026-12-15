@@ -1,6 +1,7 @@
 __pycache__/
 .coverage*
 .*/
+!.github/
 *.ps1
 *.bat
 project.utf8
