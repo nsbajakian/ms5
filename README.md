@@ -44,6 +44,7 @@ python main.py
 | Flag a cell | Right click, or Ctrl-click |
 | Open a number's unflagged neighbours (chord) | Left click the number |
 | New game (same level) | F2, or the Game menu for any level |
+| Save / open a game (`.ms4.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Probability overlay | P |
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
