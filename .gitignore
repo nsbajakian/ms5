@@ -1,5 +1,5 @@
 __pycache__/
-.coverage
+.coverage*
 .*/
 *.ps1
 *.bat
