@@ -9,7 +9,7 @@ description = "No-guess, proof-certified Minesweeper"
 requires-python = ">=3.14"
 
 [project.optional-dependencies]
-dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "ruff"]
+dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "pytest-xdist", "ruff"]
 
 [tool.setuptools.packages.find]
 include = ["analysis*", "analytics*", "board*", "game*", "generator*", "proof*", "solver*", "ui*"]
