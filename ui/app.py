@@ -16,7 +16,16 @@ from pathlib import Path
 from typing import Any
 
 from analysis import Explanation
-from game import Game, GameStatus, Session, StatsRecorder
+from game import (
+    CURSOR_KEYS,
+    AKey,
+    Game,
+    GameStatus,
+    KeyboardCursor,
+    Session,
+    StatsRecorder,
+    a_key_action,
+)
 from generator import Generator, Level
 
 from .assist import Assistant
@@ -46,11 +55,7 @@ REPLAY_LABEL = "Replay analysis…"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 POLL_MS = 30
-SHIFT_MASK = 0x1  # Shift bit of a Tk key event's state.
 TICK_MS = 200
-# Arrow keys move the keyboard cursor; WASD and HJKL would clash with the
-# A (auto step) and H (hint) shortcuts.
-CURSOR_KEYS = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
 
 
 class App:
@@ -91,7 +96,7 @@ class App:
         self._polling = False
         self.dpi = dpi_factor(self.root)
         self.zoom_index = DEFAULT_ZOOM
-        self._pointer_cell: int | None = None
+        self.keyboard = KeyboardCursor()
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(self.root, self.theme, self.new_game)
@@ -389,7 +394,7 @@ class App:
         # A new or loaded game: stop auto-play, hide the cursor, resize.
         self._shown = self.game
         self.autoplay = False
-        self.board_view.cursor = None
+        self.keyboard.hide()
         self._fit_board()
 
     # Scaling and zoom.
@@ -522,8 +527,8 @@ class App:
         Args:
             event: Mouse event.
         """
-        self._pointer_cell = self.cell_at(event)
-        self._hide_cursor()
+        if self.keyboard.point(self.cell_at(event)):
+            self._draw_cursor()
 
     # Keyboard play.
 
@@ -534,18 +539,15 @@ class App:
         Returns:
             Cell id, or None while the cursor is hidden.
         """
-        return self.board_view.cursor
+        return self.keyboard.cell
 
     def on_a_key(self, event: Any) -> None:
         """Play one step on A, or toggle auto-play on Shift+A.
 
-        Caps Lock also turns A into the ``A`` keysym, so the Shift bit
-        of the event state decides, not the keysym.
-
         Args:
             event: Key event; only its ``state`` is read.
         """
-        if int(event.state) & SHIFT_MASK:
+        if a_key_action(int(event.state)) is AKey.AUTOPLAY:
             self.toggle_autoplay()
         else:
             self.auto_step()
@@ -556,42 +558,29 @@ class App:
     def move_cursor(self, dx: int, dy: int) -> None:
         """Move the keyboard cursor, showing it first if hidden.
 
-        The first press shows the cursor under the pointer, or in the
-        middle of the board, without moving it.
-
         Args:
             dx: Columns to move (negative is left).
             dy: Rows to move (negative is up).
         """
-        grid = self.game.grid
-        current = self.board_view.cursor
-        if current is None:
-            if self._pointer_cell is not None and self._pointer_cell < grid.size:
-                start = self._pointer_cell
-            else:
-                start = grid.cell(grid.width // 2, grid.height // 2)
-            self.board_view.cursor = start
-        else:
-            x, y = grid.coords(current)
-            x = max(0, min(grid.width - 1, x + dx))
-            y = max(0, min(grid.height - 1, y + dy))
-            self.board_view.cursor = grid.cell(x, y)
-        self.board_view.draw_cursor(grid)
+        self.keyboard.move(self.game.grid, dx, dy)
+        self._draw_cursor()
 
     def activate_cursor(self) -> None:
         """Open or chord the cell under the keyboard cursor."""
-        if self.board_view.cursor is not None:
-            self.open_cell(self.board_view.cursor)
+        if self.keyboard.cell is not None:
+            self.open_cell(self.keyboard.cell)
 
     def flag_cursor(self) -> None:
         """Flag or unflag the cell under the keyboard cursor."""
-        if self.board_view.cursor is not None:
-            self.flag_cell(self.board_view.cursor)
+        if self.keyboard.cell is not None:
+            self.flag_cell(self.keyboard.cell)
 
     def _hide_cursor(self) -> None:
-        if self.board_view.cursor is not None:
-            self.board_view.cursor = None
-            self.board_view.draw_cursor(self.game.grid)
+        if self.keyboard.hide():
+            self._draw_cursor()
+
+    def _draw_cursor(self) -> None:
+        self.board_view.draw_cursor(self.keyboard.cell, self.game.grid)
 
     # Drawing.
 
@@ -616,7 +605,7 @@ class App:
             self.highlight = None
         self.session.overlay = self.show_probability.get()
         odds = self.session.probabilities()
-        self.board_view.draw(self.game, odds, self.highlight)
+        self.board_view.draw(self.game, odds, self.highlight, self.keyboard.cell)
         self.session.update()
         self._show_status()
         self._sync_replay_menu()

@@ -3,7 +3,7 @@
 Status (2026-12-16): change 1 is done and on `main` (3d2a558). Change 2
 is done and on `main` (45d7849); the Numba cache is not shipped (your
 decision), and the release workflow now builds Windows only. Change 4
-is in progress on branch `improve/ui-controller`:
+is done on branch `improve/ui-controller`, not yet merged:
 - Part 1, game flow: done. `game/session.py` (`Session`) holds new
   game, first-click generation and loading as background work, saving,
   the status line and timer, and the best-time notice; 100% covered.
@@ -15,9 +15,15 @@ is in progress on branch `improve/ui-controller`:
   game assisted (the list already did); hints and auto steps before the
   first click no longer do; assists are ignored while busy; the
   probability note no longer vanishes on the next timer tick.
-- Part 3, keyboard: next. Cursor movement and clamping, and the
-  A / Shift+A decision. Before each change, remind me of its model and effort and wait
-for me to switch.
+- Part 3, keyboard: done. `game/cursor.py` holds `KeyboardCursor`
+  (first appearance under the pointer or in the middle, clamping,
+  hiding on mouse use) and `a_key_action` (A versus Shift+A);
+  `BoardView` no longer keeps cursor state and is passed the cell to
+  draw. No behavior change.
+
+Next: merge `improve/ui-controller` into `main` (ask first), then
+change 3. Before each change, remind me of its model and effort and
+wait for me to switch.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done
 - Change the stats folder (`APP_DIR` in `game/stats.py`) to `ms5`. Old statistics are left behind.

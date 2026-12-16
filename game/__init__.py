@@ -1,3 +1,4 @@
+from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
 from .game import BoardFactory, Game, GameStatus, Hint
 from .levels import level_for
 from .moves import Move, MoveKind
@@ -17,10 +18,13 @@ from .session import Session, describe, status_line
 from .stats import LevelStats, Outcome, Recorded, Stats, StatsRecorder
 
 __all__ = [
+    "CURSOR_KEYS",
+    "AKey",
     "BoardFactory",
     "Game",
     "GameStatus",
     "Hint",
+    "KeyboardCursor",
     "LevelStats",
     "Move",
     "MoveAnalysis",
@@ -36,6 +40,7 @@ __all__ = [
     "StatsRecorder",
     "Suggestion",
     "Verdict",
+    "a_key_action",
     "describe",
     "dumps",
     "level_for",

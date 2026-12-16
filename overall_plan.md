@@ -122,7 +122,8 @@ proof/        Independent ProofChecker and proof_digest
 generator/    Solver-guided construction, repairs, difficulty control
 analysis/     Read-only: metrics, proof graph, explanations
 game/         Pure game state: reveal, flag, chord, win/loss, save/load;
-              Session, the app's game flow without widgets
+              Session, the app's game flow without widgets;
+              KeyboardCursor, keyboard play's cursor
 ui/           Tkinter front end (thin; all logic lives in game/)
 analytics/    Benchmarks
 tools/        Docstring audit, benchmark runner
@@ -425,6 +426,10 @@ probability overlay, the proof list or graph), the overlay's cached
 analysis, and when the proof and the replay analysis may be shown.
 Assists are ignored while it is busy. `ui.App` passes input to it,
 polls it while it is busy, and resets the view when its game changes.
+Keyboard play's decisions live in `game/cursor.py`: where the cursor
+first appears (under the pointer, or the board's middle), clamping at
+the edges, hiding it on mouse use, and A versus Shift+A (the Shift bit
+decides, so Caps Lock does not start auto-play).
 
 - **Classic play.** Reveal, flag, chord, restart, win/loss detection,
   mine counter, timer (time supplied by the caller), board presets.

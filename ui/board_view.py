@@ -73,8 +73,6 @@ class BoardView:
         """
         self.theme = theme
         self.cell_size = cell_size
-        # Keyboard cursor cell, or None while hidden.
-        self.cursor: int | None = None
         self.canvas = tk.Canvas(parent, bg=theme.background, highlightthickness=0)
         self.canvas.pack(padx=8, pady=(0, 4))
         # Canvas items and the appearance last drawn, per cell.
@@ -122,8 +120,9 @@ class BoardView:
         game: BoardState,
         odds: ProbabilityResult | None,
         highlight: Explanation | None,
+        cursor: int | None = None,
     ) -> None:
-        """Bring the canvas up to date, then redraw the highlight.
+        """Bring the canvas up to date, then redraw the highlight and cursor.
 
         Each cell keeps one rectangle and one text item. Only cells whose
         appearance changed are reconfigured; everything is rebuilt only
@@ -133,6 +132,7 @@ class BoardView:
             game: Game to draw.
             odds: Probabilities to overlay on hidden cells, if any.
             highlight: Deduction to outline, if any.
+            cursor: Keyboard cursor's cell, or None while hidden.
         """
         if game is not self._game or len(self._items) != game.grid.size:
             self._rebuild(game)
@@ -148,7 +148,7 @@ class BoardView:
         canvas.delete(HIGHLIGHT_TAG)
         if highlight is not None:
             self.draw_highlight(highlight, game.grid)
-        self.draw_cursor(game.grid)
+        self.draw_cursor(cursor, game.grid)
 
     def _rebuild(self, game: BoardState) -> None:
         # One rectangle and one (initially empty) text item per cell.
@@ -199,17 +199,18 @@ class BoardView:
             looks.append((fill, text, color, font))
         return looks
 
-    def draw_cursor(self, grid: Grid) -> None:
+    def draw_cursor(self, cell: int | None, grid: Grid) -> None:
         """Outline the keyboard cursor's cell, replacing any earlier outline.
 
         Args:
+            cell: Cursor's cell, or None to only erase the outline.
             grid: Board geometry.
         """
         self.canvas.delete("cursor")
-        if self.cursor is None:
+        if cell is None:
             return
         size = self.cell_size
-        x, y = grid.coords(self.cursor)
+        x, y = grid.coords(cell)
         self.canvas.create_rectangle(
             x * size + 1,
             y * size + 1,
