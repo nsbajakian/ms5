@@ -437,7 +437,7 @@ def build_steps(smoke: Smoke) -> None:
             return
         moves = window.state.moves
         smoke.check(
-            "replay analysed every move without error",
+            "replay analyzed every move without error",
             window.failure is None and len(window.analyses) == len(moves),
             window.failure,
         )

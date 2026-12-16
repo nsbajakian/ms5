@@ -73,7 +73,7 @@ def open_stats_window(
 
     Args:
         root: Main window.
-        theme: Colours.
+        theme: Colors.
         stats: Statistics to show.
         on_reset: Clears the statistics after the user confirms.
         confirm: Asks a yes/no question; a dialog by default.

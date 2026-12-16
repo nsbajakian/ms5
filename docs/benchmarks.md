@@ -1,6 +1,6 @@
 # Generation benchmark
 
-100 seeds per level, first click in the centre. Python 3.14.11 on arm64.
+100 seeds per level, first click in the center. Python 3.14.11 on arm64.
 
 | Level | Seeds | Fail | p50 ms | p95 ms | Max ms | Reseeds | Repairs |
 |---|---|---|---|---|---|---|---|

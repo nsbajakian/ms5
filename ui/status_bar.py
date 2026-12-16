@@ -27,7 +27,7 @@ class StatusBar:
 
         Args:
             parent: Containing widget.
-            theme: Colours.
+            theme: Colors.
             on_restart: Called when Restart is pressed.
         """
         self.text = tk.StringVar()

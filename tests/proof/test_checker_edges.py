@@ -17,9 +17,9 @@ def test_first_click_just_past_the_grid_is_rejected_cleanly() -> None:
         ProofChecker().check(ONE_TWO_ONE, Proof(9, ()), OpeningPolicy.SAFE_CELL)
 
 
-def test_premise_may_cover_every_neighbour_of_its_source() -> None:
+def test_premise_may_cover_every_neighbor_of_its_source() -> None:
     # 2x1 board, mine in cell 1. Clicking cell 0 shows 1, and its only
-    # neighbour is cell 1, so the premise names all of its neighbors.
+    # neighbor is cell 1, so the premise names all of its neighbors.
     board = Board(Grid(2, 1), frozenset({1}))
     premise = Constraint(frozenset({1}), 1, Source.clue(0))
     step = ProofStep(Rule.FULL, (premise,), mines=frozenset({1}))

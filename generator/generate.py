@@ -400,7 +400,7 @@ def _repair_moves(
     """List mine-count-preserving swaps around the stuck cells.
 
     Stuck cells are the frontier, or every unknown cell when the unknown
-    cells form pockets with no opened neighbour. Each stuck cell is
+    cells form pockets with no opened neighbor. Each stuck cell is
     swapped with a cell of the opposite status, preferring unknown cells
     away from the frontier (no opened clue changes there), then other
     stuck cells, then any movable cell.

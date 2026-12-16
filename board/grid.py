@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 class Grid:
     """Describe board geometry and own all cell-id arithmetic.
 
-    A cell id is ``y * width + x``. Neighbour tuples are precomputed
+    A cell id is ``y * width + x``. Neighbor tuples are precomputed
     once per grid.
     """
 
@@ -108,6 +108,6 @@ class Grid:
             cell: Cell id.
 
         Returns:
-            Neighbour cell ids in ascending order.
+            Neighbor cell ids in ascending order.
         """
         return self._neighbors[cell]

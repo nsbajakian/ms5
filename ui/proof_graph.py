@@ -24,7 +24,7 @@ ZOOM_STEP = 1.2
 class ProofGraphWindow:
     """Scrollable, zoomable drawing of a proof's dependency graph.
 
-    Nodes are proof steps, coloured by tier and laid out top-down: a
+    Nodes are proof steps, colored by tier and laid out top-down: a
     step sits below every step it depends on. Clicking a node calls
     ``on_select`` with that step's explanation, as the proof list does.
     """
@@ -41,7 +41,7 @@ class ProofGraphWindow:
 
         Args:
             root: Main window.
-            theme: Colours.
+            theme: Colors.
             grid: Board geometry.
             proof: Proof to draw.
             on_select: Called with a step's explanation when it is clicked.

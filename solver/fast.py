@@ -31,7 +31,7 @@ IntArray = npt.NDArray[np.int64]
 BoolArray = npt.NDArray[np.bool_]
 
 # Cell status codes returned by the kernel.
-INTERIOR = 0  # unknown, no opened neighbour
+INTERIOR = 0  # unknown, no opened neighbor
 FRONTIER = 1  # unknown, next to an opened cell
 OPENED = 2
 MINE = 3
@@ -713,7 +713,7 @@ class FastSolver:
     """Score layouts the way ``Solver.solve`` would solve them."""
 
     def __init__(self, grid: Grid, max_tier: Tier = Tier.T3, region_cap: int = 40):
-        """Precompute the neighbour table.
+        """Precompute the neighbor table.
 
         Args:
             grid: Board geometry.

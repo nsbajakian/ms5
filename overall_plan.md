@@ -155,7 +155,7 @@ Nothing imports `analytics`.
 ## Cell Identity
 
 A cell is an `int` id `y * width + x`. `Grid(width, height)` owns
-coordinate conversion and precomputed neighbour tuples. No other module
+coordinate conversion and precomputed neighbor tuples. No other module
 does `% width` arithmetic.
 
 ---
@@ -321,7 +321,7 @@ Opening policies:
 
 - `SAFE_CELL`: the clicked cell is safe.
 - `OPENING` (default): the clicked cell is a zero, so its 3×3
-  neighbourhood is mine-free and cascades.
+  neighborhood is mine-free and cascades.
 
 Mine counts that cannot fit outside the protected area are rejected up
 front.
@@ -762,7 +762,7 @@ Decisions made during implementation that depart from the plan above
 - **Expert floor is 1 T2 step,** not 2 (see Difficulty Control).
 - **Hardening uses random swaps;** targeted swaps benchmarked worse.
 - **Pocket repairs:** when the unknown cells are pockets with no opened
-  neighbour (often enclosed by mines), they become the repair targets.
+  neighbor (often enclosed by mines), they become the repair targets.
   Without this, such layouts were abandoned after a few attempts.
 - **The score is banded by required tier,** and **Intermediate has
   maxima** (≤ 7 T1 steps, ≤ 1 Overlap). A plain weighted sum could not
@@ -788,7 +788,7 @@ Decisions made during implementation that depart from the plan above
 
 # Benchmark Results
 
-100 seeds per level, first click in the centre, sequential generation,
+100 seeds per level, first click in the center, sequential generation,
 Python 3.14.11 on an Apple Silicon Mac. Full tables, scores and mean
 steps per tier are in [docs/benchmarks.md](docs/benchmarks.md).
 

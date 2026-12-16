@@ -19,6 +19,10 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 - Coverage must stay at 100% statement and branch. `solver/fast.py` is
   measured separately with `NUMBA_DISABLE_JIT=1` (the `kernel` stage).
 - Google-style docstrings, enforced by `tools/audit_docstrings.py`.
+- US English spelling everywhere: code, comments, docs, UI text and
+  commit messages (neighbor, color, center, analyze, behavior, canceled).
+  The one exception is the golden-test key `centre`, which stays until
+  the golden data is regenerated.
 - Golden tests (`tests/generator/test_golden.py`) pin boards, proofs and
   the save format for fixed seeds. Changing generation changes them, and
   regenerating needs a deliberate decision from the user.
@@ -61,7 +65,7 @@ Remaining:
     (`run_attempt` / `_search`) with a small dataclass.
   - Drop the redundant `ProofNode.proof_step_index` field in
     `analysis/proof_graph.py`, and update its callers and tests.
-  - Behaviour must not change; the golden tests must pass unchanged.
+  - Behavior must not change; the golden tests must pass unchanged.
 - **Worker watchdog (optional):** a parent-death watchdog for
   generator worker processes in `generator/generate.py`.
 - **Not yet verified:** the release workflow, i.e. the Windows `.exe`

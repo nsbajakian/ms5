@@ -58,7 +58,7 @@ class ReplayWindow:
 
         Args:
             root: Main window.
-            theme: Colours.
+            theme: Colors.
             game: A finished game that has a complete move record.
             cell_size: Cell edge in pixels.
 
@@ -74,7 +74,7 @@ class ReplayWindow:
         self.analyses: list[MoveAnalysis] = []
         self.failure: str | None = None
         self.done = False
-        self._cancelled = False
+        self._canceled = False
         self._playing = False
         self._shown: tuple[int, bool] = (-1, False)
         self._analyzer = ReplayAnalyzer(board, game.moves)
@@ -185,7 +185,7 @@ class ReplayWindow:
             self._play_tick()
 
     def _play_tick(self) -> None:
-        if not self._playing or self._cancelled:
+        if not self._playing or self._canceled:
             return
         if self.state.finished:
             self.toggle_play()
@@ -265,10 +265,10 @@ class ReplayWindow:
             return f"The analysis failed: {self.failure}"
         if not self.state.finished:
             if item is None:
-                return "Analysing this move…"
+                return "Analyzing this move…"
             return narrate(item, self.state.grid)
         if not self.done:
-            return "End of the game. Analysing the remaining moves…"
+            return "End of the game. Analyzing the remaining moves…"
         return "End of the game. " + narrate_summary(summarize(self.analyses))
 
     def _say(self, text: str) -> None:
@@ -281,7 +281,7 @@ class ReplayWindow:
 
     def _work(self) -> None:
         try:
-            for item in self._analyzer.analyze_all(lambda: self._cancelled):
+            for item in self._analyzer.analyze_all(lambda: self._canceled):
                 self.analyses.append(item)
         except Exception as error:  # reported in the window, not lost in a thread
             self.failure = f"{type(error).__name__}: {error}"
@@ -289,13 +289,13 @@ class ReplayWindow:
             self.done = True
 
     def _poll(self) -> None:
-        if self._cancelled:
+        if self._canceled:
             return
         count, total = len(self.analyses), self.state.length
         if self.done:
             self.status.configure(text="")
         else:
-            self.status.configure(text=f"Analysing {count}/{total}")
+            self.status.configure(text=f"Analyzing {count}/{total}")
         if (count, self.done) != self._shown:
             self.refresh()
         if not self.done:
@@ -303,4 +303,4 @@ class ReplayWindow:
 
     def _destroyed(self, event: tk.Event[tk.Misc]) -> None:
         if event.widget is self.window:
-            self._cancelled = True
+            self._canceled = True

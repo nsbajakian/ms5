@@ -44,7 +44,7 @@ class Assistant:
 
         Args:
             root: Main window, for scheduling auto-play.
-            theme: Colours.
+            theme: Colors.
             game: Returns the current game.
             redraw: Redraws the board, keeping the highlight.
         """

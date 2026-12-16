@@ -7,9 +7,9 @@ Pure and deterministic: the same graph always gets the same picture.
    is a topological order.
 2. Edges spanning several layers get one virtual point per layer they
    cross, so they can bend around nodes and take part in ordering.
-3. Ordering: alternating downward and upward barycentre sweeps. The
+3. Ordering: alternating downward and upward barycenter sweeps. The
    ordering with the fewest crossings seen is kept.
-4. Coordinates: each layer is centred; an edge's polyline runs through
+4. Coordinates: each layer is centered; an edge's polyline runs through
    its virtual points.
 """
 
@@ -70,7 +70,7 @@ def layout_proof_graph(
         layer_gap: Vertical distance between layers.
         node_gap: Horizontal distance between neighbors in a layer.
         margin: Space around the drawing.
-        sweeps: Down-and-up barycentre sweep pairs.
+        sweeps: Down-and-up barycenter sweep pairs.
 
     Returns:
         Node positions and edge polylines.
@@ -153,7 +153,7 @@ def _index(layers: list[list[int]], pos: list[int]) -> None:
 
 
 def _reorder(row: list[int], neighbors: list[list[int]], pos: list[int]) -> None:
-    # Barycentre of the neighbors in the adjacent layer; vertices without
+    # Barycenter of the neighbors in the adjacent layer; vertices without
     # neighbors keep their place. Ties keep the current order.
     def key(vertex: int) -> tuple[float, int]:
         adjacent = neighbors[vertex]

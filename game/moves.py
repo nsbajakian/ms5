@@ -26,7 +26,7 @@ class Move:
 
     The solver ignores flags, but a replay judges them as assumptions.
     For an opening action, ``targets`` are the cells it asked to open (a
-    click, a chord's unflagged neighbours, an auto step's safe cells) and
+    click, a chord's unflagged neighbors, an auto step's safe cells) and
     ``opened`` the cells it actually opened, cascades included. A flag
     action has the flagged cell as its only target and opens nothing.
     """

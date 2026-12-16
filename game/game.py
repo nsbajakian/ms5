@@ -317,7 +317,7 @@ neighbors
         return self._open(self._generated.board, MoveKind.REVEAL, cell, [cell], now)
 
     def chord(self, cell: int, now: float) -> frozenset[int]:
-        """Open the unflagged neighbours of a satisfied number.
+        """Open the unflagged neighbors of a satisfied number.
 
         Args:
             cell: An opened number whose flags match its clue.

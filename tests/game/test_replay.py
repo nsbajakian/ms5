@@ -106,7 +106,7 @@ def test_oversized_regions_fall_back_to_the_solver() -> None:
     assert summarize([unknown]).unknown == 1
 
 
-def test_analysis_can_be_cancelled() -> None:
+def test_analysis_can_be_canceled() -> None:
     game = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1)
     assert game.board is not None
     analyzer = ReplayAnalyzer(game.board, game.moves)

@@ -25,7 +25,7 @@ CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
 CURSOR_COLOR = "#FFFFFF"
 
-# A cell's appearance: fill, text, text colour, font.
+# A cell's appearance: fill, text, text color, font.
 _Font = tuple[str, int] | tuple[str, int, str]
 _Look = tuple[str, str, str, _Font]
 # Matches no real appearance, so a rebuilt cell is always configured.
@@ -68,7 +68,7 @@ class BoardView:
 
         Args:
             parent: Containing widget.
-            theme: Colours.
+            theme: Colors.
             cell_size: Cell edge in pixels.
         """
         self.theme = theme

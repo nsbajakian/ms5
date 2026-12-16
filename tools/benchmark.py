@@ -38,7 +38,7 @@ def main() -> int:
         reports.append(report)
     header = (
         f"# Generation benchmark\n\n{args.seeds} seeds per level, first click in "
-        f"the centre. Python {platform.python_version()} on {platform.machine()}.\n\n"
+        f"the center. Python {platform.python_version()} on {platform.machine()}.\n\n"
     )
     text = header + render_markdown(reports)
     if args.out:

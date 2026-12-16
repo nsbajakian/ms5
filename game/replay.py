@@ -121,12 +121,12 @@ class ReplayAnalyzer:
         self._solver = solver if solver is not None else Solver()
 
     def analyze_all(
-        self, cancelled: Callable[[], bool] = lambda: False
+        self, canceled: Callable[[], bool] = lambda: False
     ) -> Iterator[MoveAnalysis]:
         """Analyze the moves in order, one at a time.
 
         Args:
-            cancelled: Checked before each move; the analysis stops
+            canceled: Checked before each move; the analysis stops
                 when it returns True.
 
         Yields:
@@ -134,7 +134,7 @@ class ReplayAnalyzer:
         """
         revealed: dict[int, int] = {}
         for index, move in enumerate(self._moves):
-            if cancelled():
+            if canceled():
                 return
             yield self._analyze(index, move, revealed)
             revealed.update({cell: self._board.clue(cell) for cell in move.opened})
@@ -169,8 +169,8 @@ class ReplayAnalyzer:
         return MoveAnalysis(index, move, verdict, None, odds, None, wrong)
 
     def _wrong_flags(self, move: Move, revealed: Mapping[int, int]) -> tuple[int, ...]:
-        # A chord opens every neighbour that is neither open nor flagged,
-        # so the flags it relied on are the hidden neighbours it skipped.
+        # A chord opens every neighbor that is neither open nor flagged,
+        # so the flags it relied on are the hidden neighbors it skipped.
         if move.kind is MoveKind.FLAG:
             flagged: Sequence[int] = move.targets
         elif move.kind is MoveKind.CHORD:

@@ -56,7 +56,7 @@ def run_level(
     generator: Generator | None = None,
     clock: Callable[[], float] = time.perf_counter,
 ) -> LevelReport:
-    """Generate one board per seed with the first click in the centre.
+    """Generate one board per seed with the first click in the center.
 
     Args:
         level: Level to benchmark.

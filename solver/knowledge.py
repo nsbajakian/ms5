@@ -5,8 +5,8 @@ is computed when the state is built, never later:
 
 - ``_unknown`` is the set of cells whose status is not yet known.
 - ``_active`` is a superset of the opened cells whose clue still matters
-  to ``clue_constraints`` (cells with an unknown neighbour). A cell that
-  has settled (no unknown neighbour) never becomes active again.
+  to ``clue_constraints`` (cells with an unknown neighbor). A cell that
+  has settled (no unknown neighbor) never becomes active again.
 
 The public constructor validates everything; its ``_active`` is every
 opened cell. The ``with_*`` updates validate only the cells that changed
@@ -222,7 +222,7 @@ class KnowledgeState:
         Args:
             active: The still-active opened cells, as returned by
                 ``scan``; it must contain every opened cell that has an
-                unknown neighbour.
+                unknown neighbor.
 
         Returns:
             An equivalent state that ``clue_constraints`` scans faster.
@@ -343,7 +343,7 @@ class KnowledgeState:
 
         Returns:
             The constraints, as ``clue_constraints`` returns them, and
-            the opened cells that still have an unknown neighbour (pass
+            the opened cells that still have an unknown neighbor (pass
             these to ``narrowed``).
 
         Raises:

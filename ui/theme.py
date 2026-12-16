@@ -1,4 +1,4 @@
-"""Colours and fonts shared by every UI component."""
+"""Colors and fonts shared by every UI component."""
 
 from __future__ import annotations
 
@@ -15,13 +15,13 @@ NUMBER_COLORS = {
     8: "#A0A0A0",
 }
 
-# Outline colour and width per highlight layer, drawn in this order.
+# Outline color and width per highlight layer, drawn in this order.
 HIGHLIGHT_PREMISE = ("#E0C341", 1)
 HIGHLIGHT_SOURCE = ("#6CA6FF", 2)
 HIGHLIGHT_SAFE = ("#6FCF7F", 3)
 HIGHLIGHT_MINE = ("#FF5C5C", 3)
 
-# Replay window: outline colour per kind of move, and the arrow to the
+# Replay window: outline color per kind of move, and the arrow to the
 # move that should have been played.
 REPLAY_OPENING = "#6CA6FF"
 REPLAY_FORCED = "#6FCF7F"
@@ -32,7 +32,7 @@ REPLAY_ARROW = "#6FCF7F"
 
 @dataclass(frozen=True, slots=True)
 class Theme:
-    """Window title and colours."""
+    """Window title and colors."""
 
     title: str = "Minesweeper"
     background: str = "#101114"
@@ -51,7 +51,7 @@ def risk_color(probability: float) -> str:
         probability: Mine probability in [0, 1].
 
     Returns:
-        Hex colour.
+        Hex color.
     """
     red = int(80 + 175 * probability)
     green = int(80 + 175 * (1 - probability))

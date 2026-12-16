@@ -25,7 +25,7 @@ def open_proof_window(
 
     Args:
         root: Main window.
-        theme: Colours.
+        theme: Colors.
         grid: Board geometry.
         proof: Proof to list.
         on_select: Called with a step's explanation when it is selected.

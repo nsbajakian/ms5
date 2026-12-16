@@ -34,7 +34,7 @@ def test_layers_are_longest_paths_and_long_edges_bend() -> None:
     assert [y for _, y in long_edge.points] == [0.0, 10.0, 20.0]
     short = next(e for e in layout.edges if (e.source_id, e.target_id) == (0, 1))
     assert len(short.points) == 2
-    # Each layer is centred under the widest one.
+    # Each layer is centered under the widest one.
     assert layout.width == 5.0
     assert {n.node_id: n.x for n in layout.nodes}[2] == 2.5
 

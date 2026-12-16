@@ -3,7 +3,7 @@
 Coverage shows which lines the tests run, not whether the tests would
 notice those lines being wrong. Mutation testing checks the second: it
 makes one small change to the code (a *mutant*), runs the tests, and
-expects a failure. A mutant that survives points at behaviour no test
+expects a failure. A mutant that survives points at behavior no test
 pins down.
 
 ## How to run
@@ -37,7 +37,7 @@ the solver, the enumeration or the checker.
 Targets: `solver/constraint.py`, `solver/rules.py`,
 `solver/enumeration.py`, `solver/probability.py`, `proof/checker.py`.
 `solver/fast.py` is not mutated: it is compiled by Numba, and its
-behaviour is already pinned by the parity tests against the Python
+behavior is already pinned by the parity tests against the Python
 solver.
 
 ## Results
@@ -83,7 +83,7 @@ were gaps in the tests:
 | `probability.py:131`, `max` → `min` and default `0` → `1` | The cap must apply to the *largest* of several regions, and a state with no regions reports size 0. Existing tests had a single region. | `test_cap_applies_to_the_largest_of_several_regions`, `test_no_regions_reports_size_zero` |
 | `probability.py:132`, `>` → `>=` | A region exactly at the cap must still be enumerated. | `test_a_region_exactly_at_the_cap_is_enumerated` |
 | `checker.py:37`, `<` → `<=` | A first click one past the grid must give a `ProofError`, not crash with `IndexError`. | `test_first_click_just_past_the_grid_is_rejected_cleanly` |
-| `checker.py:96`, `<=` → `<` | A premise that names every neighbour of its source is valid. Under the mutant the checker would reject valid proofs. Generated proofs rarely contain such a premise, so nothing noticed. | `test_premise_may_cover_every_neighbour_of_its_source` |
+| `checker.py:96`, `<=` → `<` | A premise that names every neighbor of its source is valid. Under the mutant the checker would reject valid proofs. Generated proofs rarely contain such a premise, so nothing noticed. | `test_premise_may_cover_every_neighbor_of_its_source` |
 
 The most important gaps were the convolution (core probability maths)
 and the checker's premise check (a false rejection there would block
@@ -91,7 +91,7 @@ valid boards from being published).
 
 ## Equivalent mutants (remaining survivors)
 
-These change no observable behaviour, so no test can kill them:
+These change no observable behavior, so no test can kill them:
 
 | Mutant | Why it is equivalent |
 |---|---|

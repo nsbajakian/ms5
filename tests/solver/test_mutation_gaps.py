@@ -1,6 +1,6 @@
 """Tests added after mutation testing (see docs/mutation.md).
 
-Each test pins behaviour that a surviving mutant changed without any
+Each test pins behavior that a surviving mutant changed without any
 existing test noticing.
 """
 
