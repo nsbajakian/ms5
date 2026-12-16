@@ -3,7 +3,7 @@
 Status (2026-12-16): change 1 is done and on `main` (3d2a558). Change 2
 is done and on `main` (45d7849); the Numba cache is not shipped (your
 decision), and the release workflow now builds Windows only. Change 4
-is done on branch `improve/ui-controller`, not yet merged:
+is done and on `main` (f37bdc2):
 - Part 1, game flow: done. `game/session.py` (`Session`) holds new
   game, first-click generation and loading as background work, saving,
   the status line and timer, and the best-time notice; 100% covered.
@@ -21,8 +21,7 @@ is done on branch `improve/ui-controller`, not yet merged:
   `BoardView` no longer keeps cursor state and is passed the cell to
   draw. No behavior change.
 
-Next: merge `improve/ui-controller` into `main` (ask first), then
-change 3. Before each change, remind me of its model and effort and
+Next: change 3, on branch `improve/undo-losing-click`. Before each change, remind me of its model and effort and
 wait for me to switch.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done
@@ -35,7 +34,7 @@ wait for me to switch.
 - **Model:** Sonnet 5.5, low effort. It is a mechanical rename, and grep plus CI catch any misses.
 - **Usage:** small, one short session.
 
-## 2. Don't let the first board wait for the worker pool
+## 2. Don't let the first board wait for the worker pool — done
 - The app warms the process pool in the background, but the board is only generated on the first click.
 - The Windows self-test took 8.6 s to start the pool, so a quick first click can stall.
 - If the pool isn't ready yet, generate in this process instead (sequential Expert p50 is 39 ms). The resulting boards are identical either way.
@@ -52,7 +51,7 @@ wait for me to switch.
 - **Model:** Sonnet 5.5, high effort. It touches `Game` state and the move log, but in tested code.
 - **Usage:** small to medium, one session.
 
-## 4. Move UI logic under test coverage
+## 4. Move UI logic under test coverage — done
 - `ui/` (about 2,400 lines; `ui/app.py` alone is 721) and `main.py` are outside the 100% coverage gate.
 - Move the parts that make decisions out of `App` into a tested `game/` controller: new game and load flow, when the timer runs, assisted marking, notices.
 - Keep `ui/` limited to drawing and passing input on, which is the rule `overall_plan.md` already states.

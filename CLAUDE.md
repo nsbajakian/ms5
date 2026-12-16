@@ -63,6 +63,7 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 15 | Load timer and Cmd+Q shutdown |
 | 16 | Replay analysis (move history in saves, `game/replay.py`, `ui/replay_window.py`) |
 | 17 | Worker watchdog (`watch_parent` in `generator/generate.py`) |
+| Plan 4 | UI decisions under test coverage (`game/session.py`, `game/cursor.py`); numbered as in `docs/improvement_plan.md` |
 
 Release workflow: verified on 2026-12-16 by a manual run of
 `release.yml` on `main` (run 49919809418, commit 1b760f7). The Windows
