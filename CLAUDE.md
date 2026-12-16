@@ -75,10 +75,10 @@ Nothing from the roadmap or the improvement list remains.
 
 State of `main` after the replay-analysis work (#16):
 
-- The repository is `nsbajakian/ms5` (renamed from ms4). Saves use the
-  `.ms5.json` extension and the plan is "Minesweeper 5.0"; Open still
-  lists old `.ms4.json` saves (same format). The statistics override is
-  still the `MINESWEEPER4_STATS` environment variable.
+- The repository is `nsbajakian/ms5`. Saves use the `.ms5.json`
+  extension, the plan is "Minesweeper 5.0", and the statistics override
+  is the `MS5_STATS` environment variable. This is a personal project:
+  the ms4 names were dropped with no migration.
 - Replay analysis lives in `game/moves.py` (move log and its JSON form),
   `game/replay.py` (analysis, narration, `ReplayBoard`) and
   `ui/replay_window.py`. The design is in `overall_plan.md` under Game

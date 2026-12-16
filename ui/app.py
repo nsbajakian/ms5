@@ -70,7 +70,7 @@ class App:
         Args:
             theme: Optional theme; defaults to the dark theme.
             stats_path: Statistics file; the per-user default (or
-                ``MINESWEEPER4_STATS``) if omitted.
+                ``MS5_STATS``) if omitted.
             dark_menu: Use the dark custom menu bar instead of native
                 menus; by default only on Windows.
         """

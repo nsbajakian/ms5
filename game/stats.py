@@ -34,8 +34,8 @@ from .game import Game, GameStatus
 
 STATS_VERSION = 1
 RECENT_LIMIT = 10
-ENV_VAR = "MINESWEEPER4_STATS"
-APP_DIR = "minesweeper4"
+ENV_VAR = "MS5_STATS"
+APP_DIR = "ms5"
 
 
 class Outcome(StrEnum):
@@ -224,7 +224,7 @@ def default_path(
 ) -> Path:
     """Return where statistics are stored for this user.
 
-    ``MINESWEEPER4_STATS`` overrides the location (used by tests).
+    ``MS5_STATS`` overrides the location (used by tests).
 
     Args:
         platform: ``sys.platform`` value.

@@ -28,21 +28,21 @@ def won_game(seconds: float) -> Game:
 def test_default_path_per_platform(tmp_path: Path) -> None:
     home = tmp_path
     assert default_path("darwin", {}, home) == (
-        home / "Library" / "Application Support" / "minesweeper4" / "stats.json"
+        home / "Library" / "Application Support" / "ms5" / "stats.json"
     )
     assert default_path("win32", {"APPDATA": "C:/AppData"}, home) == Path(
-        "C:/AppData/minesweeper4/stats.json"
+        "C:/AppData/ms5/stats.json"
     )
     assert default_path("win32", {}, home) == (
-        home / "AppData" / "Roaming" / "minesweeper4" / "stats.json"
+        home / "AppData" / "Roaming" / "ms5" / "stats.json"
     )
     assert default_path("linux", {"XDG_DATA_HOME": "/data"}, home) == Path(
-        "/data/minesweeper4/stats.json"
+        "/data/ms5/stats.json"
     )
     assert default_path("linux", {}, home) == (
-        home / ".local" / "share" / "minesweeper4" / "stats.json"
+        home / ".local" / "share" / "ms5" / "stats.json"
     )
-    override = {"MINESWEEPER4_STATS": str(tmp_path / "x.json")}
+    override = {"MS5_STATS": str(tmp_path / "x.json")}
     assert default_path("darwin", override, home) == tmp_path / "x.json"
     assert default_path().name == "stats.json"
 

@@ -38,6 +38,6 @@ if sys.platform == "darwin":
     app = BUNDLE(  # noqa: F821
         coll,
         name=f"{NAME}.app",
-        bundle_identifier="io.github.nsbajakian.minesweeper4",
+        bundle_identifier="io.github.nsbajakian.ms5",
         info_plist={"NSHighResolutionCapable": True},
     )
