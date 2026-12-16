@@ -9,6 +9,7 @@ from tkinter import messagebox
 from game import LevelStats, Stats
 from generator import Level
 
+from .darkmode import enable_dark_title_bar
 from .theme import Theme
 
 COLUMNS = (
@@ -83,6 +84,7 @@ def open_stats_window(
     window = tk.Toplevel(root)
     window.title("Statistics")
     window.configure(bg=theme.background)
+    enable_dark_title_bar(window)
     table = tk.Frame(window, bg=theme.background)
     table.pack(padx=8, pady=8)
 

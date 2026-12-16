@@ -10,6 +10,7 @@ from analysis import Explanation, build_proof_graph, explain, layout_proof_graph
 from board import Grid
 from solver import Proof
 
+from .darkmode import enable_dark_title_bar
 from .theme import Theme
 
 TIER_COLORS = ("#7D8590", "#6CA6FF", "#E0C341", "#FF7A7A")
@@ -55,6 +56,7 @@ class ProofGraphWindow:
         self.window = tk.Toplevel(root)
         self.window.title("Proof graph")
         self.window.configure(bg=theme.background)
+        enable_dark_title_bar(self.window) 
         self._build_legend(theme)
 
         frame = tk.Frame(self.window, bg=theme.background)
