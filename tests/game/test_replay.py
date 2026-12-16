@@ -1,6 +1,9 @@
 from __future__ import annotations
 
+from dataclasses import replace
 from fractions import Fraction
+
+import pytest
 
 from board import Board, Grid
 from game import (
@@ -15,7 +18,7 @@ from game import (
     narrate_summary,
     summarize,
 )
-from solver import ProbabilityEngine
+from solver import KnowledgeState, Oracle, ProbabilityEngine, Solver, SolveResult
 from tests.fixtures import COIN, COIN_CLICK, ONE_TWO_ONE, ONE_TWO_ONE_CLICK
 from tests.game.test_game import fixed
 
@@ -313,3 +316,47 @@ def test_replay_board_shows_the_players_flags() -> None:
         frozenset(),
         frozenset({2}),
     ]
+
+
+def test_a_chord_is_as_risky_as_its_worst_cell() -> None:
+    moves = [
+        Move(MoveKind.REVEAL, ONE_TWO_ONE_CLICK, (7,), (3, 4, 5, 6, 7, 8)),
+        Move(MoveKind.CHORD, 4, (0, 1), (), exploded=0),
+    ]
+    result = list(ReplayAnalyzer(ONE_TWO_ONE, moves).analyze_all())
+    assert result[1].risk == 1
+
+
+@pytest.mark.parametrize(
+    ("near", "far"),
+    [
+        ((3, 1), (0, 3)),
+        ((1, 3), (3, 0)),
+        ((3, 2), (3, 0)),
+        ((4, 3), (0, 3)),
+        ((3, 4), (3, 0)),
+    ],
+)
+def test_the_suggestion_is_the_safe_cell_nearest_the_move(
+    near: tuple[int, int], far: tuple[int, int]
+) -> None:
+    grid = Grid(7, 7)
+    mine = grid.cell(3, 3)
+    proof = analyses(play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0))[1].suggestion
+    assert proof is not None
+    step = replace(proof.step, safe=frozenset({grid.cell(*near), grid.cell(*far)}))
+
+    class OneStep(Solver):
+        def solve(
+            self, state: KnowledgeState, oracle: Oracle | None = None
+        ) -> SolveResult:
+            return replace(super().solve(state, oracle), steps=(step,))
+
+    moves = [
+        Move(MoveKind.REVEAL, 0, (0,), (0,)),
+        Move(MoveKind.REVEAL, mine, (mine,), (), exploded=mine),
+    ]
+    analyzer = ReplayAnalyzer(Board(grid, frozenset({mine})), moves, solver=OneStep())
+    suggestion = list(analyzer.analyze_all())[1].suggestion
+    assert suggestion is not None
+    assert suggestion.cell == grid.cell(*near)

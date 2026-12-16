@@ -132,3 +132,9 @@ def test_resume_clock_before_the_first_click_is_a_no_op() -> None:
     game = Game.for_level(Level.BEGINNER)
     game.resume_clock(1.0, 2.0)
     assert game.elapsed(10.0) == 0.0
+
+
+def test_a_mismatch_is_not_reported_as_malformed() -> None:
+    with pytest.raises(SaveError) as caught:
+        loads(_tampered(layout=[0]), now=0.0)
+    assert not str(caught.value).startswith("Malformed")

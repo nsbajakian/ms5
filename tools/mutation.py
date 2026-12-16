@@ -12,7 +12,7 @@ longer than the unmutated baseline. Survivors are re-run against the
 whole test suite before being reported.
 
 Not part of CI: a full run executes several hundred test runs (about
-10-20 minutes on 8 cores).
+15 minutes on 8 cores).
 """
 
 from __future__ import annotations
@@ -41,6 +41,10 @@ TARGETS: dict[str, tuple[str, ...]] = {
     "solver/enumeration.py": ("tests/solver", "tests/proof"),
     "solver/probability.py": ("tests/solver", "tests/analysis"),
     "proof/checker.py": ("tests/proof", "tests/solver/test_enumeration.py"),
+    "game/replay.py": ("tests/game",),
+    "game/stats.py": ("tests/game",),
+    "game/save.py": ("tests/game",),
+    "generator/difficulty.py": ("tests/generator", "tests/game/test_levels.py"),
 }
 
 COMPARE_SWAPS: dict[type[ast.cmpop], type[ast.cmpop]] = {

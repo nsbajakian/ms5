@@ -30,17 +30,19 @@ seeds. A survivor is re-run against the whole suite before it is
 reported. A run that takes far longer than the baseline counts as a
 *timeout*: the mutant caused an infinite loop, which counts as killed.
 
-It is not part of CI. A full run is 289 mutants, about 10 minutes on 8
+It is not part of CI. A full run is 542 mutants, about 15 minutes on 8
 cores, far longer than the rest of CI combined. Run it after changing
-the solver, the enumeration or the checker.
+any target module.
 
 Targets: `solver/constraint.py`, `solver/rules.py`,
-`solver/enumeration.py`, `solver/probability.py`, `proof/checker.py`.
+`solver/enumeration.py`, `solver/probability.py`, `proof/checker.py`,
+`game/replay.py`, `game/stats.py`, `game/save.py`,
+`generator/difficulty.py`.
 `solver/fast.py` is not mutated: it is compiled by Numba, and its
 behavior is already pinned by the parity tests against the Python
 solver.
 
-## Results
+## Results: solver and checker
 
 Before the new tests (survivors re-checked against the full suite):
 
@@ -103,3 +105,53 @@ These change no observable behavior, so no test can kill them:
 | `probability.py:107`, default cap 40 → 41 | A tuning constant. |
 | `checker.py:168`, `&` → `\|` | Merges all premises into one component. Results stay exact, only slower. |
 | `checker.py:195`, open-cell count doubled | Weakens pruning only; leaves are still checked exactly. |
+
+## Results: game and difficulty modules
+
+Added on 2026-12-16. Before the new tests:
+
+| Module | Mutants | Killed | Survived | Timeout | Score |
+|---|---|---|---|---|---|
+| game/replay.py | 91 | 83 | 8 | 0 | 91.2% |
+| game/stats.py | 95 | 83 | 12 | 0 | 87.4% |
+| game/save.py | 16 | 14 | 2 | 0 | 87.5% |
+| generator/difficulty.py | 51 | 48 | 3 | 0 | 94.1% |
+| **Total** | **253** | **228** | **25** | **0** | **90.1%** |
+
+After:
+
+| Module | Mutants | Killed | Survived | Timeout | Score |
+|---|---|---|---|---|---|
+| game/replay.py | 91 | 87 | 4 | 0 | 95.6% |
+| game/stats.py | 95 | 92 | 3 | 0 | 96.8% |
+| game/save.py | 16 | 15 | 1 | 0 | 93.8% |
+| generator/difficulty.py | 51 | 51 | 0 | 0 | 100.0% |
+| **Total** | **253** | **245** | **8** | **0** | **96.8%** |
+
+No bug was found in the code. The 17 non-equivalent survivors were test
+gaps:
+
+| Mutant | What was untested |
+|---|---|
+| `replay.py:166`, `max` → `min` | A move's risk is that of its worst target. |
+| `replay.py:202` (×3) | The suggested cell is the safe one nearest the move. |
+| `stats.py:37`, version 1 → 2 | Existing statistics files must keep loading. |
+| `stats.py:38`, limit 10 → 11 | The number of recent times kept. |
+| `stats.py:60`, `0` → `1` | New statistics start at zero. |
+| `stats.py:105`, `raise` → `pass` | A numeric string was accepted as a best time. |
+| `stats.py:173`, `<` → `<=` | Equaling the best time is not a new best. |
+| `stats.py:182`, `False` → `True` | An unassisted record says so. |
+| `stats.py:215`, `raise` → `pass` | An unknown version with valid contents must be rejected. |
+| `stats.py:276`, `True` → `False` | Saving creates more than one missing directory. |
+| `stats.py:304`, `False` → `True` | A new recorder is not assisted. |
+| `save.py:133`, `raise` → `pass` | A layout mismatch must not be reported as a malformed save. |
+| `difficulty.py:48` (×3) | Per-tier step counts start at zero. |
+
+Equivalent mutants (remaining survivors):
+
+| Mutant | Why it is equivalent |
+|---|---|
+| `replay.py:102`–`105`, defaults `0` → `1` | `summarize` always passes these fields. |
+| `stats.py:280`, `save.py:74`, indent `1` → `2` | Whitespace only. |
+| `stats.py:283`, `missing_ok` flipped | The temporary file exists whenever this runs. |
+| `stats.py:305`, `False` → `True` | With no game yet nothing reads it, and `start` resets it. |

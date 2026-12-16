@@ -390,3 +390,8 @@ def test_worker_processes_exit_when_the_parent_is_killed() -> None:
     for pid in lingering:
         os.kill(pid, 9)
     assert not lingering
+
+
+@pytest.mark.parametrize("tier", list(Tier))
+def test_an_empty_proof_has_no_steps_at_any_tier(tier: Tier) -> None:
+    assert Difficulty(tier, min_top_steps=1).deficit(()) == 1

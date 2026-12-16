@@ -237,3 +237,41 @@ def test_recorder_skips_custom_boards_and_resets(tmp_path: Path) -> None:
     recorder.reset()
     assert load(path) == Stats()
     assert recorder.stats == Stats()
+
+
+def test_stored_version_1_files_keep_loading(tmp_path: Path) -> None:
+    path = tmp_path / "stats.json"
+    levels = {"beginner": _entry()}
+    path.write_text(json.dumps({"version": 1, "levels": levels}))
+    assert load(path).level(BEGINNER).played == 1
+    path.write_text(json.dumps({"version": 99, "levels": levels}))
+    assert load(path) == Stats()
+
+
+def test_new_statistics_start_at_zero(tmp_path: Path) -> None:
+    empty = LevelStats()
+    assert (empty.current_streak, empty.best_streak) == (0, 0)
+    assert not StatsRecorder(tmp_path / "stats.json").assisted
+
+
+def test_the_last_ten_times_are_kept() -> None:
+    assert RECENT_LIMIT == 10
+
+
+def test_a_numeric_string_is_not_a_best_time() -> None:
+    with pytest.raises(ValueError, match="best_time"):
+        LevelStats.from_json(_entry(best_time="3"))
+
+
+def test_equalling_the_best_time_is_not_a_new_best() -> None:
+    stats = Stats()
+    stats.record(BEGINNER, Outcome.WON, 30.0, assisted=False)
+    again = stats.record(BEGINNER, Outcome.WON, 30.0, assisted=False)
+    assert not again.new_best
+    assert not again.assisted
+
+
+def test_save_creates_every_missing_directory(tmp_path: Path) -> None:
+    path = tmp_path / "a" / "b" / "stats.json"
+    save(Stats(), path)
+    assert path.exists()

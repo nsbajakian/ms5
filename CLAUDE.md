@@ -59,7 +59,7 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 11 | High-DPI scaling and keyboard play |
 | 12 | Proof graph |
 | 13 | Release builds |
-| 14 | Mutation tests |
+| 14 | Mutation tests (extended to `game/replay.py`, `stats.py`, `save.py` and `generator/difficulty.py`) |
 | 15 | Load timer and Cmd+Q shutdown |
 | 16 | Replay analysis (move history in saves, `game/replay.py`, `ui/replay_window.py`) |
 | 17 | Worker watchdog (`watch_parent` in `generator/generate.py`) |

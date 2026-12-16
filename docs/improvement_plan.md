@@ -24,7 +24,10 @@ is done and on `main` (f37bdc2):
 Change 3 is done and on `main`. The loss stays counted as played, and the retried game records
 nothing more, not even in the assisted columns.
 
-Next: change 5. Before each change, remind me of its model and effort and
+Change 5 is done on `improve/mutation-wider`; results are in
+`docs/mutation.md`.
+
+Next: change 6. Before each change, remind me of its model and effort and
 wait for me to switch.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done
@@ -62,7 +65,7 @@ wait for me to switch.
 - **Model:** Opus 5.5, high effort. It is the largest refactor and needs care to keep the UI behaving the same.
 - **Usage:** large; split it into 2–3 sessions, one area of `App` at a time, with the smoke test after each.
 
-## 5. Extend mutation testing past the solver
+## 5. Extend mutation testing past the solver — done
 - `docs/mutation.md` covers only the solver modules and `proof/checker.py`.
 - Run it on `game/replay.py`, `game/stats.py`, `game/save.py` and `generator/difficulty.py`, add tests for any mutant that survives and isn't equivalent, and record the results.
 
