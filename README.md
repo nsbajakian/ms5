@@ -53,6 +53,31 @@ python main.py
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
 
+## Download / build
+
+Tagged versions (`v*`) publish standalone apps on the repository's
+Releases page: a zip with `Minesweeper.exe` for Windows and
+`Minesweeper.app` for macOS. They need no Python install. The apps are
+not code-signed, so Windows SmartScreen may warn. On macOS, right-click
+the app and choose **Open** the first time. The first launch takes a few
+seconds longer while the solver kernels compile; later launches reuse
+the cache.
+
+To build one yourself:
+
+```bash
+pip install -e ".[build]"
+```
+
+```bash
+python packaging/build.py --check
+```
+
+`--check` runs the built app's `--self-test` (generates and verifies an
+Expert board without a window). On macOS, build outside folders synced by
+iCloud Drive (e.g. `--dist /tmp/msdist`), since iCloud adds file
+attributes that break the app's signature.
+
 ## Development
 
 Run the full CI sequence (docstring audit, `ruff format --check`,
