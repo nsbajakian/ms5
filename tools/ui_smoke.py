@@ -39,6 +39,7 @@ class Smoke:
         self.snapshot: tuple[dict[int, int], frozenset[int], str] | None = None
         self.before_tamper: dict[int, int] = {}
         self.started = 0.0
+        self.saved_elapsed = 0.0
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -262,7 +263,21 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "save writes a file", ok and save.exists(), f"{save.stat().st_size} bytes"
         )
+        smoke.saved_elapsed = float(json.loads(save.read_text("utf-8"))["elapsed"])
         app.new_game(Level.BEGINNER)
+        # Make this load take a second, so the check below shows that the
+        # time spent loading is not added to the game clock.
+        import ui.files
+
+        namespace = vars(ui.files)
+        real_loads = namespace["loads"]
+
+        def slow_loads(*args: object, **kwargs: object) -> object:
+            time.sleep(1.0)
+            namespace["loads"] = real_loads
+            return real_loads(*args, **kwargs)
+
+        namespace["loads"] = slow_loads
         app.load_from(save)
         smoke.check("load runs in the background", app.pending is not None)
 
@@ -275,6 +290,12 @@ def build_steps(smoke: Smoke) -> None:
             and app.game.flags == flags
             and app.game.status.value == status,
             smoke.panel(),
+        )
+        drift = app.game.elapsed(time.monotonic()) - smoke.saved_elapsed
+        smoke.check(
+            "a 1 s load does not count as play time",
+            -0.05 <= drift < 0.3,
+            f"clock {drift:+.2f} s vs the save",
         )
         data = json.loads(save.read_text(encoding="utf-8"))
         data["layout"] = data["layout"][1:]

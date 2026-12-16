@@ -246,6 +246,27 @@ class Game:
         end = self._ended_at if self._ended_at is not None else now
         return end - self._started_at
 
+    def resume_clock(self, paused_at: float, now: float) -> None:
+        """Exclude the time between ``paused_at`` and ``now`` from play.
+
+        Used after loading a save: the clock is restored as of the moment
+        loading began, and regenerating the board must not count as play.
+
+        Args:
+            paused_at: When the clock stopped counting.
+            now: Current time in seconds.
+
+        Raises:
+            ValueError: ``now`` is earlier than ``paused_at``.
+        """
+        if now < paused_at:
+            raise ValueError("Cannot resume the clock before it was paused")
+        shift = now - paused_at
+        if self._started_at is not None:
+            self._started_at += shift
+        if self._ended_at is not None:
+            self._ended_at += shift
+
     def reveal(self, cell: int, now: float) -> frozenset[int]:
         """Open a cell, cascading through zeros.
 

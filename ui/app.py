@@ -111,6 +111,13 @@ class App:
         self.engine = ProbabilityEngine()
         self._odds_cache: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self._build_menu()
+        # Every way out (window close button, Game > Quit, and on macOS
+        # Cmd+Q / the app menu's Quit, which go through Tcl's exit and
+        # would skip run()'s cleanup) closes the worker pool first.
+        self._closed = False
+        self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
+        if sys.platform == "darwin":
+            self.root.createcommand("tk::mac::Quit", self.shutdown)
         self.new_game(self.level)
         self.root.after(TICK_MS, self._tick)
 
@@ -197,7 +204,7 @@ class App:
             label="Open…", accelerator=f"{MOD_LABEL}+O", command=self.open_dialog
         )
         game_menu.add_separator()
-        game_menu.add_command(label="Quit", command=self.root.destroy)
+        game_menu.add_command(label="Quit", command=self.shutdown)
         menubar.add_cascade(label="Game", menu=game_menu)
         assist = tk.Menu(menubar, tearoff=False)
         assist.add_checkbutton(
@@ -577,11 +584,27 @@ class App:
         if odds is not None and odds.status is not ProbabilityStatus.EXACT:
             self.status_bar.append("  (probabilities unavailable)")
 
-    def run(self) -> None:
-        """Enter the Tk main loop."""
-        self.root.mainloop()
+    def shutdown(self) -> None:
+        """Stop background work, close the worker pool and the window.
+
+        Safe to call more than once.
+        """
+        if self._closed:
+            return
+        self._closed = True
         self.executor.shutdown(wait=False, cancel_futures=True)
         self.generator.close()
+        self.root.destroy()
+
+    def run(self) -> None:
+        """Enter the Tk main loop, shutting down cleanly however it ends."""
+        try:
+            self.root.mainloop()
+        finally:
+            if not self._closed:
+                self._closed = True
+                self.executor.shutdown(wait=False, cancel_futures=True)
+                self.generator.close()
 
 
 def default_workers() -> int:
