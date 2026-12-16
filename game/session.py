@@ -2,8 +2,11 @@
 
 A ``Session`` owns the current game and its level, statistics recording,
 the notice shown after a record, saving and loading, and the background
-work that generating or loading a board needs. The UI passes input on,
-polls the session while it is busy, and draws what the session holds.
+work that generating or loading a board needs. It also decides what the
+assists do: which uses mark the game assisted, the probability overlay's
+analysis, and when the proof and the replay analysis may be shown. The
+UI passes input on, polls the session while it is busy, and draws what
+the session holds.
 """
 
 from __future__ import annotations
@@ -15,15 +18,28 @@ from functools import partial
 from pathlib import Path
 from typing import Any
 
+from analysis import Explanation, cell_name
 from generator import Generator, Level
+from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Proof
 
-from .game import Game, GameStatus
+from .game import Game, GameStatus, Hint
 from .levels import level_for
 from .save import SaveError, dumps, loads
 from .stats import StatsRecorder
 
 GENERATING = "Generating a no-guess board…"
 LOADING = "Loading…"
+NO_BOARD_YET = "Start a game first: the board is generated on the first click."
+NO_HINT = "No hint available."
+ODDS_UNAVAILABLE = "  (probabilities unavailable)"
+REPLAY_TOO_EARLY = (
+    "Replay analysis opens when the game is over: "
+    "before that it would give away the solution."
+)
+REPLAY_NO_MOVES = (
+    "This game has no recorded moves to replay: "
+    "it was loaded from a save made before moves were kept."
+)
 STATUS_MESSAGES = {
     GameStatus.READY: "Click anywhere to start",
     GameStatus.PLAYING: "",
@@ -47,13 +63,31 @@ def status_line(game: Game, now: float) -> str:
     return f"Mines {game.mines_left:>3}   Time {seconds:>4}   {message}"
 
 
+def describe(item: Explanation) -> str:
+    """Format an explanation for the player.
+
+    Args:
+        item: Explanation.
+
+    Returns:
+        ``"Rule: text"``.
+    """
+    return f"{item.rule.value}: {item.text}"
+
+
 class Session:
     """Run games for the UI: new games, moves, saving, loading, records.
 
     Generating the first click's board and loading a save run on
     ``executor`` as background work. While it is pending the session is
     ``busy``, ignores moves, new games, saves and loads, and the status
-    line shows what it is doing; ``poll`` finishes the work.
+    line shows what it is doing; ``poll`` finishes the work. Assists are
+    ignored while busy too: the first click's board is being built on
+    another thread.
+
+    A game is marked assisted (see ``game.stats``) when a hint or an
+    auto step is used while it is in progress, when the probability
+    overlay analyzes it, and when its proof is shown.
     """
 
     def __init__(
@@ -66,6 +100,7 @@ class Session:
         clock: Callable[[], float] = time.monotonic,
         seeds: Callable[[], int] = time.time_ns,
         level: Level = Level.INTERMEDIATE,
+        engine: ProbabilityEngine | None = None,
     ) -> None:
         """Start a game at ``level``.
 
@@ -77,6 +112,8 @@ class Session:
             clock: Monotonic time in seconds.
             seeds: Seeds for new games.
             level: Level of the first game.
+            engine: Analyzes the probability overlay; a default engine
+                if omitted.
         """
         self.generator = generator
         self.stats = stats
@@ -90,6 +127,9 @@ class Session:
         self._pending_done: Callable[[Future[Any]], None] = lambda _f: None
         self._busy_message = ""
         self.notice = ""
+        self.overlay = False
+        self._engine = engine or ProbabilityEngine()
+        self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
         self.seed = seeds()
         self._game = self._new_game(level)
@@ -196,7 +236,113 @@ class Session:
         """
         if self.busy:
             return self._busy_message
-        return status_line(self._game, self._clock()) + self.notice
+        odds = self.probabilities()
+        unavailable = odds is not None and odds.status is not ProbabilityStatus.EXACT
+        note = ODDS_UNAVAILABLE if unavailable else ""
+        return status_line(self._game, self._clock()) + note + self.notice
+
+    # Assists.
+
+    def hint(self) -> Hint | None:
+        """Find the next deduction and tell the player about it.
+
+        Returns:
+            The hint, or None when busy.
+        """
+        if self.busy:
+            return None
+        game = self._game
+        # A hint before the first click or after the end gives nothing
+        # away about this game.
+        if game.status is GameStatus.PLAYING:
+            self.stats.mark_assisted()
+        hint = game.hint()
+        if hint.explanation is None:
+            self._say("" if game.finished else NO_HINT)
+            return hint
+        warning = ""
+        if hint.wrong_flags:
+            names = ", ".join(cell_name(game.grid, c) for c in sorted(hint.wrong_flags))
+            warning = f"\nCareful: the flag on {names} is wrong."
+        self._say(describe(hint.explanation) + warning)
+        return hint
+
+    def auto_step(self) -> Hint | None:
+        """Play the next deduction and tell the player about it.
+
+        Returns:
+            The hint played (empty when none is left), or None when busy
+            or the game is not in progress; auto-play stops on either.
+        """
+        if self.busy or self._game.status is not GameStatus.PLAYING:
+            return None
+        self.stats.mark_assisted()
+        hint = self._game.auto_step(self._clock())
+        if hint.explanation is not None:
+            self._say(describe(hint.explanation))
+        return hint
+
+    def probabilities(self) -> ProbabilityResult | None:
+        """Analyze the player's view for the probability overlay.
+
+        Returns:
+            Probability result, or None when the overlay is off, the game
+            is not in progress or the session is busy.
+        """
+        game = self._game
+        if not self.overlay or self.busy or game.status is not GameStatus.PLAYING:
+            return None
+        self.stats.mark_assisted()
+        # The player's view only changes when cells open, so one analysis
+        # serves every redraw until then.
+        key = (game, len(game.revealed))
+        if self._odds is None or self._odds[0] != key:
+            self._odds = (key, self._engine.analyze(game.knowledge()))
+        return self._odds[1]
+
+    def proof(self) -> Proof | None:
+        """Return the published proof to show, marking the game assisted.
+
+        Before the first click there is none yet, and the player is told.
+
+        Returns:
+            The proof, or None when busy or before the first click.
+        """
+        if self.busy:
+            return None
+        generated = self._game.generated
+        if generated is None:
+            self._say(NO_BOARD_YET)
+            return None
+        self.stats.mark_assisted()
+        return generated.proof
+
+    @property
+    def replay_ready(self) -> bool:
+        """Return whether the current game can be replayed.
+
+        Returns:
+            True once the game is over, if its moves were recorded.
+        """
+        return self._game.finished and self._game.replayable
+
+    def replay(self) -> Game | None:
+        """Return the game to analyze, or tell the player why not.
+
+        Replay is refused while the game is in progress, because the
+        analysis would give away the solution. It does not mark the game
+        assisted: by then it has been recorded.
+
+        Returns:
+            The finished game, or None when it cannot be replayed.
+        """
+        if not self._game.finished:
+            self._say(REPLAY_TOO_EARLY)
+            return None
+        if not self._game.replayable:
+            self._say(REPLAY_NO_MOVES)
+            return None
+        return self._game
 
     def save(self, path: Path | None) -> bool:
         """Save the game, telling the player about problems.

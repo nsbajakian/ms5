@@ -12,13 +12,24 @@ import pytest
 from game import (
     Game,
     GameStatus,
+    Hint,
     Session,
     StatsRecorder,
+    describe,
     dumps,
     status_line,
 )
-from game.session import GENERATING, LOADING
+from game.session import (
+    GENERATING,
+    LOADING,
+    NO_BOARD_YET,
+    NO_HINT,
+    ODDS_UNAVAILABLE,
+    REPLAY_NO_MOVES,
+    REPLAY_TOO_EARLY,
+)
 from generator import Generator, Level
+from solver import ProbabilityEngine, ProbabilityStatus
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -59,7 +70,12 @@ class Clock:
 
 
 class Harness:
-    def __init__(self, tmp_path: Path, level: Level = Level.BEGINNER) -> None:
+    def __init__(
+        self,
+        tmp_path: Path,
+        level: Level = Level.BEGINNER,
+        engine: ProbabilityEngine | None = None,
+    ) -> None:
         self.executor = StepExecutor()
         self.clock = Clock()
         self.said: list[str] = []
@@ -72,6 +88,7 @@ class Harness:
             clock=self.clock,
             seeds=itertools.count(1).__next__,
             level=level,
+            engine=engine,
         )
 
     def first_click(self) -> None:
@@ -83,6 +100,9 @@ class Harness:
 
     def win(self) -> None:
         self.first_click()
+        self.finish()
+
+    def finish(self) -> None:
         game = self.session.game
         while game.status is GameStatus.PLAYING:
             self.clock.now += 1.0
@@ -267,6 +287,165 @@ def test_a_default_session_uses_a_thread(tmp_path: Path) -> None:
     assert session.poll()
     assert session.game.status is GameStatus.PLAYING
     session.close()
+
+
+def test_assists_before_the_first_click_mark_nothing(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.overlay = True
+    hint = session.hint()
+    assert hint is not None and hint.explanation is None
+    assert h.said == [NO_HINT]
+    assert session.auto_step() is None
+    assert session.probabilities() is None
+    assert session.proof() is None
+    assert h.said[-1] == NO_BOARD_YET
+    assert not session.stats.assisted
+
+
+def test_assists_are_ignored_while_busy(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.overlay = True
+    assert session.open_cell(0)
+    assert session.hint() is None
+    assert session.auto_step() is None
+    assert session.probabilities() is None
+    assert session.proof() is None
+    assert h.said == []
+    assert not session.stats.assisted
+
+
+def test_a_hint_marks_the_game_and_explains_itself(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    hint = session.hint()
+    assert hint is not None and hint.explanation is not None
+    assert h.said[-1] == describe(hint.explanation)
+    assert session.stats.assisted
+
+
+def test_a_hint_warns_about_a_wrong_flag_it_relies_on(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    while True:  # find a step that proves cells safe
+        hint = session.hint()
+        assert hint is not None and hint.step is not None
+        if hint.step.safe:
+            break
+        session.auto_step()
+    wrong = min(hint.step.safe)
+    assert session.flag_cell(wrong)
+    hint = session.hint()
+    assert hint is not None and wrong in hint.wrong_flags
+    assert h.said[-1].endswith(" is wrong.")
+    assert "\nCareful: the flag on " in h.said[-1]
+
+
+def test_hints_without_a_deduction(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    game = h.session.game
+    monkeypatch.setattr(game, "hint", lambda: Hint(None, None, frozenset()))
+    assert h.session.hint() is not None
+    assert h.said[-1] == NO_HINT
+    # An auto step with nothing to play says nothing.
+    played = h.session.auto_step()
+    assert played is not None and played.explanation is None
+    assert h.said[-1] == NO_HINT
+    monkeypatch.undo()
+    h.finish()
+    # After the end the panel is cleared rather than told "no hint".
+    assert h.session.hint() is not None
+    assert h.said[-1] == ""
+
+
+def test_auto_steps_play_and_explain_until_the_game_ends(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    while session.game.status is GameStatus.PLAYING:
+        played = session.auto_step()
+        assert played is not None and played.explanation is not None
+        assert h.said[-1] == describe(played.explanation)
+    assert session.game.status is GameStatus.WON
+    assert session.auto_step() is None
+    assert session.stats.assisted
+
+
+def test_the_probability_overlay(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    assert session.probabilities() is None  # the overlay is off
+    assert not session.stats.assisted
+    session.overlay = True
+    odds = session.probabilities()
+    assert odds is not None and odds.status is ProbabilityStatus.EXACT
+    assert session.stats.assisted
+    assert session.probabilities() is odds  # cached until cells open
+    assert ODDS_UNAVAILABLE not in session.status_text()
+    opened = len(session.game.revealed)
+    while len(session.game.revealed) == opened:
+        session.auto_step()
+    assert session.probabilities() is not odds
+
+
+def test_the_status_line_notes_approximate_probabilities(tmp_path: Path) -> None:
+    h = Harness(tmp_path, engine=ProbabilityEngine(region_cap=1))
+    h.first_click()
+    session = h.session
+    session.overlay = True
+    odds = session.probabilities()
+    assert odds is not None and odds.status is not ProbabilityStatus.EXACT
+    assert ODDS_UNAVAILABLE in session.status_text()
+
+
+def test_showing_the_proof_marks_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    generated = h.session.game.generated
+    assert generated is not None
+    assert h.session.proof() is generated.proof
+    assert h.session.stats.assisted
+
+
+def test_replay_waits_for_the_end_of_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    h.first_click()
+    assert not session.replay_ready
+    assert session.replay() is None
+    assert h.said[-1] == REPLAY_TOO_EARLY
+    h.finish()
+    assert session.replay_ready
+    assert session.replay() is session.game
+    assert not session.stats.assisted  # replay is not an assist
+
+
+def test_replay_needs_recorded_moves(tmp_path: Path) -> None:
+    source = Harness(tmp_path / "a")
+    source.first_click()
+    data = json.loads(dumps(source.session.game, source.clock.now))
+    del data["moves"]
+    path = tmp_path / "old.ms5.json"
+    path.write_text(json.dumps(data), encoding="utf-8")
+
+    h = Harness(tmp_path)
+    session = h.session
+    assert session.load(path)
+    h.executor.run()
+    assert session.poll()
+    while session.game.status is GameStatus.PLAYING:
+        session.auto_step()
+    assert session.game.finished
+    assert not session.replay_ready
+    assert session.replay() is None
+    assert h.said[-1] == REPLAY_NO_MOVES
 
 
 def test_status_line() -> None:

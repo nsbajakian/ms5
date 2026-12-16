@@ -18,7 +18,6 @@ from typing import Any
 from analysis import Explanation
 from game import Game, GameStatus, Session, StatsRecorder
 from generator import Generator, Level
-from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
@@ -102,7 +101,7 @@ class App:
         self.assist = Assistant(
             self.root,
             self.theme,
-            lambda: self.game,
+            self.session,
             lambda: self.draw(keep_highlight=True),
         )
         self.canvas.bind("<Button-1>", self.on_left)
@@ -111,9 +110,8 @@ class App:
         self.canvas.bind("<Control-Button-1>", self.on_right)
         self.canvas.bind("<Motion>", self.on_motion)
 
+        # The overlay's menu check mark; ``draw`` passes it to the session.
         self.show_probability = tk.BooleanVar(value=False)
-        self.engine = ProbabilityEngine()
-        self._odds_cache: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.menu_bar = build_menu_bar(
             self.root,
             self.theme,
@@ -276,17 +274,14 @@ class App:
 
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
-        self.session.stats.mark_assisted()
         self.assist.show_hint()
 
     def auto_step(self) -> None:
         """Play the next deduction."""
-        self.session.stats.mark_assisted()
         self.assist.auto_step()
 
     def toggle_autoplay(self) -> None:
         """Start or stop playing deductions automatically."""
-        self.session.stats.mark_assisted()
         self.assist.toggle_autoplay()
 
     def show_stats(self, confirm: Callable[[str], bool] | None = None) -> tk.Toplevel:
@@ -307,14 +302,11 @@ class App:
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
-        generated = self.game.generated
-        if generated is None:
-            self.say("Start a game first: the board is generated on the first click.")
-            return
-        self.session.stats.mark_assisted()
-        open_proof_window(
-            self.root, self.theme, self.game.grid, generated.proof, self.assist.show
-        )
+        proof = self.session.proof()
+        if proof is not None:
+            open_proof_window(
+                self.root, self.theme, self.game.grid, proof, self.assist.show
+            )
 
     def show_proof_graph(self) -> ProofGraphWindow | None:
         """Open a window drawing the published proof as a dependency graph.
@@ -322,39 +314,26 @@ class App:
         Returns:
             The graph window, or None before the first click.
         """
-        generated = self.game.generated
-        if generated is None:
-            self.say("Start a game first: the board is generated on the first click.")
+        proof = self.session.proof()
+        if proof is None:
             return None
         return ProofGraphWindow(
-            self.root, self.theme, self.game.grid, generated.proof, self.assist.show
+            self.root, self.theme, self.game.grid, proof, self.assist.show
         )
 
     def show_replay(self) -> ReplayWindow | None:
         """Open the replay analysis of the finished game.
 
-        Refused while the game is in progress, because the analysis would
-        give away the solution.
-
         Returns:
             The replay window, or None when replay is not available.
         """
-        if not self.game.finished:
-            self.say(
-                "Replay analysis opens when the game is over: "
-                "before that it would give away the solution."
-            )
+        game = self.session.replay()
+        if game is None:
             return None
-        if not self.game.replayable:
-            self.say(
-                "This game has no recorded moves to replay: "
-                "it was loaded from a save made before moves were kept."
-            )
-            return None
-        return ReplayWindow(self.root, self.theme, self.game, self.board_view.cell_size)
+        return ReplayWindow(self.root, self.theme, game, self.board_view.cell_size)
 
     def _sync_replay_menu(self) -> None:
-        ready = self.game.finished and self.game.replayable
+        ready = self.session.replay_ready
         self.menu_bar.set_enabled(ASSIST_MENU, REPLAY_LABEL, ready)
 
     def save_dialog(self) -> None:
@@ -403,26 +382,6 @@ class App:
     def _toggle(self, variable: tk.BooleanVar) -> None:
         variable.set(not variable.get())
         self.draw()
-
-    def probabilities(self) -> ProbabilityResult | None:
-        """Analyze the player's view when the overlay is on.
-
-        Returns:
-            Probability result, or None when the overlay is off or the
-            game is not in progress.
-        """
-        if (
-            not self.show_probability.get()
-            or self.game.status is not GameStatus.PLAYING
-        ):
-            return None
-        self.session.stats.mark_assisted()
-        # The player's view only changes when cells open, so one analysis
-        # serves every redraw until then.
-        key = (self.game, len(self.game.revealed))
-        if self._odds_cache is None or self._odds_cache[0] != key:
-            self._odds_cache = (key, self.engine.analyze(self.game.knowledge()))
-        return self._odds_cache[1]
 
     # Games and background work.
 
@@ -640,9 +599,9 @@ class App:
         self._show_status()
         self.root.after(TICK_MS, self._tick)
 
-    def _show_status(self, extra: str = "") -> None:
+    def _show_status(self) -> None:
         lost = not self.session.busy and self.game.status is GameStatus.LOST
-        self.status_bar.show(self.session.status_text() + extra, lost)
+        self.status_bar.show(self.session.status_text(), lost)
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the board and the status bar.
@@ -655,11 +614,11 @@ class App:
             self._show_new_game()
         if not keep_highlight:
             self.highlight = None
-        odds = self.probabilities()
+        self.session.overlay = self.show_probability.get()
+        odds = self.session.probabilities()
         self.board_view.draw(self.game, odds, self.highlight)
         self.session.update()
-        unavailable = odds is not None and odds.status is not ProbabilityStatus.EXACT
-        self._show_status("  (probabilities unavailable)" if unavailable else "")
+        self._show_status()
         self._sync_replay_menu()
 
     def shutdown(self) -> None:

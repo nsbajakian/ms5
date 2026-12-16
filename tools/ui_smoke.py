@@ -297,14 +297,16 @@ def build_steps(smoke: Smoke) -> None:
 
     def overlay() -> None:
         app._toggle(app.show_probability)
-        odds = app.probabilities()
+        odds = app.session.probabilities()
         smoke.check(
             "probability overlay shows exact probabilities",
             odds is not None and odds.status is ProbabilityStatus.EXACT,
             None if odds is None else f"{len(odds.mine_probability)} cells",
         )
         app._toggle(app.show_probability)
-        smoke.check("probability overlay turns off", app.probabilities() is None)
+        smoke.check(
+            "probability overlay turns off", app.session.probabilities() is None
+        )
 
     def flag() -> None:
         hidden = next(c for c in app.game.grid.cells() if c not in app.game.revealed)

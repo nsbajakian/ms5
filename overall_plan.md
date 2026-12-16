@@ -419,8 +419,12 @@ All game rules live in `game/` as pure, fully tested code. `ui/` only
 draws and forwards input. The app's game flow is `game.Session`: new
 games, the first click's background generation, saving, loading
 (counted as assisted), the status line and its timer, and the
-best-time notice. `ui.App` passes input to it, polls it while it is
-busy, and resets the view when its game changes.
+best-time notice. It also runs the assists: which uses mark a game
+assisted (a hint or auto step while the game is in progress, the
+probability overlay, the proof list or graph), the overlay's cached
+analysis, and when the proof and the replay analysis may be shown.
+Assists are ignored while it is busy. `ui.App` passes input to it,
+polls it while it is busy, and resets the view when its game changes.
 
 - **Classic play.** Reveal, flag, chord, restart, win/loss detection,
   mine counter, timer (time supplied by the caller), board presets.

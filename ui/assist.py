@@ -1,29 +1,21 @@
-"""Hints, auto-play and the explanation panel."""
+"""The explanation panel, the current highlight and auto-play.
+
+What a hint or an auto step does, and what the panel says about it, is
+decided by ``game.Session``; this module shows it and schedules
+auto-play.
+"""
 
 from __future__ import annotations
 
-import time
 import tkinter as tk
 from collections.abc import Callable
 
-from analysis import Explanation, cell_name
-from game import Game, GameStatus
+from analysis import Explanation
+from game import Session, describe
 
 from .theme import Theme
 
 AUTOPLAY_DELAY_MS = 30  # About the key-repeat rate of a held-down A key.
-
-
-def describe(item: Explanation) -> str:
-    """Format an explanation for the panel.
-
-    Args:
-        item: Explanation.
-
-    Returns:
-        ``"Rule: text"``.
-    """
-    return f"{item.rule.value}: {item.text}"
 
 
 class Assistant:
@@ -37,7 +29,7 @@ class Assistant:
         self,
         root: tk.Tk,
         theme: Theme,
-        game: Callable[[], Game],
+        session: Session,
         redraw: Callable[[], None],
     ) -> None:
         """Create and pack the explanation panel.
@@ -45,11 +37,11 @@ class Assistant:
         Args:
             root: Main window, for scheduling auto-play.
             theme: Colors.
-            game: Returns the current game.
+            session: Runs the assists.
             redraw: Redraws the board, keeping the highlight.
         """
         self._root = root
-        self._game = game
+        self._session = session
         self._redraw = redraw
         self.highlight: Explanation | None = None
         self.autoplay = False
@@ -93,34 +85,19 @@ class Assistant:
 
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
-        game = self._game()
-        hint = game.hint()
-        self.highlight = hint.explanation
-        if hint.explanation is None:
-            self.say("No hint available." if not game.finished else "")
-        else:
-            warning = ""
-            if hint.wrong_flags:
-                names = ", ".join(
-                    cell_name(game.grid, c) for c in sorted(hint.wrong_flags)
-                )
-                warning = f"\nCareful: the flag on {names} is wrong."
-            self.say(describe(hint.explanation) + warning)
-        self._redraw()
+        hint = self._session.hint()
+        if hint is not None:
+            self.highlight = hint.explanation
+            self._redraw()
 
     def auto_step(self) -> None:
-        """Play the next deduction."""
-        game = self._game()
-        if game.status is not GameStatus.PLAYING:
+        """Play the next deduction, stopping auto-play when none is left."""
+        hint = self._session.auto_step()
+        if hint is None or hint.explanation is None:
             self.autoplay = False
-            return
-        hint = game.auto_step(time.monotonic())
-        self.highlight = hint.explanation
-        if hint.explanation is not None:
-            self.say(describe(hint.explanation))
-        else:
-            self.autoplay = False
-        self._redraw()
+        if hint is not None:
+            self.highlight = hint.explanation
+            self._redraw()
 
     def toggle_autoplay(self) -> None:
         """Start or stop playing deductions automatically."""

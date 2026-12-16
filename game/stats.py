@@ -8,11 +8,11 @@ Rules:
   played and not won, and it ends the win streak. Games left by quitting
   the app are not counted.
 - A game is *assisted* when it was loaded from a save, or when any Assist
-  feature was used: hint, auto step, auto play, the probability overlay
-  or the proof view. Assisted games are counted only in their own two
-  columns (played, won). They never change the main counts, the win
-  streak, best times or recent times, so records always mean unaided
-  play.
+  feature was used during play: hint, auto step, auto play, the
+  probability overlay or the proof (list or graph). Assisted games are
+  counted only in their own two columns (played, won). They never change
+  the main counts, the win streak, best times or recent times, so records
+  always mean unaided play.
 - Custom boards (sizes that match no preset) are not recorded.
 """
 
