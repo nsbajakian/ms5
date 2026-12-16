@@ -24,7 +24,7 @@ is done and on `main` (f37bdc2):
 Change 3 is done and on `main`. The loss stays counted as played, and the retried game records
 nothing more, not even in the assisted columns.
 
-Change 5 is done on `improve/mutation-wider`; results are in
+Change 5 is done and on `main` (2594500); results are in
 `docs/mutation.md`.
 
 Next: change 6. Before each change, remind me of its model and effort and
