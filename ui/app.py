@@ -11,7 +11,7 @@ import os
 import sys
 import time
 import tkinter as tk
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
@@ -26,6 +26,7 @@ from .assist import Assistant
 from .board_view import CELL, BoardView
 from .darkmode import enable_dark_title_bar
 from .files import FileActions
+from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
 from .replay_window import ReplayWindow
@@ -43,6 +44,7 @@ from .theme import Theme
 
 __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
 
+ASSIST_MENU = "Assist"
 REPLAY_LABEL = "Replay analysis…"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
@@ -52,15 +54,15 @@ TICK_MS = 200
 # A (auto step) and H (hint) shortcuts.
 CURSOR_KEYS = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
 
-MenuCommand = Callable[..., object]
-MenuItem = tuple[str, MenuCommand | None]
-
 
 class App:
     """Main window: board canvas, status bar and menus."""
 
     def __init__(
-        self, theme: Theme | None = None, stats_path: Path | None = None
+        self,
+        theme: Theme | None = None,
+        stats_path: Path | None = None,
+        dark_menu: bool | None = None,
     ) -> None:
         """Build the window.
 
@@ -68,6 +70,8 @@ class App:
             theme: Optional theme; defaults to the dark theme.
             stats_path: Statistics file; the per-user default (or
                 ``MINESWEEPER4_STATS``) if omitted.
+            dark_menu: Use the dark custom menu bar instead of native
+                menus; by default only on Windows.
         """
         self.theme = theme or Theme()
         enable_dpi_awareness()
@@ -120,18 +124,19 @@ class App:
         self.canvas.bind(right, self.on_right)
         self.canvas.bind("<Control-Button-1>", self.on_right)
         self.canvas.bind("<Motion>", self.on_motion)
-        
-        enable_dark_title_bar(self.root)
 
         self.show_probability = tk.BooleanVar(value=False)
         self.engine = ProbabilityEngine()
         self._odds_cache: tuple[tuple[Game, int], ProbabilityResult] | None = None
-
-        self.toolbar: tk.Frame | None = None
-        self._menu_click_binding: str | None = None
-        self._active_menu: tk.TopLevel | None = None
-        self._build_toolbar()
-
+        self.menu_bar = build_menu_bar(
+            self.root,
+            self.theme,
+            self._menus(),
+            dark=use_dark_menu() if dark_menu is None else dark_menu,
+            before=self.status_bar.frame,
+        )
+        self._bind_keys()
+        enable_dark_title_bar(self.root)
         # Every way out (window close button, Game > Quit, and on macOS
         # Cmd+Q / the app menu's Quit, which go through Tcl's exit and
         # would skip run()'s cleanup) closes the worker pool first.
@@ -209,227 +214,40 @@ class App:
         """Start or stop auto-play without scheduling a step."""
         self.assist.autoplay = running
 
-    def _build_toolbar(self) -> None:
-        """Create a custom dark menu bar."""
-        bar = tk.Frame(
-            self.root,
-            bg="#202020",
-            height=28,
-            bd=0,
-            highlightthickness=0,
-        )
-        bar.pack(fill="x", side="top", before=status_bar.restart_button.master)
-        self.toolbar = bar
-
-        def make_button(text: str, items: Sequence[MenuItem]) -> None:
-            button = tk.Button(
-                bar,
-                text=text,
-                bg="#202020",
-                fg="#FFFFFF",
-                activebackground="#303030",
-                activeforeground="#ffffff",
-                relief="flat",
-                borderwidth=0,
-                padx=10,
-                pady=4,
-                highlightthickness=0,
-            )
-
-            def open_menu(
-                button: tk.Button = button, items: Sequence[MenuItem] = items
-            ) -> None:
-                self._show_popup_menu(button, items)
-
-            button.configure(command=open_menu)
-            button.pack(side="left")
-
-        game_items = [
-            ("New Beginner", lambda: self.new_game(Level.BEGINNER)),
-            ("New Intermediate", lambda: self.new_game(Level.INTERMEDIATE)),
-            ("New Advanced", lambda: self.new_game(Level.ADVANCED)),
-            ("New Expert", lambda: self.new_game(Level.EXPERT)),
-            ("New Master", lambda: self.new_game(Level.MASTER)),
-            ("---", None),
-            ("Save...", self.save_dialog),
-            ("Open...", self.open_dialog),
-            ("Statistics...", self.show_stats),
-            ("---", None),
-            ("Quit", self.shutdown),
+    def _menus(self) -> list[Menu]:
+        game = [
+            MenuEntry(f"New {level.value.title()}", partial(self.new_game, level))
+            for level in Level
         ]
-
-        assist_items = [
-            ("Probability overlay (P)", lambda: self._toggle(self.show_probability)),
-            ("---", None),
-            ("Hint (H)", self.show_hint),
-            ("Auto Step (A)", self.auto_step),
-            ("Auto play (Shift+A)", self.toggle_autoplay),
-            ("Show proof...", self.show_proof),
-            ("Proof graph...", self.show_proof_graph),
+        game += [
+            SEPARATOR,
+            MenuEntry("Save…", self.save_dialog, f"{MOD_LABEL}+S"),
+            MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
+            MenuEntry("Statistics…", self.show_stats),
+            SEPARATOR,
+            MenuEntry("Quit", self.shutdown),
         ]
-
-        view_items = [
-            ("Zoom In", self.zoom_in),
-            ("Zoom Out", self.zoom_out),
-            ("Actual Size", self.reset_zoom),
+        assist = [
+            MenuEntry(
+                "Probability overlay", self.draw, "P", variable=self.show_probability
+            ),
+            SEPARATOR,
+            MenuEntry("Hint", self.show_hint, "H"),
+            MenuEntry("Auto step", self.auto_step, "A"),
+            MenuEntry("Auto play", self.toggle_autoplay, "Shift+A"),
+            MenuEntry("Show proof…", self.show_proof),
+            MenuEntry("Proof graph…", self.show_proof_graph),
+            # Enabled only once the game is over, so it cannot give hints.
+            MenuEntry(REPLAY_LABEL, self.show_replay, enabled=False),
         ]
+        view = [
+            MenuEntry("Zoom In", self.zoom_in, f"{MOD_LABEL}++"),
+            MenuEntry("Zoom Out", self.zoom_out, f"{MOD_LABEL}+-"),
+            MenuEntry("Actual Size", self.reset_zoom, f"{MOD_LABEL}+0"),
+        ]
+        return [Menu("Game", game), Menu(ASSIST_MENU, assist), Menu("View", view)]
 
-        make_button("Game", game_items)
-        make_button("Assist", assist_items)
-        make_button("View", view_items)
-
-        for key in ("plus", "equal"):
-            self.root.bind(f"<{MOD}-{key}>", lambda _e: self.zoom_in())
-
-        self.root.bind(f"<{MOD}-minus>", lambda _e: self.zoom_out())
-        self.root.bind(f"<{MOD}-Key-0>", lambda _e: self.reset_zoom())
-        #
-        # Keep all existing keyboard shortcuts
-        #
-
-        for key, (dx, dy) in CURSOR_KEYS.items():
-            self.root.bind(f"<{key}>", partial(self._on_cursor_key, dx, dy))
-
-        for key in ("space", "Return"):
-            self.root.bind(f"<{key}>", lambda _e: self.activate_cursor())
-
-        self.root.bind("<f>", lambda _e: self.flag_cursor())
-        self.root.bind("<h>", lambda _e: self.show_hint())
-        self.root.bind("<a>", lambda _e: self.auto_step())
-        self.root.bind("<A>", lambda _e: self.toggle_autoplay())
-        self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
-        self.root.bind("<F2>", lambda _e: self.new_game(self.level))
-        self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
-        self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
-
-    def _close_menu(self) -> None:
-        if self._active_menu is not None:
-            try:
-                self._active_menu.destroy()
-            except tk.TclError:
-                pass
-            self._active_menu = None
-
-    def _show_popup_menu(self, anchor: tk.Widget, items: Sequence[MenuItem]) -> None:
-        self._close_menu()
-
-        popup = tk.Toplevel(self.root)
-        popup.overrideredirect(True)
-        # popup.transient(self.root)
-        popup.configure(bg="#2B2B2B")
-        self._active_menu = popup
-
-        x = anchor.winfo_rootx()
-        y = anchor.winfo_rooty() + anchor.winfo_height()
-
-        popup.geometry(f"+{x}+{y}")
-
-        popup.lift()
-        popup.attributes("-topmost", True)
-        popup.after(10, lambda: popup.attributes("-topmost", False))
-
-        popup.focus_force()
-        popup.bind("<FocusOut>", lambda _e: self._close_menu())
-
-        outer = tk.Frame(
-            popup,
-            bg="#4A4A4A",
-            bd=0,
-            highlightthickness=0,
-        )
-        outer.pack(fill="both", expand=True)
-
-        inner = tk.Frame(outer, bg="#2B2B2B", bd=0, highlightthickness=0)
-        inner.pack(
-            fill="both",
-            expand=True,
-            padx=1,
-            pady=1,
-        )
-        for text, command in items:
-            if text == "---":
-                tk.frame(
-                    inner,
-                    bg="#404040",
-                    height=1,
-                ).pack(fill="x", padx=8, pady=2)
-                continue
-            btn = tk.Button(
-                inner,
-                text=text,
-                anchor="w",
-                bg="#2b2b2b",
-                fg="#ffffff",
-                activebackground="#404040",
-                activeforeground="#ffffff",
-                relief="flat",
-                borderwidth=0,
-                highlightthickness=0,           
-                padx=10,
-                pady=2,
-            )
-
-            if command is not None:
-
-                def invoke(func: MenuCommand = command) -> None:
-                    self._close_menu()
-                    func()
-
-                button.configure(command=invoke)
-
-            btn.pack(fill="x")
-
-        popup.bind("<Escape>", lambda _e: self._close_menu())
-        popup.update_idletasks()
-
-    def _build_menu(self) -> None:
-        menubar = tk.Menu(self.root)
-        game_menu = tk.Menu(menubar, tearoff=False)
-        for level in Level:
-            game_menu.add_command(
-                label=f"New {level.value.title()}",
-                command=partial(self.new_game, level),
-            )
-        game_menu.add_separator()
-        game_menu.add_command(
-            label="Save…", accelerator=f"{MOD_LABEL}+S", command=self.save_dialog
-        )
-        game_menu.add_command(
-            label="Open…", accelerator=f"{MOD_LABEL}+O", command=self.open_dialog
-        )
-        game_menu.add_command(label="Statistics…", command=self.show_stats)
-        game_menu.add_separator()
-        game_menu.add_command(label="Quit", command=self.shutdown)
-        menubar.add_cascade(label="Game", menu=game_menu)
-        assist = tk.Menu(menubar, tearoff=False)
-        assist.add_checkbutton(
-            label="Probability overlay (P)",
-            variable=self.show_probability,
-            command=self.draw,
-        )
-        assist.add_separator()
-        assist.add_command(label="Hint (H)", command=self.show_hint)
-        assist.add_command(label="Auto step (A)", command=self.auto_step)
-        assist.add_command(label="Auto play (Shift+A)", command=self.toggle_autoplay)
-        assist.add_command(label="Show proof…", command=self.show_proof)
-        assist.add_command(label="Proof graph…", command=self.show_proof_graph)
-        # Enabled only once the game is over, so it cannot give hints.
-        assist.add_command(
-            label=REPLAY_LABEL, command=self.show_replay, state="disabled"
-        )
-        self._assist_menu = assist
-        menubar.add_cascade(label="Assist", menu=assist)
-        view = tk.Menu(menubar, tearoff=False)
-        view.add_command(
-            label="Zoom In", accelerator=f"{MOD_LABEL}++", command=self.zoom_in
-        )
-        view.add_command(
-            label="Zoom Out", accelerator=f"{MOD_LABEL}+-", command=self.zoom_out
-        )
-        view.add_command(
-            label="Actual Size", accelerator=f"{MOD_LABEL}+0", command=self.reset_zoom
-        )
-        menubar.add_cascade(label="View", menu=view)
+    def _bind_keys(self) -> None:
         for key in ("plus", "equal"):
             self.root.bind(f"<{MOD}-{key}>", lambda _e: self.zoom_in())
         self.root.bind(f"<{MOD}-minus>", lambda _e: self.zoom_out())
@@ -442,7 +260,6 @@ class App:
         self.root.bind("<h>", lambda _e: self.show_hint())
         self.root.bind("<a>", lambda _e: self.auto_step())
         self.root.bind("<A>", lambda _e: self.toggle_autoplay())
-        # self.root.config(menu=menubar)
         self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
         self.root.bind("<F2>", lambda _e: self.new_game(self.level))
         self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
@@ -540,9 +357,7 @@ class App:
 
     def _sync_replay_menu(self) -> None:
         ready = self.game.finished and self.game.replayable
-        self._assist_menu.entryconfigure(
-            REPLAY_LABEL, state="normal" if ready else "disabled"
-        )
+        self.menu_bar.set_enabled(ASSIST_MENU, REPLAY_LABEL, ready)
 
     def save_dialog(self) -> None:
         """Ask for a file name and save the game there."""

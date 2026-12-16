@@ -23,6 +23,9 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   commit messages (neighbor, color, center, analyze, behavior, canceled).
   The one exception is the golden-test key `centre`, which stays until
   the golden data is regenerated.
+- The menu bar is described once in `ui/app.py` (`App._menus`) and built
+  by `ui/menus.py`: native `tk.Menu` on macOS and Linux, a dark custom
+  bar (`DarkMenuBar`) on Windows.
 - Golden tests (`tests/generator/test_golden.py`) pin boards, proofs and
   the save format for fixed seeds. Changing generation changes them, and
   regenerating needs a deliberate decision from the user.

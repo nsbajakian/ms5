@@ -56,7 +56,7 @@ class ProofGraphWindow:
         self.window = tk.Toplevel(root)
         self.window.title("Proof graph")
         self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window) 
+        enable_dark_title_bar(self.window)
         self._build_legend(theme)
 
         frame = tk.Frame(self.window, bg=theme.background)

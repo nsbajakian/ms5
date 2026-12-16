@@ -286,7 +286,7 @@ class Game:
         Args:
             paused_at: When the clock stopped counting.
             now: Current time in seconds.
-neighbors
+
         Raises:
             ValueError: ``now`` is earlier than ``paused_at``.
         """

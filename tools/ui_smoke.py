@@ -127,6 +127,70 @@ def build_steps(smoke: Smoke) -> None:
             "generator has workers", app.generator.workers >= 1, app.generator.workers
         )
 
+    def menus() -> None:
+        # The app uses the dark bar only on Windows; check both kinds here
+        # so every platform exercises both.
+        from ui.app import ASSIST_MENU, REPLAY_LABEL
+        from ui.menus import (
+            SEPARATOR,
+            DarkMenuBar,
+            Menu,
+            MenuEntry,
+            NativeMenuBar,
+            use_dark_menu,
+        )
+
+        smoke.check(
+            "app uses the menu bar for this platform",
+            isinstance(app.menu_bar, DarkMenuBar if use_dark_menu() else NativeMenuBar)
+            and not app.menu_bar.is_enabled(ASSIST_MENU, REPLAY_LABEL),
+        )
+        window = tk.Toplevel(app.root)
+        chosen: list[str] = []
+        check = tk.BooleanVar(window, value=False)
+        entries = [
+            MenuEntry("Check", lambda: chosen.append("check"), "C", variable=check),
+            SEPARATOR,
+            MenuEntry("Go", lambda: chosen.append("go")),
+            MenuEntry("Later", lambda: chosen.append("later"), enabled=False),
+        ]
+        bar = DarkMenuBar(window, app.theme, [Menu("Test", entries)])
+        popup = bar.show("Test")
+        window.update_idletasks()
+        rows = [w for w in popup.winfo_children()[0].winfo_children()]
+        buttons = [w for w in rows if isinstance(w, tk.Button)]
+        smoke.check(
+            "dark menu lists entries and a separator",
+            len(rows) == 4 and len(buttons) == 3,
+            [w.winfo_class() for w in rows],
+        )
+        smoke.check(
+            "dark menu shows a disabled entry",
+            str(buttons[2].cget("state")) == "disabled",
+        )
+        buttons[0].invoke()
+        smoke.check(
+            "dark menu check item toggles and runs",
+            check.get() and chosen == ["check"] and bar.popup is None,
+        )
+        smoke.check(
+            "dark menu marks a checked item",
+            str(
+                bar.show("Test").winfo_children()[0].winfo_children()[0].cget("text")
+            ).startswith("✓"),
+        )
+        bar.toggle("Test")
+        smoke.check("dark menu toggles closed", bar.popup is None)
+        bar.set_enabled("Test", "Later", True)
+        bar.show("Test")
+        later = bar.popup.winfo_children()[0].winfo_children()[3] if bar.popup else None
+        smoke.check(
+            "dark menu entry can be enabled",
+            later is not None and str(later.cget("state")) == "normal",
+        )
+        bar.close()
+        window.destroy()
+
     def scaling() -> None:
         from ui.scaling import cell_size, fit_cell
 
@@ -381,16 +445,16 @@ def build_steps(smoke: Smoke) -> None:
         window.destroy()
 
     def lose() -> None:
-        from ui.app import REPLAY_LABEL
+        from ui.app import ASSIST_MENU, REPLAY_LABEL
 
         board = app.game.board
         assert board is not None
-        menu = app._assist_menu
+        menu = app.menu_bar
         smoke.check(
             "replay is refused while the game is in progress",
             app.show_replay() is None
             and "give away" in smoke.panel()
-            and menu.entrycget(REPLAY_LABEL, "state") == "disabled",
+            and not menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
             smoke.panel(),
         )
         # A flag on a safe cell is a wrong assumption the replay must find.
@@ -406,7 +470,7 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
         smoke.check(
             "replay menu entry is enabled after the game",
-            menu.entrycget(REPLAY_LABEL, "state") == "normal",
+            menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
         )
         smoke.replay = app.show_replay()
         smoke.check("replay window opens after a loss", smoke.replay is not None)
@@ -437,7 +501,7 @@ def build_steps(smoke: Smoke) -> None:
             return
         moves = window.state.moves
         smoke.check(
-            "replay analyzed every move without error",
+            "replay analysed every move without error",
             window.failure is None and len(window.analyses) == len(moves),
             window.failure,
         )
@@ -547,6 +611,7 @@ def build_steps(smoke: Smoke) -> None:
 
     smoke.steps = [
         workers,
+        menus,
         scaling,
         save_before_start,
         first_click(Level.BEGINNER),

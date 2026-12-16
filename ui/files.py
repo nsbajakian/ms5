@@ -15,7 +15,14 @@ from game import Game, SaveError, dumps, loads
 from generator import Generator
 
 SAVE_SUFFIX = ".ms5.json"
+# Saves from before the rename to Minesweeper 5 use the old suffix; the
+# format is the same, so Open lists both.
+OLD_SAVE_SUFFIX = ".ms4.json"
 FILE_TYPES = [("Minesweeper save", f"*{SAVE_SUFFIX}")]
+OPEN_TYPES: list[tuple[str, str | tuple[str, ...]]] = [
+    ("Minesweeper save", (f"*{SAVE_SUFFIX}", f"*{OLD_SAVE_SUFFIX}")),
+    ("All files", "*"),
+]
 
 Submit = Callable[[Callable[[], Any], str, Callable[[Future[Any]], None]], None]
 
@@ -104,7 +111,7 @@ class FileActions:
         path = filedialog.askopenfilename(
             parent=self._root,
             title="Open game",
-            filetypes=[*FILE_TYPES, ("All files", "*")],
+            filetypes=OPEN_TYPES,
         )
         if path:
             self.load_from(Path(path))

@@ -31,7 +31,7 @@ def open_proof_window(
         on_select: Called with a step's explanation when it is selected.
 
     Returns:
-        The new window. 
+        The new window.
     """
     explanations = [explain(step, grid) for step in proof.steps]
     window = tk.Toplevel(root)

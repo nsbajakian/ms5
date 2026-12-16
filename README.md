@@ -47,7 +47,7 @@ python main.py
 | Flag a cell | Right click, or Ctrl-click |
 | Open a number's unflagged neighbors (chord) | Left click the number |
 | New game (same level) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
-| Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
+| Save / open a game (`.ms5.json`; Open also lists older `.ms4.json` saves) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Probability overlay | P |
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
@@ -59,6 +59,9 @@ python main.py
 | Flag the cursor cell | F |
 | Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
 | Statistics and best times | Game > Statistics… (assisted games are counted separately) |
+
+On Windows the menu bar and title bars are dark to match the board;
+macOS and Linux use the native menus.
 
 ## Download / build
 

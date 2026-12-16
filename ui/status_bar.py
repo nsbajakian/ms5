@@ -33,6 +33,7 @@ class StatusBar:
         self.text = tk.StringVar()
         frame = tk.Frame(parent, bg=theme.background)
         frame.pack(fill="x")
+        self.frame = frame
         tk.Label(
             frame,
             textvariable=self.text,
