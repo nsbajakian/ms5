@@ -57,6 +57,7 @@ python main.py
 | Open or chord the cursor cell | Space or Enter |
 | Flag the cursor cell | F |
 | Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
+| Statistics and best times | Game > Statistics… (assisted games are counted separately) |
 
 ## Download / build
 

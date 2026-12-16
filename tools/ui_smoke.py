@@ -2,7 +2,7 @@
 
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
-the proof window, and save/load including error paths. Prints each
+the proof window, save/load including error paths, and statistics. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -332,6 +332,50 @@ def build_steps(smoke: Smoke) -> None:
             "no restart button after a win", not app.restart_button.winfo_ismapped()
         )
 
+    def stats_after_assisted_win() -> None:
+        entry = app.stats.stats.level(Level.BEGINNER)
+        smoke.check(
+            "assisted win is counted separately and sets no record",
+            entry.assisted_won >= 1 and entry.won == 0 and entry.best_time is None,
+            f"assisted {entry.assisted_won}/{entry.assisted_played}",
+        )
+
+    def manual_win() -> None:
+        board = app.game.board
+        assert board is not None
+        for cell in board.grid.cells():
+            if not board.is_mine(cell) and cell not in app.game.revealed:
+                app.on_left(smoke.event(cell))
+        smoke.check("opening every safe cell wins", app.game.status is GameStatus.WON)
+        entry = app.stats.stats.level(Level.BEGINNER)
+        smoke.check(
+            "unassisted win sets a best time",
+            entry.won == 1 and entry.best_time is not None,
+            entry.best_time,
+        )
+        smoke.check(
+            "status shows the new best time", "New best time!" in app.status.get()
+        )
+        stored = json.loads(app.stats.path.read_text(encoding="utf-8"))
+        smoke.check(
+            "statistics are saved to the given file",
+            stored["levels"]["beginner"]["won"] == 1,
+        )
+        window = app.show_stats(confirm=lambda _question: True)
+        texts = [w.cget("text") for w in window.winfo_children()[0].winfo_children()]
+        smoke.check("statistics window lists the levels", "Beginner" in texts)
+        reset = next(
+            w
+            for w in window.winfo_children()
+            if isinstance(w, tk.Button) and w.cget("text") == "Reset…"
+        )
+        reset.invoke()
+        smoke.check(
+            "reset clears the statistics",
+            app.stats.stats.level(Level.BEGINNER).won == 0,
+        )
+        window.destroy()
+
     def lose() -> None:
         board = app.game.board
         assert board is not None
@@ -351,6 +395,9 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.check(
             "restart button hidden again", not app.restart_button.winfo_ismapped()
+        )
+        smoke.check(
+            "the loss is counted", app.stats.stats.level(Level.BEGINNER).lost == 1
         )
 
     def expert_size() -> None:
@@ -421,6 +468,10 @@ def build_steps(smoke: Smoke) -> None:
         tamper_rejected,
         autoplay,
         won,
+        stats_after_assisted_win,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        manual_win,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         lose,
@@ -437,7 +488,8 @@ def main() -> int:
     from ui import App
 
     with tempfile.TemporaryDirectory() as tmp:
-        app = App()
+        # Statistics go to a temporary file, never the user's real one.
+        app = App(stats_path=Path(tmp) / "stats.json")
         smoke = Smoke(app, Path(tmp))
         build_steps(smoke)
         smoke.run()

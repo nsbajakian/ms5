@@ -18,7 +18,7 @@ from pathlib import Path
 from typing import Any
 
 from analysis import Explanation
-from game import Game, GameStatus, level_for
+from game import Game, GameStatus, StatsRecorder, level_for
 from generator import Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
@@ -35,6 +35,7 @@ from .scaling import (
     enable_dpi_awareness,
     fit_cell,
 )
+from .stats_window import open_stats_window
 from .status_bar import StatusBar
 from .theme import Theme
 
@@ -52,11 +53,15 @@ CURSOR_KEYS = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
 class App:
     """Main window: board canvas, status bar and menus."""
 
-    def __init__(self, theme: Theme | None = None) -> None:
+    def __init__(
+        self, theme: Theme | None = None, stats_path: Path | None = None
+    ) -> None:
         """Build the window.
 
         Args:
             theme: Optional theme; defaults to the dark theme.
+            stats_path: Statistics file; the per-user default (or
+                ``MINESWEEPER4_STATS``) if omitted.
         """
         self.theme = theme or Theme()
         enable_dpi_awareness()
@@ -78,6 +83,9 @@ class App:
         self.dpi = dpi_factor(self.root)
         self.zoom_index = DEFAULT_ZOOM
         self._pointer_cell: int | None = None
+        # Per-level statistics; ``notice`` follows the status after a record.
+        self.stats = StatsRecorder(stats_path)
+        self.notice = ""
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(
@@ -203,6 +211,7 @@ class App:
         game_menu.add_command(
             label="Open…", accelerator=f"{MOD_LABEL}+O", command=self.open_dialog
         )
+        game_menu.add_command(label="Statistics…", command=self.show_stats)
         game_menu.add_separator()
         game_menu.add_command(label="Quit", command=self.shutdown)
         menubar.add_cascade(label="Game", menu=game_menu)
@@ -260,15 +269,35 @@ class App:
 
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
+        self.stats.mark_assisted()
         self.assist.show_hint()
 
     def auto_step(self) -> None:
         """Play the next deduction."""
+        self.stats.mark_assisted()
         self.assist.auto_step()
 
     def toggle_autoplay(self) -> None:
         """Start or stop playing deductions automatically."""
+        self.stats.mark_assisted()
         self.assist.toggle_autoplay()
+
+    def show_stats(self, confirm: Callable[[str], bool] | None = None) -> tk.Toplevel:
+        """Open the statistics window.
+
+        Args:
+            confirm: Answers Reset's confirmation; a dialog if omitted.
+
+        Returns:
+            The window.
+        """
+        if confirm is None:
+            return open_stats_window(
+                self.root, self.theme, self.stats.stats, self.stats.reset
+            )
+        return open_stats_window(
+            self.root, self.theme, self.stats.stats, self.stats.reset, confirm
+        )
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
@@ -276,6 +305,7 @@ class App:
         if generated is None:
             self.say("Start a game first: the board is generated on the first click.")
             return
+        self.stats.mark_assisted()
         open_proof_window(
             self.root, self.theme, self.game.grid, generated.proof, self.assist.show
         )
@@ -338,6 +368,7 @@ class App:
             or self.game.status is not GameStatus.PLAYING
         ):
             return None
+        self.stats.mark_assisted()
         # The player's view only changes when cells open, so one analysis
         # serves every redraw until then.
         key = (self.game, len(self.game.revealed))
@@ -347,7 +378,10 @@ class App:
 
     # Games and background work.
 
-    def _install(self, game: Game) -> None:
+    def _install(self, game: Game, level: Level | None, loaded: bool = False) -> None:
+        # ``level`` is None for custom-size boards, which are not recorded.
+        self.stats.start(game, level, assisted=loaded)
+        self.notice = ""
         self.game = game
         self.autoplay = False
         self.board_view.cursor = None
@@ -391,9 +425,10 @@ class App:
         self.set_zoom(self.zoom_index)
 
     def _install_loaded(self, game: Game) -> None:
-        self._install(game)
         assert game.generated is not None
-        self.level = level_for(game.generated.request) or self.level
+        level = level_for(game.generated.request)
+        self.level = level or self.level
+        self._install(game, level, loaded=True)
 
     def _submit(
         self,
@@ -428,7 +463,9 @@ class App:
             return
         self.level = level
         self.seed = time.time_ns()
-        self._install(Game.for_level(level, seed=self.seed, generator=self.generator))
+        self._install(
+            Game.for_level(level, seed=self.seed, generator=self.generator), level
+        )
 
     # Input.
 
@@ -567,6 +604,7 @@ class App:
     def _tick(self) -> None:
         if self.pending is None:
             self.status_bar.show(self.game, time.monotonic())
+            self.status_bar.append(self.notice)
         self.root.after(TICK_MS, self._tick)
 
     def draw(self, keep_highlight: bool = False) -> None:
@@ -580,7 +618,12 @@ class App:
             self.highlight = None
         odds = self.probabilities()
         self.board_view.draw(self.game, odds, self.highlight)
-        self.status_bar.show(self.game, time.monotonic())
+        now = time.monotonic()
+        record = self.stats.update(now)
+        if record is not None and record.new_best:
+            self.notice = f"  New best time! {record.seconds:.1f} s"
+        self.status_bar.show(self.game, now)
+        self.status_bar.append(self.notice)
         if odds is not None and odds.status is not ProbabilityStatus.EXACT:
             self.status_bar.append("  (probabilities unavailable)")
 
