@@ -13,6 +13,8 @@ Rules:
   counted only in their own two columns (played, won). They never change
   the main counts, the win streak, best times or recent times, so records
   always mean unaided play.
+- Undoing a losing move changes nothing already counted: the loss stands,
+  and however the retried game ends it is not counted again.
 - Custom boards (sizes that match no preset) are not recorded.
 """
 

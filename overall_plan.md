@@ -449,6 +449,12 @@ decides, so Caps Lock does not start auto-play).
   elapsed time, difficulty, seed and a proof hash. Loading checks the
   proof hash against the regenerated proof. Saves also hold the move
   history (an optional `moves` key, so older saves still load).
+- **Undo a losing move (practice).** After a loss, go back to just
+  before the fatal move: the cells it opened close again, flags stay and
+  the time on the loss screen does not count. The loss stays recorded as
+  it was, the game counts as assisted, and nothing more is recorded for
+  it, so undo cannot erase a loss. A lost game loaded from a save without
+  a move history cannot be undone.
 - **Replay analysis.** After a game ends, step through it move by move.
   Each move is judged on what the player could see: provably safe
   (forced), or a guess with its mine probability. For a guess with a
@@ -793,7 +799,9 @@ Decisions made during implementation that depart from the plan above
   move stores the cells it asked to open and the cells it actually
   opened, so a replay does not depend on flags. Placing and removing a
   flag are moves too (kinds `flag` and `unflag`), so replay can judge
-  them; the flags a chord relied on follow from its skipped neighbors. A save without `moves`
+  them; the flags a chord relied on follow from its skipped neighbors.
+  An undo is appended as a move of kind `undo`, keeping the losing move,
+  so replay shows both. A save without `moves`
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.

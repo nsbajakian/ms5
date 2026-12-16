@@ -2,8 +2,8 @@
 
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
-the proof window, save/load including error paths, statistics and the
-replay analysis window. Prints each
+the proof window, save/load including error paths, statistics, undoing a
+loss and the replay analysis window. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -472,7 +472,7 @@ def build_steps(smoke: Smoke) -> None:
         window.destroy()
 
     def lose() -> None:
-        from ui.app import ASSIST_MENU, REPLAY_LABEL
+        from ui.app import ASSIST_MENU, GAME_MENU, REPLAY_LABEL, UNDO_LABEL
 
         board = app.game.board
         assert board is not None
@@ -499,6 +499,59 @@ def build_steps(smoke: Smoke) -> None:
             "replay menu entry is enabled after the game",
             menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
         )
+        smoke.check(
+            "undo offered after a loss",
+            bool(app.undo_button.winfo_ismapped())
+            and menu.is_enabled(GAME_MENU, UNDO_LABEL),
+        )
+        # The buttons must not squeeze the status text out of its two lines.
+        label = app.status_bar.label
+        probe = tk.Label(
+            app.root,
+            text=app.status.get(),
+            font=label.cget("font"),
+            wraplength=label.cget("wraplength"),
+            justify="left",
+        )
+        smoke.check(
+            "status text still fits with Undo offered",
+            probe.winfo_reqheight() <= label.winfo_reqheight(),
+            (probe.winfo_reqheight(), label.winfo_reqheight()),
+        )
+        probe.destroy()
+        bar = app.status_bar.frame
+        smoke.check(
+            "both buttons are fully inside the bar",
+            all(
+                b.winfo_rooty() >= bar.winfo_rooty()
+                and b.winfo_rooty() + b.winfo_height()
+                <= bar.winfo_rooty() + bar.winfo_height()
+                for b in (app.undo_button, app.restart_button)
+            ),
+            (bar.winfo_height(), app.undo_button.winfo_height()),
+        )
+        same_width_as_board(smoke, "beginner with Undo offered")
+        revealed_at_loss = dict(app.game.revealed)
+        app.undo_button.invoke()
+        app.root.update_idletasks()
+        smoke.check(
+            "undo returns to just before the losing click",
+            app.game.status is GameStatus.PLAYING
+            and dict(app.game.revealed) == revealed_at_loss
+            and "practice" in smoke.panel()
+            and app.session.stats.assisted,
+            smoke.panel(),
+        )
+        smoke.check(
+            "undo, Restart and replay are withdrawn while playing",
+            not app.undo_button.winfo_ismapped()
+            and not app.restart_button.winfo_ismapped()
+            and not menu.is_enabled(GAME_MENU, UNDO_LABEL)
+            and not menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
+        )
+        app.on_left(smoke.event(min(board.mines)))
+        app.root.update_idletasks()
+        smoke.check("the game can be lost again", app.game.status is GameStatus.LOST)
         smoke.replay = app.show_replay()
         smoke.check("replay window opens after a loss", smoke.replay is not None)
         smoke.check(
@@ -567,6 +620,7 @@ def build_steps(smoke: Smoke) -> None:
             "End of the game." in text
             and "Flags: 1 placed" in text
             and "1 wrong" in text
+            and "Losing moves undone: 1." in text
             and "ended on move" in text,
             text.strip(),
         )

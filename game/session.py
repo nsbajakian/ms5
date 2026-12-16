@@ -32,6 +32,10 @@ LOADING = "Loading…"
 NO_BOARD_YET = "Start a game first: the board is generated on the first click."
 NO_HINT = "No hint available."
 ODDS_UNAVAILABLE = "  (probabilities unavailable)"
+UNDONE = (
+    "Move undone. This is practice now: the loss still counts, and nothing "
+    "more from this game is recorded."
+)
 REPLAY_TOO_EARLY = (
     "Replay analysis opens when the game is over: "
     "before that it would give away the solution."
@@ -87,7 +91,8 @@ class Session:
 
     A game is marked assisted (see ``game.stats``) when a hint or an
     auto step is used while it is in progress, when the probability
-    overlay analyzes it, and when its proof is shown.
+    overlay analyzes it, and when its proof is shown. Undoing a losing
+    move marks it too; the loss stays recorded as it was.
     """
 
     def __init__(
@@ -205,6 +210,34 @@ class Session:
         if self.busy:
             return False
         self._game.toggle_flag(cell)
+        return True
+
+    @property
+    def can_undo(self) -> bool:
+        """Return whether the losing move can be taken back now.
+
+        Returns:
+            True after a loss whose move is recorded, unless busy.
+        """
+        return not self.busy and self._game.can_undo
+
+    def undo(self) -> bool:
+        """Take back the losing move, to practice from just before it.
+
+        The loss is recorded first, so it stays in the statistics. The
+        game counts as assisted and nothing more is recorded for it.
+
+        Returns:
+            True when the move was undone.
+        """
+        if not self.can_undo:
+            return False
+        self.update()
+        self.stats.mark_assisted()
+        self._game.undo(self._clock())
+        # The next position can open as many cells as an earlier one.
+        self._odds = None
+        self._say(UNDONE)
         return True
 
     def poll(self) -> bool:

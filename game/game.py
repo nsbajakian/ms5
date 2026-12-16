@@ -10,7 +10,7 @@ from board import Board, Grid
 from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
 from solver import KnowledgeState, ProofStep, Solver
 
-from .moves import Move, MoveKind
+from .moves import Move, MoveKind, opened_cells
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -396,6 +396,48 @@ class Game:
         self._open(generated.board, MoveKind.AUTO, min(safe, default=-1), safe, now)
         return hint
 
+    @property
+    def can_undo(self) -> bool:
+        """Report whether the losing move can be taken back.
+
+        False for a lost game loaded from a save without a history: which
+        cells the losing move opened is not known.
+
+        Returns:
+            True when the game was lost and its last move is recorded.
+        """
+        return (
+            self._status is GameStatus.LOST
+            and bool(self._moves)
+            and self._moves[-1].exploded is not None
+        )
+
+    def undo(self, now: float) -> bool:
+        """Take back the losing move and carry on playing.
+
+        The cells that move opened close again and flags stay. The record
+        keeps the move, followed by an undo, and the time since the loss
+        does not count as play.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            True when a move was undone; False when ``can_undo`` is not.
+        """
+        if not self.can_undo:
+            return False
+        fatal = self._moves[-1]
+        assert fatal.exploded is not None and self._ended_at is not None
+        for cell in fatal.opened:
+            del self._revealed[cell]
+        self._moves.append(Move(MoveKind.UNDO, fatal.exploded, (fatal.exploded,), ()))
+        self.resume_clock(self._ended_at, now)
+        self._ended_at = None
+        self._exploded = None
+        self._status = GameStatus.PLAYING
+        return True
+
     def knowledge(self) -> KnowledgeState:
         """Return what the player has seen, ignoring flags.
 
@@ -450,13 +492,25 @@ def _check_moves(
 
     Raises:
         ValueError: The moves open other cells than ``revealed``, open a
-            cell twice, or disagree with the saved loss.
+            cell twice, undo something other than a loss, or disagree with
+            the saved loss.
     """
     if not moves:
         return
-    opened = [c for move in moves for c in move.opened]
+    for index, move in enumerate(moves):
+        if move.kind is MoveKind.UNDO and (
+            index == 0 or moves[index - 1].exploded != move.cell
+        ):
+            raise ValueError("A saved undo does not follow a loss")
+    opened = opened_cells(moves)
     if len(opened) != len(set(opened)) or set(opened) != set(revealed):
         raise ValueError("Saved moves do not match the opened cells")
-    blasts = [move.exploded for move in moves if move.exploded is not None]
+    # Losses that were not undone.
+    undone = {i - 1 for i, move in enumerate(moves) if move.kind is MoveKind.UNDO}
+    blasts = [
+        move.exploded
+        for i, move in enumerate(moves)
+        if move.exploded is not None and i not in undone
+    ]
     if blasts != ([] if exploded is None else [exploded]):
         raise ValueError("Saved moves do not match the loss")

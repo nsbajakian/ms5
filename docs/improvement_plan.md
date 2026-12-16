@@ -21,7 +21,11 @@ is done and on `main` (f37bdc2):
   `BoardView` no longer keeps cursor state and is passed the cell to
   draw. No behavior change.
 
-Next: change 3, on branch `improve/undo-losing-click`. Before each change, remind me of its model and effort and
+Change 3 is done on branch `improve/undo-losing-click`, not yet
+merged. The loss stays counted as played, and the retried game records
+nothing more, not even in the assisted columns.
+
+Next: merge it (ask first), then change 5. Before each change, remind me of its model and effort and
 wait for me to switch.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done

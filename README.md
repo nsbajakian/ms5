@@ -47,6 +47,7 @@ python main.py
 | Flag a cell | Right click, or Ctrl-click |
 | Open a number's unflagged neighbors (chord) | Left click the number |
 | New game (same level) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
+| Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |
 | Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Probability overlay | P |
 | Hint | H |

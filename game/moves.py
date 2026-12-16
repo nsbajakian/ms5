@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -15,20 +16,24 @@ class MoveKind(StrEnum):
     AUTO = "auto"
     FLAG = "flag"
     UNFLAG = "unflag"
+    UNDO = "undo"
 
 
 FLAG_KINDS = frozenset({MoveKind.FLAG, MoveKind.UNFLAG})
+NON_OPENING_KINDS = FLAG_KINDS | {MoveKind.UNDO}
 
 
 @dataclass(frozen=True, slots=True)
 class Move:
-    """One action: opening cells, or placing or removing a flag.
+    """One action: opening cells, placing or removing a flag, or an undo.
 
     The solver ignores flags, but a replay judges them as assumptions.
     For an opening action, ``targets`` are the cells it asked to open (a
     click, a chord's unflagged neighbors, an auto step's safe cells) and
     ``opened`` the cells it actually opened, cascades included. A flag
     action has the flagged cell as its only target and opens nothing.
+    An undo takes back the losing move just before it: its only target is
+    the mine that move hit, and it opens nothing.
     """
 
     kind: MoveKind
@@ -36,6 +41,25 @@ class Move:
     targets: tuple[int, ...]
     opened: tuple[int, ...]
     exploded: int | None = None
+
+
+def opened_cells(moves: Sequence[Move]) -> list[int]:
+    """List the cells open after some moves, with undos applied.
+
+    Args:
+        moves: Moves in order; each undo must follow the move it takes
+            back.
+
+    Returns:
+        Opened cells, in the order they were opened.
+    """
+    opened: list[int] = []
+    for index, move in enumerate(moves):
+        if move.kind is MoveKind.UNDO:
+            del opened[len(opened) - len(moves[index - 1].opened) :]
+        else:
+            opened.extend(move.opened)
+    return opened
 
 
 def move_to_json(move: Move) -> list[Any]:
@@ -79,8 +103,8 @@ def move_from_json(data: Any, size: int) -> Move:
     if not targets or (exploded is not None and exploded not in targets):
         raise ValueError("A saved move has inconsistent targets")
     move = Move(MoveKind(kind), cell, tuple(targets), tuple(opened), exploded)
-    if move.kind in FLAG_KINDS and (
+    if move.kind in NON_OPENING_KINDS and (
         len(targets) != 1 or opened or exploded is not None
     ):
-        raise ValueError("A saved flag move must target one cell and open none")
+        raise ValueError("A saved flag or undo must target one cell and open none")
     return move

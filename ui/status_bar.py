@@ -1,4 +1,4 @@
-"""The top bar: mine counter, timer, status message and Restart."""
+"""The top bar: mine counter, timer, status message, Undo and Restart."""
 
 from __future__ import annotations
 
@@ -9,10 +9,14 @@ from .theme import Theme
 
 
 class StatusBar:
-    """Show the game's counters and offer Restart after a loss."""
+    """Show the game's counters and offer Restart and Undo after a loss."""
 
     def __init__(
-        self, parent: tk.Misc, theme: Theme, on_restart: Callable[[], None]
+        self,
+        parent: tk.Misc,
+        theme: Theme,
+        on_restart: Callable[[], None],
+        on_undo: Callable[[], None],
     ) -> None:
         """Create and pack the bar.
 
@@ -20,6 +24,7 @@ class StatusBar:
             parent: Containing widget.
             theme: Colors.
             on_restart: Called when Restart is pressed.
+            on_undo: Called when Undo is pressed.
         """
         self.text = tk.StringVar()
         frame = tk.Frame(parent, bg=theme.background)
@@ -38,11 +43,19 @@ class StatusBar:
             height=2,
         )
         self.label.pack(side="left", padx=8, pady=4)
-        # Shown only after a loss; packed and unpacked by ``show``.
-        self.restart_button = tk.Button(frame, text="Restart", command=on_restart)
+        # Shown only after a loss; packed and unpacked by ``show``. Stacked,
+        # so offering Undo takes no width from the text and, with no padding
+        # of their own, no more height than the bar already has.
+        self._actions = tk.Frame(frame, bg=theme.background)
+        self.restart_button = tk.Button(
+            self._actions, text="Restart", command=on_restart, pady=0
+        )
+        self.undo_button = tk.Button(
+            self._actions, text="Undo", command=on_undo, pady=0
+        )
         self._width = 0
         # Tracked here because winfo_ismapped lags until Tk next idles.
-        self._restart_shown = False
+        self._shown: tuple[tk.Button, ...] = ()
 
     def set_width(self, width: int) -> None:
         """Wrap the text to fit a width, so the bar never widens the window.
@@ -55,13 +68,13 @@ class StatusBar:
 
     def _wrap(self) -> None:
         # The label's outer padding and its own border and inner padding
-        # (nonzero on Linux) on both sides, and the Restart button and its
-        # padding when it is shown.
+        # (nonzero on Linux) on both sides, and the widest shown button and
+        # its padding.
         label = self.label
         inset = sum(int(label.cget(o)) for o in ("bd", "padx", "highlightthickness"))
         space = self._width - 16 - 2 * inset
-        if self._restart_shown:
-            space -= self.restart_button.winfo_reqwidth() + 16
+        if self._shown:
+            space -= max(button.winfo_reqwidth() for button in self._shown) + 8
         self.label.configure(wraplength=max(space, 1))
 
     def message(self, text: str) -> None:
@@ -72,18 +85,26 @@ class StatusBar:
         """
         self.text.set(text)
 
-    def show(self, text: str, lost: bool) -> None:
-        """Show the status text, and Restart only after a loss.
+    def show(self, text: str, lost: bool, undo: bool = False) -> None:
+        """Show the status text, and the buttons only after a loss.
 
         Args:
             text: Status line, from the session.
             lost: The game was lost: offer Restart.
+            undo: The losing move can be taken back: offer Undo.
         """
         self.text.set(text)
-        if lost != self._restart_shown:
-            if lost:
-                self.restart_button.pack(side="right", padx=8, pady=4)
+        wanted: tuple[tk.Button, ...] = (self.restart_button,) if lost else ()
+        if undo:
+            wanted += (self.undo_button,)
+        if wanted != self._shown:
+            for button in self._shown:
+                button.pack_forget()
+            for button in wanted:
+                button.pack(fill="x")
+            if wanted:
+                self._actions.pack(side="right", padx=(0, 8))
             else:
-                self.restart_button.pack_forget()
-            self._restart_shown = lost
+                self._actions.pack_forget()
+            self._shown = wanted
             self._wrap()

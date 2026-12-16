@@ -25,7 +25,12 @@ from solver import (
     Solver,
 )
 
-from .moves import FLAG_KINDS, Move, MoveKind
+from .moves import (
+    NON_OPENING_KINDS,
+    Move,
+    MoveKind,
+    opened_cells,
+)
 
 
 class Verdict(StrEnum):
@@ -79,8 +84,10 @@ class ReplaySummary:
     """Totals over a whole game.
 
     ``moves``, ``forced``, ``guesses``, ``unknown`` and ``missed`` count
-    the actions that opened cells. ``survival`` is the chance that a
-    player who took the same risks would have survived every guess.
+    the actions that opened cells, undone ones included. ``survival`` is
+    the chance that a player who took the same risks would have survived
+    every guess. ``fatal`` is the move that ended the game and ``undone``
+    counts losing moves that were taken back.
     ``flags`` counts flags placed, of which ``assumptions`` could not be
     proven and ``wrong_flags`` were not on mines.
     """
@@ -95,6 +102,7 @@ class ReplaySummary:
     flags: int = 0
     assumptions: int = 0
     wrong_flags: int = 0
+    undone: int = 0
 
 
 class ReplayAnalyzer:
@@ -132,17 +140,17 @@ class ReplayAnalyzer:
         Yields:
             One analysis per move.
         """
-        revealed: dict[int, int] = {}
         for index, move in enumerate(self._moves):
             if canceled():
                 return
+            opened = opened_cells(self._moves[:index])
+            revealed = {cell: self._board.clue(cell) for cell in opened}
             yield self._analyze(index, move, revealed)
-            revealed.update({cell: self._board.clue(cell) for cell in move.opened})
 
     def _analyze(
         self, index: int, move: Move, revealed: Mapping[int, int]
     ) -> MoveAnalysis:
-        if move.kind is MoveKind.UNFLAG:
+        if move.kind in (MoveKind.UNFLAG, MoveKind.UNDO):
             return MoveAnalysis(index, move, Verdict.RETRACTED)
         flagging = move.kind is MoveKind.FLAG
         if not revealed and not flagging:
@@ -208,13 +216,15 @@ def summarize(analyses: Sequence[MoveAnalysis]) -> ReplaySummary:
         Counts, the survival chance and the index of a fatal move.
     """
     flags = [a for a in analyses if a.move.kind is MoveKind.FLAG]
-    opens = [a for a in analyses if a.move.kind not in FLAG_KINDS]
+    opens = [a for a in analyses if a.move.kind not in NON_OPENING_KINDS]
     guesses = [a for a in opens if a.verdict is Verdict.GUESS]
     survival = Fraction(1)
     for item in guesses:
         assert item.risk is not None
         survival *= 1 - item.risk
-    fatal = next((a.index for a in analyses if a.move.exploded is not None), None)
+    # A loss that was undone is followed by more moves.
+    last = analyses[-1] if analyses else None
+    fatal = last.index if last and last.move.exploded is not None else None
     return ReplaySummary(
         moves=len(opens),
         forced=sum(a.verdict is Verdict.FORCED for a in opens),
@@ -226,6 +236,7 @@ def summarize(analyses: Sequence[MoveAnalysis]) -> ReplaySummary:
         flags=len(flags),
         assumptions=sum(a.verdict is Verdict.GUESS for a in flags),
         wrong_flags=sum(bool(a.wrong_flags) for a in flags),
+        undone=sum(a.move.kind is MoveKind.UNDO for a in analyses),
     )
 
 
@@ -243,6 +254,8 @@ def _action(move: Move, grid: Grid) -> str:
         return f"flagged {name}"
     if move.kind is MoveKind.UNFLAG:
         return f"removed the flag on {name}"
+    if move.kind is MoveKind.UNDO:
+        return "undid the losing move"
     return f"opened {name}"
 
 
@@ -325,6 +338,8 @@ def narrate_summary(summary: ReplaySummary) -> str:
             f" Flags: {summary.flags} placed, {summary.assumptions} not "
             f"provable, {summary.wrong_flags} wrong."
         )
+    if summary.undone:
+        text += f" Losing moves undone: {summary.undone}."
     if summary.fatal is not None:
         text += f" The game ended on move {summary.fatal + 1}."
     return text
@@ -378,7 +393,7 @@ class ReplayBoard:
         self.position = max(0, min(position, self.length))
         played = self._moves[: self.position]
         self._revealed = MappingProxyType(
-            {cell: self._board.clue(cell) for move in played for cell in move.opened}
+            {cell: self._board.clue(cell) for cell in opened_cells(played)}
         )
         flags: set[int] = set()
         for move in played:
@@ -426,14 +441,12 @@ class ReplayBoard:
 
     @property
     def exploded(self) -> int | None:
-        """Return the mine that ended the game, once it has been played.
+        """Return the mine hit by the move just played, if it hit one.
 
         Returns:
-            Cell id, or None before the last position or after a win.
+            Cell id, or None when the last move played was safe.
         """
-        if self.position < self.length:
-            return None
-        return self._moves[-1].exploded if self._moves else None
+        return self._moves[self.position - 1].exploded if self.position else None
 
     @property
     def finished(self) -> bool:

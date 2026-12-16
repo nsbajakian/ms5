@@ -52,6 +52,8 @@ __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
 
 ASSIST_MENU = "Assist"
 REPLAY_LABEL = "Replay analysis…"
+GAME_MENU = "Game"
+UNDO_LABEL = "Undo losing move"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 POLL_MS = 30
@@ -99,7 +101,7 @@ class App:
         self.keyboard = KeyboardCursor()
 
         # Packing order sets the layout: bar, board, explanation panel.
-        self.status_bar = StatusBar(self.root, self.theme, self.new_game)
+        self.status_bar = StatusBar(self.root, self.theme, self.new_game, self.undo)
         self.board_view = BoardView(
             self.root, self.theme, cell_size(self.dpi, self.zoom_index)
         )
@@ -176,6 +178,15 @@ class App:
         return self.status_bar.restart_button
 
     @property
+    def undo_button(self) -> tk.Button:
+        """Return the Undo button.
+
+        Returns:
+            Button, packed only after a loss that can be undone.
+        """
+        return self.status_bar.undo_button
+
+    @property
     def status(self) -> tk.StringVar:
         """Return the status-bar text variable.
 
@@ -219,6 +230,7 @@ class App:
         ]
         game += [
             SEPARATOR,
+            MenuEntry(UNDO_LABEL, self.undo, f"{MOD_LABEL}+Z", enabled=False),
             MenuEntry("Save…", self.save_dialog, f"{MOD_LABEL}+S"),
             MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
             MenuEntry("Statistics…", self.show_stats),
@@ -243,7 +255,7 @@ class App:
             MenuEntry("Zoom Out", self.zoom_out, f"{MOD_LABEL}+-"),
             MenuEntry("Actual Size", self.reset_zoom, f"{MOD_LABEL}+0"),
         ]
-        return [Menu("Game", game), Menu(ASSIST_MENU, assist), Menu("View", view)]
+        return [Menu(GAME_MENU, game), Menu(ASSIST_MENU, assist), Menu("View", view)]
 
     def _bind_keys(self) -> None:
         for key in ("plus", "equal"):
@@ -266,6 +278,7 @@ class App:
         self.root.bind("<F2>", lambda _e: self.new_game())
         self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
         self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
+        self.root.bind(f"<{MOD}-z>", lambda _e: self.undo())
 
     # Assist and file actions, kept on App as the public surface.
 
@@ -337,9 +350,10 @@ class App:
             return None
         return ReplayWindow(self.root, self.theme, game, self.board_view.cell_size)
 
-    def _sync_replay_menu(self) -> None:
+    def _sync_menus(self) -> None:
         ready = self.session.replay_ready
         self.menu_bar.set_enabled(ASSIST_MENU, REPLAY_LABEL, ready)
+        self.menu_bar.set_enabled(GAME_MENU, UNDO_LABEL, self.session.can_undo)
 
     def save_dialog(self) -> None:
         """Ask for a file name and save the game there.
@@ -460,6 +474,11 @@ class App:
             level: Difficulty level; the current one if omitted.
         """
         if self.session.new_game(level):
+            self.draw()
+
+    def undo(self) -> None:
+        """Take back the losing move; ignored when there is none."""
+        if self.session.undo():
             self.draw()
 
     # Input.
@@ -590,7 +609,7 @@ class App:
 
     def _show_status(self) -> None:
         lost = not self.session.busy and self.game.status is GameStatus.LOST
-        self.status_bar.show(self.session.status_text(), lost)
+        self.status_bar.show(self.session.status_text(), lost, self.session.can_undo)
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the board and the status bar.
@@ -608,7 +627,7 @@ class App:
         self.board_view.draw(self.game, odds, self.highlight, self.keyboard.cell)
         self.session.update()
         self._show_status()
-        self._sync_replay_menu()
+        self._sync_menus()
 
     def shutdown(self) -> None:
         """Stop background work, close the worker pool and the window.
