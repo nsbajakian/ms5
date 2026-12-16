@@ -35,8 +35,9 @@ the new roadmap reuses the parts of the existing code that are correct.
 `generator_plan.md` is superseded by this document.
 
 **Implementation status (2026-12-15):** R0–R9 are implemented. The one
-acceptance criterion not met is R8's "levels separate cleanly on
-score" (see R8). Each roadmap milestone below carries a **Status** line, and
+acceptance criterion only partly met is R8's "levels separate cleanly
+on score": four of the five level boundaries separate completely, but
+Intermediate and Advanced overlap (see R8). Each roadmap milestone below carries a **Status** line, and
 [Implementation Deviations](#implementation-deviations) records every
 place where the build departed from this plan and why.
 
@@ -376,9 +377,9 @@ Floors were calibrated from benchmark data. Expert started at ≥ 2 T2
 steps, which repaired boards rarely reach (most have 0–2), so it is 1.
 Custom sizes and densities are allowed for any level.
 
-Levels are separated by the tier they require, not by score. Score
-medians rise with level, but adjacent levels overlap; in a 12-seed
-sample Expert scored 29–70 and Master 34–66 on the same board size.
+Levels are separated first by the tier they require, and the
+difficulty score reflects that (see Metrics). Intermediate and Advanced
+share tier T1 and differ only by their floors, so their scores overlap.
 
 ---
 
@@ -395,8 +396,16 @@ Every metric has one definition, computed in `analysis`:
 - `repairs`, `reseeds`, `generation_ms`
 - `enumeration_nodes`, `max_region_size`, `cache_hits` / `cache_misses`
 
-Difficulty score = a weighted sum of `steps_by_tier` and
-`proof_depth`. Weights are calibrated in R8.
+Difficulty score (calibrated in R8 on 200 seeds per level): the hardest
+tier a proof needs sets a 100-point band, and a within-tier raw score
+orders boards inside it without ever crossing into the next band:
+
+- `raw = T1 + 5·T2 + 10·T3 + Overlap + 0.25·proof_depth`
+- `score = 100·max_tier + 100·raw / (raw + 50)`
+
+A plain weighted sum could not separate Expert from Master: both have
+about one top-tier step on the same board size, and their sums
+overlapped almost entirely.
 
 ---
 
@@ -664,18 +673,30 @@ in CI).
 **Acceptance:** reproducible benchmark report committed; difficulty
 levels separate cleanly on score.
 
-**Status: Done except the score criterion** ("R8: metrics, proof graph,
+**Status: Done; score criterion partly met** ("R8: metrics, proof graph,
 difficulty score and benchmark runner"). The 100-seed report is
 committed as `docs/benchmarks.md` and reproduced by
-`python tools/benchmark.py --seeds 100`. The score criterion is **not
-met**. Median scores rise with level (3.5, 14.0, 20.8, 44.0, 44.5), but
-adjacent levels overlap over 100 seeds:
-- Beginner 1.5–9.0 vs Intermediate 8.5–30.0;
-- Intermediate vs Advanced 16.0–30.0;
-- Expert 21.5–84.0 vs Master 24.5–74.5, with nearly equal medians.
+`python tools/benchmark.py --seeds 100`. The score criterion is
+**partly met** after recalibration ("R8: tier-band difficulty score").
+Over 100 seeds (min / p5 / median / p95 / max):
 
-Levels are separated by the reasoning tier they require (Master needs a
-global-count step, Expert a region step), not by score.
+| Level | Score |
+|---|---|
+| Beginner | 1.5 / 2.0 / 3.4 / 5.7 / 8.3 |
+| Intermediate | 110.3 / 111.9 / 118.7 / 127.8 / 137.1 |
+| Advanced | 124.8 / 125.4 / 129.1 / 134.6 / 138.1 |
+| Expert | 222.2 / 230.3 / 243.8 / 253.9 / 259.7 |
+| Master | 328.3 / 334.4 / 344.8 / 356.1 / 360.2 |
+
+Beginner < Intermediate, Advanced < Expert and Expert < Master separate
+completely (every board). Intermediate and Advanced still overlap
+(Intermediate p95 127.8 > Advanced p5 125.4). The overlap is in the
+boards, not the weights: 4 of 100 Intermediate boards (8 of 200) meet
+Advanced's floor of ≥ 10 T1 steps and ≥ 3 Overlap. Closing it needs a
+generator change: an Intermediate ceiling (e.g. at most 9 T1 steps or
+at most 2 Overlap steps), enforced by the search like the floor. That
+changes Intermediate boards for existing seeds, so the golden data and
+saved Intermediate games would change; it is proposed, not done.
 
 ## R9 — Persistence and Performance
 
@@ -750,11 +771,11 @@ steps per tier are in [docs/benchmarks.md](docs/benchmarks.md).
 
 | Level | p50 | p95 | Max | Mean reseeds | Score range (median) |
 |---|---|---|---|---|---|
-| Beginner | 1 ms | 1 ms | 149 ms* | 0.05 | 1.5–9.0 (3.5) |
-| Intermediate | 3 ms | 6 ms | 6 ms | 0.12 | 8.5–30.0 (14.0) |
-| Advanced | 5 ms | 8 ms | 13 ms | 0.30 | 16.0–30.0 (20.8) |
-| Expert | 39 ms | 91 ms | 433 ms | 1.14 | 21.5–84.0 (44.0) |
-| Master | 13 ms | 49 ms | 108 ms | 0.26 | 24.5–74.5 (44.5) |
+| Beginner | 1 ms | 1 ms | 149 ms* | 0.05 | 1.5–8.3 (3.4) |
+| Intermediate | 3 ms | 6 ms | 6 ms | 0.12 | 110.3–137.1 (118.7) |
+| Advanced | 5 ms | 8 ms | 13 ms | 0.30 | 124.8–138.1 (129.1) |
+| Expert | 39 ms | 91 ms | 433 ms | 1.14 | 222.2–259.7 (243.8) |
+| Master | 13 ms | 49 ms | 108 ms | 0.26 | 328.3–360.2 (344.8) |
 
 \* The first board of a run loads the compiled kernels from Numba's
 cache; later boards are unaffected. No generation failed.

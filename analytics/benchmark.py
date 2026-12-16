@@ -24,7 +24,9 @@ class LevelReport:
     mean_reseeds: float
     mean_repairs: float
     score_min: float
+    score_p5: float
     score_median: float
+    score_p95: float
     score_max: float
     median_depth: float
     mean_steps: dict[Tier, float]
@@ -113,7 +115,9 @@ def run_level(
         mean_reseeds=mean(reseeds),
         mean_repairs=mean(repairs),
         score_min=min(scores, default=0.0),
+        score_p5=percentile(scores, 5),
         score_median=statistics.median(scores) if scores else 0.0,
+        score_p95=percentile(scores, 95),
         score_max=max(scores, default=0.0),
         median_depth=statistics.median(depths) if depths else 0.0,
         mean_steps={tier: mean(values) for tier, values in steps.items()},
@@ -141,14 +145,15 @@ def render_markdown(reports: Sequence[LevelReport]) -> str:
         )
     lines += [
         "",
-        "| Level | Score min | Score median | Score max | Depth median "
-        "| T0 | T1 | T2 | T3 |",
-        "|---|---|---|---|---|---|---|---|---|",
+        "| Level | Score min | Score p5 | Score median | Score p95 | Score max "
+        "| Depth median | T0 | T1 | T2 | T3 |",
+        "|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for r in reports:
         steps = " | ".join(f"{r.mean_steps[t]:.1f}" for t in Tier)
         lines.append(
-            f"| {r.level.value} | {r.score_min:.1f} | {r.score_median:.1f} "
-            f"| {r.score_max:.1f} | {r.median_depth:.0f} | {steps} |"
+            f"| {r.level.value} | {r.score_min:.1f} | {r.score_p5:.1f} "
+            f"| {r.score_median:.1f} | {r.score_p95:.1f} | {r.score_max:.1f} "
+            f"| {r.median_depth:.0f} | {steps} |"
         )
     return "\n".join(lines) + "\n"

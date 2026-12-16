@@ -21,7 +21,13 @@ def test_run_level_and_render() -> None:
     assert report.failures == 0
     assert report.p50_ms == 1000.0
     assert report.mean_steps[Tier.T1] == 0.0
-    assert report.score_min <= report.score_median <= report.score_max
+    assert (
+        report.score_min
+        <= report.score_p5
+        <= report.score_median
+        <= report.score_p95
+        <= report.score_max
+    )
     text = render_markdown([report])
     assert "| beginner | 3 | 0 | 1000 |" in text
     assert text.endswith("|\n")

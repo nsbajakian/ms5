@@ -13,12 +13,20 @@ from solver import Proof, Rule, SourceKind, Tier
 from .proof_graph import ProofEdge, ProofGraph, ProofNode
 from .proof_graph_metrics import ProofGraphAnalyzer
 
-# Score weights, calibrated in R8 from benchmark data (see
-# docs/benchmarks.md): harder tiers dominate, depth breaks ties.
+# Difficulty score, calibrated in R8 on 200 seeds per level (see
+# docs/benchmarks.md). The required tier sets a band of TIER_BAND points;
+# within the band, a raw count of hard steps and proof depth is squashed
+# into [0, TIER_BAND) so it can never cross into the next band:
+#   raw   = sum(TIER_WEIGHTS[t] * steps_t) + OVERLAP_WEIGHT * overlaps
+#           + DEPTH_WEIGHT * depth
+#   score = TIER_BAND * max_tier + TIER_BAND * raw / (raw + SATURATION)
 TIER_WEIGHTS: Mapping[Tier, float] = MappingProxyType(
     {Tier.T0: 0.0, Tier.T1: 1.0, Tier.T2: 5.0, Tier.T3: 10.0}
 )
-DEPTH_WEIGHT = 0.5
+OVERLAP_WEIGHT = 1.0
+DEPTH_WEIGHT = 0.25
+TIER_BAND = 100.0
+SATURATION = 50.0
 
 
 def build_proof_graph(proof: Proof, grid: Grid) -> ProofGraph:
@@ -80,14 +88,32 @@ class ProofMetrics:
     mean_available_deductions: float
 
     @property
+    def raw_score(self) -> float:
+        """Return the within-tier difficulty before squashing.
+
+        Returns:
+            Weighted tier steps, plus weighted Overlap steps (harder than
+            Subset) and weighted proof depth.
+        """
+        weighted = sum(TIER_WEIGHTS[t] * n for t, n in self.steps_by_tier.items())
+        overlaps = OVERLAP_WEIGHT * self.steps_by_rule.get(Rule.OVERLAP, 0)
+        return weighted + overlaps + DEPTH_WEIGHT * self.proof_depth
+
+    @property
     def score(self) -> float:
         """Return the difficulty score.
 
+        The hardest tier a proof needs sets the band (0-100 for T0,
+        100-200 for T1, and so on), so a board that needs harder
+        reasoning always scores higher. Within the band, ``raw_score``
+        orders boards and saturates below the next band.
+
         Returns:
-            Weighted tier steps plus weighted proof depth.
+            Score in ``[TIER_BAND * max_tier, TIER_BAND * (max_tier + 1))``.
         """
-        weighted = sum(TIER_WEIGHTS[t] * n for t, n in self.steps_by_tier.items())
-        return weighted + DEPTH_WEIGHT * self.proof_depth
+        band = 0 if self.max_tier is None else int(self.max_tier)
+        raw = self.raw_score
+        return TIER_BAND * band + TIER_BAND * raw / (raw + SATURATION)
 
 
 def proof_metrics(
