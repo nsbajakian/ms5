@@ -1,0 +1,374 @@
+"""Per-level statistics and best times, kept between sessions.
+
+Rules:
+
+- A game counts once, when it ends: won or lost.
+- A game replaced by a new one (New Game, a level change or loading a
+  save) after at least one cell was opened counts as *abandoned*. It is
+  played and not won, and it ends the win streak. Games left by quitting
+  the app are not counted.
+- A game is *assisted* when it was loaded from a save, or when any Assist
+  feature was used: hint, auto step, auto play, the probability overlay
+  or the proof view. Assisted games are counted only in their own two
+  columns (played, won). They never change the main counts, the win
+  streak, best times or recent times, so records always mean unaided
+  play.
+- Custom boards (sizes that match no preset) are not recorded.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import tempfile
+from collections.abc import Mapping
+from dataclasses import asdict, dataclass, field
+from enum import StrEnum
+from pathlib import Path
+from typing import Any
+
+from generator import Level
+
+from .game import Game, GameStatus
+
+STATS_VERSION = 1
+RECENT_LIMIT = 10
+ENV_VAR = "MINESWEEPER4_STATS"
+APP_DIR = "minesweeper4"
+
+
+class Outcome(StrEnum):
+    """How a recorded game ended."""
+
+    WON = "won"
+    LOST = "lost"
+    ABANDONED = "abandoned"
+
+
+@dataclass(slots=True)
+class LevelStats:
+    """Counters for one level."""
+
+    played: int = 0
+    won: int = 0
+    lost: int = 0
+    abandoned: int = 0
+    current_streak: int = 0
+    best_streak: int = 0
+    best_time: float | None = None
+    recent_times: list[float] = field(default_factory=list)
+    assisted_played: int = 0
+    assisted_won: int = 0
+
+    @property
+    def win_rate(self) -> float | None:
+        """Return the share of unassisted games won.
+
+        Returns:
+            Won divided by played, or None before any game.
+        """
+        return self.won / self.played if self.played else None
+
+    @classmethod
+    def from_json(cls, data: Mapping[str, Any]) -> LevelStats:
+        """Build from decoded JSON.
+
+        Args:
+            data: Mapping written by ``asdict``.
+
+        Returns:
+            Level statistics.
+
+        Raises:
+            ValueError: A field is missing or has the wrong type.
+        """
+        counts = {
+            name: data[name]
+            for name in (
+                "played",
+                "won",
+                "lost",
+                "abandoned",
+                "current_streak",
+                "best_streak",
+                "assisted_played",
+                "assisted_won",
+            )
+        }
+        if any(type(v) is not int or v < 0 for v in counts.values()):
+            raise ValueError("Counts must be non-negative integers")
+        best = data["best_time"]
+        if best is not None and not isinstance(best, int | float):
+            raise ValueError("best_time must be a number or null")
+        recent = data["recent_times"]
+        if not isinstance(recent, list) or not all(
+            isinstance(t, int | float) for t in recent
+        ):
+            raise ValueError("recent_times must be a list of numbers")
+        return cls(
+            **counts,
+            best_time=None if best is None else float(best),
+            recent_times=[float(t) for t in recent][-RECENT_LIMIT:],
+        )
+
+
+@dataclass(frozen=True, slots=True)
+class Recorded:
+    """What one recorded game changed."""
+
+    level: Level
+    outcome: Outcome
+    assisted: bool
+    seconds: float | None
+    new_best: bool
+
+
+@dataclass(slots=True)
+class Stats:
+    """Statistics for every level."""
+
+    levels: dict[Level, LevelStats] = field(default_factory=dict)
+
+    def level(self, level: Level) -> LevelStats:
+        """Return a level's statistics, creating empty ones if needed.
+
+        Args:
+            level: Difficulty level.
+
+        Returns:
+            The level's (mutable) statistics.
+        """
+        return self.levels.setdefault(level, LevelStats())
+
+    def record(
+        self, level: Level, outcome: Outcome, seconds: float | None, assisted: bool
+    ) -> Recorded:
+        """Count one finished or abandoned game.
+
+        Args:
+            level: The game's level.
+            outcome: How it ended.
+            seconds: Time played, for won games.
+            assisted: Whether an assist was used (see the module rules).
+
+        Returns:
+            What changed, including whether a best time was set.
+        """
+        entry = self.level(level)
+        if assisted:
+            entry.assisted_played += 1
+            entry.assisted_won += outcome is Outcome.WON
+            return Recorded(level, outcome, True, seconds, False)
+        entry.played += 1
+        new_best = False
+        if outcome is Outcome.WON:
+            entry.won += 1
+            entry.current_streak += 1
+            entry.best_streak = max(entry.best_streak, entry.current_streak)
+            if seconds is not None:
+                entry.recent_times = [*entry.recent_times, seconds][-RECENT_LIMIT:]
+                new_best = entry.best_time is None or seconds < entry.best_time
+                if new_best:
+                    entry.best_time = seconds
+        else:
+            entry.current_streak = 0
+            if outcome is Outcome.LOST:
+                entry.lost += 1
+            else:
+                entry.abandoned += 1
+        return Recorded(level, outcome, False, seconds, new_best)
+
+    def reset(self) -> None:
+        """Forget everything."""
+        self.levels.clear()
+
+    def to_json(self) -> dict[str, Any]:
+        """Encode for storage.
+
+        Returns:
+            JSON-ready mapping with a format version.
+        """
+        return {
+            "version": STATS_VERSION,
+            "levels": {
+                level.value: asdict(entry) for level, entry in self.levels.items()
+            },
+        }
+
+    @classmethod
+    def from_json(cls, data: object) -> Stats:
+        """Decode stored statistics.
+
+        Args:
+            data: Decoded JSON.
+
+        Returns:
+            Statistics.
+
+        Raises:
+            ValueError: The data is not a supported statistics file.
+        """
+        if not isinstance(data, dict) or data.get("version") != STATS_VERSION:
+            raise ValueError("Unsupported statistics format")
+        levels = data["levels"]
+        if not isinstance(levels, dict):
+            raise ValueError("levels must be a mapping")
+        return cls({Level(k): LevelStats.from_json(v) for k, v in levels.items()})
+
+
+def default_path(
+    platform: str = sys.platform,
+    environ: Mapping[str, str] = os.environ,
+    home: Path | None = None,
+) -> Path:
+    """Return where statistics are stored for this user.
+
+    ``MINESWEEPER4_STATS`` overrides the location (used by tests).
+
+    Args:
+        platform: ``sys.platform`` value.
+        environ: Environment variables.
+        home: Home directory; ``Path.home()`` if omitted.
+
+    Returns:
+        Path of the statistics file.
+    """
+    if environ.get(ENV_VAR):
+        return Path(environ[ENV_VAR])
+    home = home or Path.home()
+    if platform == "darwin":
+        base = home / "Library" / "Application Support"
+    elif platform == "win32":
+        base = Path(environ.get("APPDATA") or home / "AppData" / "Roaming")
+    else:
+        base = Path(environ.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return base / APP_DIR / "stats.json"
+
+
+def load(path: Path) -> Stats:
+    """Read statistics; a missing, corrupt or unsupported file gives empty ones.
+
+    Args:
+        path: Statistics file.
+
+    Returns:
+        Statistics.
+    """
+    try:
+        return Stats.from_json(json.loads(path.read_text(encoding="utf-8")))
+    except OSError, ValueError, KeyError, TypeError:
+        return Stats()
+
+
+def save(stats: Stats, path: Path) -> None:
+    """Write statistics atomically, so a crash never leaves a partial file.
+
+    Args:
+        stats: Statistics to write.
+        path: Statistics file.
+
+    Raises:
+        OSError: The file could not be written; any existing file is kept.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, temp = tempfile.mkstemp(prefix=".stats-", suffix=".tmp", dir=path.parent)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            json.dump(stats.to_json(), handle, indent=1)
+        os.replace(temp, path)
+    except BaseException:
+        Path(temp).unlink(missing_ok=True)
+        raise
+
+
+class StatsRecorder:
+    """Follow the current game and record it exactly once.
+
+    Call ``start`` whenever a game is installed, ``mark_assisted`` when an
+    assist is used and ``update`` after every move.
+    """
+
+    def __init__(self, path: Path | None = None) -> None:
+        """Load statistics.
+
+        Args:
+            path: Statistics file; ``default_path()`` if omitted.
+        """
+        self.path = path if path is not None else default_path()
+        self.stats = load(self.path)
+        self._game: Game | None = None
+        self._level: Level | None = None
+        self._assisted = False
+        self._done = False
+
+    @property
+    def assisted(self) -> bool:
+        """Return whether the current game counts as assisted.
+
+        Returns:
+            True after an assist was used or for a loaded game.
+        """
+        return self._assisted
+
+    def start(
+        self, game: Game, level: Level | None, assisted: bool = False
+    ) -> Recorded | None:
+        """Follow a new game, recording the previous one if abandoned.
+
+        Args:
+            game: The new game.
+            level: Its preset level, or None for a custom board.
+            assisted: True for games loaded from a save.
+
+        Returns:
+            The abandoned previous game's record, if there was one.
+        """
+        previous = self._abandon()
+        self._game, self._level = game, level
+        self._assisted, self._done = assisted, False
+        return previous
+
+    def mark_assisted(self) -> None:
+        """Note that an assist was used in the current game."""
+        self._assisted = True
+
+    def update(self, now: float) -> Recorded | None:
+        """Record the current game if it has just ended.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            The record, once, when the game is won or lost.
+        """
+        game = self._game
+        if game is None or self._done or not game.finished:
+            return None
+        won = game.status is GameStatus.WON
+        outcome = Outcome.WON if won else Outcome.LOST
+        return self._record(outcome, game.elapsed(now) if won else None)
+
+    def reset(self) -> None:
+        """Forget all statistics and save the empty file."""
+        self.stats.reset()
+        save(self.stats, self.path)
+
+    def _abandon(self) -> Recorded | None:
+        game = self._game
+        if (
+            game is None
+            or self._done
+            or game.status is not GameStatus.PLAYING
+            or not game.revealed
+        ):
+            return None
+        return self._record(Outcome.ABANDONED, None)
+
+    def _record(self, outcome: Outcome, seconds: float | None) -> Recorded | None:
+        self._done = True
+        if self._level is None:
+            return None
+        result = self.stats.record(self._level, outcome, seconds, self._assisted)
+        save(self.stats, self.path)
+        return result

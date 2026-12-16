@@ -52,6 +52,7 @@ python main.py
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
+| Statistics and best times | Game > Statistics… (assisted games are counted separately) |
 
 ## Development
 
