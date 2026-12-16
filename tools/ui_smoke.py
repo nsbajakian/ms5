@@ -87,6 +87,21 @@ class Smoke:
         self.app.root.destroy()
 
 
+def same_width_as_board(smoke: Smoke, label: str) -> None:
+    """Check that the panel and window are no wider than the board."""
+    app = smoke.app
+    app.root.update_idletasks()
+    board = app.canvas.winfo_reqwidth()
+    sizes = (board, app.explanation.winfo_reqwidth(), app.root.winfo_reqwidth())
+    # The window adds 8 pixels of padding on each side of the board.
+    smoke.check(
+        f"{label}: panel and window follow the board width",
+        app.explanation.winfo_reqwidth() <= board
+        and app.root.winfo_reqwidth() == board + 16,
+        f"board, panel, window = {sizes}",
+    )
+
+
 def build_steps(smoke: Smoke) -> None:
     from game import GameStatus
     from generator import Level
@@ -478,6 +493,7 @@ def build_steps(smoke: Smoke) -> None:
             "restart button shown after a loss",
             bool(app.restart_button.winfo_ismapped()),
         )
+        same_width_as_board(smoke, "beginner after a loss")
         level = app.level
         app.restart_button.invoke()
         app.root.update_idletasks()
@@ -559,6 +575,7 @@ def build_steps(smoke: Smoke) -> None:
     def expert_size() -> None:
         grid = app.game.grid
         smoke.check("expert board is 30x16", (grid.width, grid.height) == (30, 16))
+        same_width_as_board(smoke, "expert")
         app.show_hint()
         smoke.check("expert hint available", app.highlight is not None)
         app.root.update_idletasks()

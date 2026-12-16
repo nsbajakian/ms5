@@ -53,8 +53,12 @@ class Assistant:
         self._redraw = redraw
         self.highlight: Explanation | None = None
         self.autoplay = False
+        # width=1 keeps the panel from setting the window width: it fills
+        # whatever width the board gives the window (its default of 80
+        # characters made it wider than small boards).
         self.panel = tk.Text(
             root,
+            width=1,
             height=4,
             wrap="word",
             bg=theme.hidden,

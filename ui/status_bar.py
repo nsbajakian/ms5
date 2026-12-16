@@ -34,15 +34,41 @@ class StatusBar:
         frame = tk.Frame(parent, bg=theme.background)
         frame.pack(fill="x")
         self.frame = frame
-        tk.Label(
+        self.label = tk.Label(
             frame,
             textvariable=self.text,
             bg=theme.background,
             fg=theme.text,
             font=("TkDefaultFont", 12),
-        ).pack(side="left", padx=8, pady=4)
+            justify="left",
+            anchor="w",
+            # Room for text wrapped onto two lines on narrow boards, kept
+            # even when it fits on one so the window height never changes.
+            height=2,
+        )
+        self.label.pack(side="left", padx=8, pady=4)
         # Shown only after a loss; packed and unpacked by ``show``.
         self.restart_button = tk.Button(frame, text="Restart", command=on_restart)
+        self._width = 0
+        # Tracked here because winfo_ismapped lags until Tk next idles.
+        self._restart_shown = False
+
+    def set_width(self, width: int) -> None:
+        """Wrap the text to fit a width, so the bar never widens the window.
+
+        Args:
+            width: Width the bar may use, in pixels; normally the board's.
+        """
+        self._width = width
+        self._wrap()
+
+    def _wrap(self) -> None:
+        # The label's padding on both sides, and the Restart button and its
+        # padding when it is shown.
+        space = self._width - 16
+        if self._restart_shown:
+            space -= self.restart_button.winfo_reqwidth() + 16
+        self.label.configure(wraplength=max(space, 1))
 
     def message(self, text: str) -> None:
         """Replace the bar's text, e.g. while background work runs.
@@ -71,7 +97,10 @@ class StatusBar:
         text = MESSAGES[game.status]
         self.text.set(f"Mines {game.mines_left:>3}   Time {seconds:>4}   {text}")
         lost = game.status is GameStatus.LOST
-        if lost and not self.restart_button.winfo_ismapped():
-            self.restart_button.pack(side="right", padx=8, pady=4)
-        elif not lost and self.restart_button.winfo_ismapped():
-            self.restart_button.pack_forget()
+        if lost != self._restart_shown:
+            if lost:
+                self.restart_button.pack(side="right", padx=8, pady=4)
+            else:
+                self.restart_button.pack_forget()
+            self._restart_shown = lost
+            self._wrap()

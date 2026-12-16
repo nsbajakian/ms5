@@ -431,6 +431,8 @@ class App:
         wanted = cell_size(self.dpi, self.zoom_index)
         size = fit_cell(wanted, grid.width, grid.height, screen)
         self.board_view.set_cell_size(size, grid)
+        # The canvas has 8 pixels of padding on each side, like the bars.
+        self.status_bar.set_width(grid.width * size + 16)
 
     def set_zoom(self, index: int) -> None:
         """Set the zoom level and redraw.
