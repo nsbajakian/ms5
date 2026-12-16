@@ -791,7 +791,12 @@ Decisions made during implementation that depart from the plan above
   attempts are pure functions of the request and the attempt number.
   Loading the kernels in-process first also means that, with an empty
   Numba cache, they are compiled once and the workers load them from
-  the cache.
+  the cache. The built Windows app compiles them in 9.7 s at first
+  launch; once they are cached, they load in 0.2 s and the pool starts
+  in 0.8 s (release run 49926065320). Shipping a prebuilt Numba cache
+  inside the app was considered and dropped. It would only shorten
+  that first launch, and it would need a custom cache locator plus
+  kernels compiled for a generic CPU.
 
 ---
 
