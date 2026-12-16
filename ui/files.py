@@ -14,7 +14,7 @@ from typing import Any
 from game import Game, SaveError, dumps, loads
 from generator import Generator
 
-SAVE_SUFFIX = ".ms4.json"
+SAVE_SUFFIX = ".ms5.json"
 FILE_TYPES = [("Minesweeper save", f"*{SAVE_SUFFIX}")]
 
 Submit = Callable[[Callable[[], Any], str, Callable[[Future[Any]], None]], None]

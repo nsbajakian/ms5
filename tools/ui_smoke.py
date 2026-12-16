@@ -93,8 +93,8 @@ def build_steps(smoke: Smoke) -> None:
     from solver import ProbabilityStatus
 
     app = smoke.app
-    save = smoke.workdir / "game.ms4.json"
-    tampered = smoke.workdir / "tampered.ms4.json"
+    save = smoke.workdir / "game.ms5.json"
+    tampered = smoke.workdir / "tampered.ms5.json"
 
     def first_click(level: Level) -> Callable[[], None]:
         def click() -> None:
@@ -314,7 +314,7 @@ def build_steps(smoke: Smoke) -> None:
             and dict(app.game.revealed) == smoke.before_tamper,
             smoke.panel(),
         )
-        app.load_from(smoke.workdir / "missing.ms4.json")
+        app.load_from(smoke.workdir / "missing.ms5.json")
         smoke.check("missing file is reported", "Could not open" in smoke.panel())
 
     def autoplay() -> None:

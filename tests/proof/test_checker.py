@@ -106,9 +106,9 @@ def test_bad_premises() -> None:
     bad = _replace_step(GOOD, 0, premises=(clue({0, 1}, 1, 1), clue({0, 1, 2}, 2, 4)))
     with pytest.raises(ProofError, match="not open"):
         CHECK(ONE_TWO_ONE, bad, OPENING)
-    # Cells not neighbours of the source.
+    # Cells not neighbors of the source.
     bad = _replace_step(GOOD, 0, premises=(clue({0, 1, 2}, 2, 3),))
-    with pytest.raises(ProofError, match="neighbours"):
+    with pytest.raises(ProofError, match="neighbors"):
         CHECK(ONE_TWO_ONE, bad, OPENING)
     # Omits an unknown neighbour.
     bad = _replace_step(GOOD, 0, premises=(clue({0, 1}, 1, 4),))

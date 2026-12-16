@@ -327,7 +327,7 @@ class KnowledgeState:
     def clue_constraints(self) -> tuple[Constraint, ...]:
         """Build reduced constraints from opened clues.
 
-        Each opened cell with unknown neighbours yields one constraint.
+        Each opened cell with unknown neighbors yields one constraint.
         Duplicate constraints are merged, keeping the lowest source cell.
 
         Returns:

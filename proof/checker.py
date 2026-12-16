@@ -94,7 +94,7 @@ class _Replay:
                 raise ProofError(f"Premise source {source} is not open")
             neighbors = set(grid.neighbors(source))
             if not premise.cells <= neighbors:
-                raise ProofError("Premise cells are not neighbours of its source")
+                raise ProofError("Premise cells are not neighbors of its source")
             outside = neighbors - premise.cells
             expected = self.board.clue(source) - len(self.mines & outside)
         if not all(self.known(cell) for cell in outside):

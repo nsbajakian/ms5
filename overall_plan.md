@@ -1,5 +1,5 @@
 
-# Minesweeper 4.0 Master Plan (Revision 2)
+# Minesweeper 5.0 Master Plan (Revision 2)
 ### No-Guess, Proof-Certified, Fully Featured Minesweeper
 
 ---
@@ -65,7 +65,7 @@ mine totals), then search for a mine layout that realizes it. This
 fails for three structural reasons.
 
 1. **Constraints are not free choices.** A clue is fixed by the mine
-   layout: it is the number of mines among the 8 neighbours of a
+   layout: it is the number of mines among the 8 neighbors of a
    revealed cell. An arbitrary system of "these cells hold k mines"
    statements generally has no layout on a grid that produces exactly
    those clues, and nothing else. Finding one is a search over layouts
@@ -180,8 +180,8 @@ derivation.
 
 Constraint extraction from a `KnowledgeState`:
 
-- Each revealed cell with unknown neighbours gives
-  `{unknown neighbours} = clue − (proven mines among its neighbours)`.
+- Each revealed cell with unknown neighbors gives
+  `{unknown neighbors} = clue − (proven mines among its neighbors)`.
 - The global constraint is
   `{all unknown cells} = total mines − proven mines`.
 - Reduction: substitute known cells, drop empty constraints, merge
@@ -779,7 +779,7 @@ Decisions made during implementation that depart from the plan above
   move stores the cells it asked to open and the cells it actually
   opened, so a replay does not depend on flags. Placing and removing a
   flag are moves too (kinds `flag` and `unflag`), so replay can judge
-  them; the flags a chord relied on follow from its skipped neighbours. A save without `moves`
+  them; the flags a chord relied on follow from its skipped neighbors. A save without `moves`
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.

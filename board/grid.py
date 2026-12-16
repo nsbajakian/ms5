@@ -18,7 +18,7 @@ class Grid:
     )
 
     def __post_init__(self) -> None:
-        """Validate dimensions and precompute neighbours.
+        """Validate dimensions and precompute neighbors.
 
         Raises:
             ValueError: A dimension is smaller than one.
@@ -102,7 +102,7 @@ class Grid:
         return cell % self.width, cell // self.width
 
     def neighbors(self, cell: int) -> tuple[int, ...]:
-        """Return the up-to-eight neighbours of a cell.
+        """Return the up-to-eight neighbors of a cell.
 
         Args:
             cell: Cell id.

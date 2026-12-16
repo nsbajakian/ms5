@@ -68,7 +68,7 @@ def layout_proof_graph(
     Args:
         graph: Proof dependency graph.
         layer_gap: Vertical distance between layers.
-        node_gap: Horizontal distance between neighbours in a layer.
+        node_gap: Horizontal distance between neighbors in a layer.
         margin: Space around the drawing.
         sweeps: Down-and-up barycentre sweep pairs.
 
@@ -152,11 +152,11 @@ def _index(layers: list[list[int]], pos: list[int]) -> None:
             pos[vertex] = order
 
 
-def _reorder(row: list[int], neighbours: list[list[int]], pos: list[int]) -> None:
-    # Barycentre of the neighbours in the adjacent layer; vertices without
-    # neighbours keep their place. Ties keep the current order.
+def _reorder(row: list[int], neighbors: list[list[int]], pos: list[int]) -> None:
+    # Barycentre of the neighbors in the adjacent layer; vertices without
+    # neighbors keep their place. Ties keep the current order.
     def key(vertex: int) -> tuple[float, int]:
-        adjacent = neighbours[vertex]
+        adjacent = neighbors[vertex]
         if not adjacent:
             return float(pos[vertex]), pos[vertex]
         return sum(pos[a] for a in adjacent) / len(adjacent), pos[vertex]

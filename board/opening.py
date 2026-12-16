@@ -23,7 +23,7 @@ def protected_cells(
         policy: Opening policy.
 
     Returns:
-        The clicked cell, plus its neighbours under ``OPENING``.
+        The clicked cell, plus its neighbors under ``OPENING``.
     """
     if policy is OpeningPolicy.OPENING:
         return frozenset((first_click, *grid.neighbors(first_click)))
