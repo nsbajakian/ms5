@@ -34,8 +34,9 @@ the new roadmap reuses the parts of the existing code that are correct.
 
 `generator_plan.md` is superseded by this document.
 
-**Implementation status (2026-12-15):** R0–R8 are implemented and R9 is
-partly done. Each roadmap milestone below carries a **Status** line, and
+**Implementation status (2026-12-15):** R0–R9 are implemented. The one
+acceptance criterion not met is R8's "levels separate cleanly on
+score" (see R8). Each roadmap milestone below carries a **Status** line, and
 [Implementation Deviations](#implementation-deviations) records every
 place where the build departed from this plan and why.
 
@@ -588,8 +589,9 @@ and Advanced over ≥ 1,000 seeds each; p95 generation < 500 ms for
 
 **Status: Done** ("R3: solver-guided generator for Beginner to
 Advanced"). All properties held over 1,000 seeds per level. After the
-R5 speed-ups, p95 for 16×16/40 on Python 3.14 is about 80 ms
-(Intermediate) and about 500 ms (Advanced), based on a 20-seed sample.
+Numba scorer (R9), p95 for 16×16/40 is 6 ms (Intermediate) and 8 ms
+(Advanced) over 100 seeds, far inside the 500 ms target (see Benchmark
+Results).
 
 ## R4 — Playable Game
 
@@ -600,9 +602,9 @@ R5 speed-ups, p95 for 16×16/40 on Python 3.14 is about 80 ms
 **Acceptance:** game-state tests at 100%; manual smoke test on Windows
 and macOS.
 
-**Status: Partly done** ("R4: playable game"). Game-state tests are at
-100%. A scripted smoke test passed on macOS (Python 3.14, Tk 9.1). The
-Windows smoke test has **not** been done yet.
+**Status: Done** ("R4: playable game"). Game-state tests are at 100%.
+The automated UI smoke test passes on Windows and Ubuntu in CI, and the
+same script passes locally on macOS (Python 3.14, Tk 9.1).
 
 ## R5 — Enumeration, T2 and T3
 
@@ -613,13 +615,14 @@ Windows smoke test has **not** been done yet.
 **Acceptance:** enumeration oracle tests; generator properties for
 Expert and Master; p95 generation < 2 s for 30×16/99.
 
-**Status: Done except the time target** ("R5: region enumeration,
+**Status: Done** ("R5: region enumeration,
 T2/T3 rules, Expert and Master generation"). Region tables, the
 combined distribution, and T2/T3 soundness and completeness match brute
 force. Proof-prefix reuse was brought forward from R9 to make
 generation practical; it is exact (a resumed solve equals a fresh solve,
-tested). The time target was met in R9 by the Numba scorer: Expert
-p95 is about 0.1 s (it was about 5 s before), Master about 0.05 s.
+tested). The time target was met in R9 by the Numba scorer: over 100
+seeds, Expert p95 is 91 ms (max 433 ms; it was about 5 s before) and
+Master p95 is 49 ms.
 
 ## R6 — Probability Engine and Overlay
 
@@ -661,12 +664,18 @@ in CI).
 **Acceptance:** reproducible benchmark report committed; difficulty
 levels separate cleanly on score.
 
-**Status: Partly done** ("R8: metrics, proof graph, difficulty score
-and benchmark runner"). Metrics, the proof graph, the score and
-`tools/benchmark.py` exist. The committed report (`docs/benchmarks.md`)
-is pending; see the TODO in Benchmark Results. The score criterion was
-not met as written: levels separate by required tier, and scores of
-adjacent levels overlap (see Difficulty Control).
+**Status: Done except the score criterion** ("R8: metrics, proof graph,
+difficulty score and benchmark runner"). The 100-seed report is
+committed as `docs/benchmarks.md` and reproduced by
+`python tools/benchmark.py --seeds 100`. The score criterion is **not
+met**. Median scores rise with level (3.5, 14.0, 20.8, 44.0, 44.5), but
+adjacent levels overlap over 100 seeds:
+- Beginner 1.5–9.0 vs Intermediate 8.5–30.0;
+- Intermediate vs Advanced 16.0–30.0;
+- Expert 21.5–84.0 vs Master 24.5–74.5, with nearly equal medians.
+
+Levels are separated by the reasoning tier they require (Master needs a
+global-count step, Expert a region step), not by score.
 
 ## R9 — Persistence and Performance
 
@@ -680,7 +689,7 @@ adjacent levels overlap (see Difficulty Control).
 boards and proofs for fixed seeds (golden tests) and meet R8 targets
 with margin.
 
-**Status: In progress.** Save/load is done ("R9 (part 1): save and
+**Status: Done.** Save/load is done ("R9 (part 1): save and
 load"): JSON with the request, layout and proof hash, and loading
 regenerates, verifies and validates. Proof-prefix reuse landed in R5.
 Numba acceleration is done ("R9 (part 2): Numba fast scorer for the
@@ -690,9 +699,10 @@ plus a kernel-coverage run with JIT disabled), and boards, proofs and
 statistics are identical to before. Expert p95 fell from about 3.6 s to
 about 0.1 s. Parallel generation followed: seeded attempts run in a
 persistent worker pool and the lowest-numbered success wins, so results
-are identical to sequential generation (tested); the app uses up to 4
-workers, which cuts Expert p95 by about a third. Remaining: the
-benchmark report and fixed-seed golden tests.
+are identical to sequential generation (tested). The app uses up to 4
+workers, which cut Expert p95 from 95 ms to 64 ms over 100 seeds. Golden
+tests are in place: 15 fixed-seed golden cases plus a golden save file,
+checked sequentially and with a worker pool.
 
 ---
 
@@ -723,8 +733,10 @@ Decisions made during implementation that depart from the plan above
   Without this, such layouts were abandoned after a few attempts.
 - **Score does not separate levels cleanly;** required tiers do.
 - **Python 3.14 is the target and the development interpreter;** Numba
-  is allowed for performance (work in progress on a separate branch).
-- **Windows UI smoke test not yet done** (R4).
+  is used for the generator's scoring kernel (`solver/fast.py`), and the
+  Python solver remains the source of truth for proofs.
+- **The R4 smoke test is automated** (`tools/ui_smoke.py`) and runs in CI
+  on Windows and Ubuntu instead of being run by hand.
 - **The docstring audit skips private classes and nested functions,**
   in line with the existing exemption for private helpers.
 
@@ -732,12 +744,23 @@ Decisions made during implementation that depart from the plan above
 
 # Benchmark Results
 
-> **TODO:** final numbers go here after the Numba work is merged, from
-> `python tools/benchmark.py --seeds 100 --out docs/benchmarks.md`
-> (p50/p95/max, reseeds and repairs per level, score ranges and mean
-> steps per tier). Until then, the figures in the milestone Status
-> lines come from 12–60-seed samples on Python 3.14 and are indicative
-> only.
+100 seeds per level, first click in the centre, sequential generation,
+Python 3.14.11 on an Apple Silicon Mac. Full tables, scores and mean
+steps per tier are in [docs/benchmarks.md](docs/benchmarks.md).
+
+| Level | p50 | p95 | Max | Mean reseeds | Score range (median) |
+|---|---|---|---|---|---|
+| Beginner | 1 ms | 1 ms | 149 ms* | 0.05 | 1.5–9.0 (3.5) |
+| Intermediate | 3 ms | 6 ms | 6 ms | 0.12 | 8.5–30.0 (14.0) |
+| Advanced | 5 ms | 8 ms | 13 ms | 0.30 | 16.0–30.0 (20.8) |
+| Expert | 39 ms | 91 ms | 433 ms | 1.14 | 21.5–84.0 (44.0) |
+| Master | 13 ms | 49 ms | 108 ms | 0.26 | 24.5–74.5 (44.5) |
+
+\* The first board of a run loads the compiled kernels from Numba's
+cache; later boards are unaffected. No generation failed.
+
+With 4 workers, Expert p95 is 64 ms (from 95 ms) and Master p95 is
+36 ms (from 49 ms); medians are unchanged within noise.
 
 ---
 
