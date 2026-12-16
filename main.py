@@ -22,7 +22,7 @@ def _user_cache_dir() -> Path:
         root = Path.home() / "Library" / "Caches"
     else:
         root = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache"))
-    return root / "minesweeper4"
+    return root / "ms5"
 
 
 def _configure_frozen() -> None:
