@@ -6,10 +6,12 @@ from dataclasses import dataclass
 
 @dataclass(frozen=True, slots=True)
 class ProofNode:
-    """Represent a proof graph node."""
+    """Represent a proof graph node.
+
+    ``node_id`` is the index of the node's step in the proof.
+    """
 
     node_id: int
-    proof_step_index: int
     rule: str
     inputs: tuple[int, ...]
     outputs: tuple[int, ...]
@@ -22,9 +24,6 @@ class ProofNode:
         """
         if self.node_id < 0:
             raise ValueError("node_id must be non-negative")
-
-        if self.proof_step_index != self.node_id:
-            raise ValueError("proof_step_index must equal node_id")
 
         if self.inputs != tuple(sorted(self.inputs)):
             raise ValueError("inputs must be stored in ascending order")

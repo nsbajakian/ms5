@@ -126,10 +126,40 @@ def run_attempt(
     movable = [c for c in grid.cells() if c not in protected]
     rng = random.Random(f"{request.seed}:{attempt}")
     mines = set(rng.sample(movable, request.mines))
-    counters = {"repairs": 0, "solves": 0}
     fast = _fast_solver(request.width, request.height, request.difficulty.max_tier)
-    found = _search(mines, movable, request, fast, rng, counters, settings)
-    return AttemptResult(found, counters["repairs"], counters["solves"])
+    scorer = _Scorer(request, fast)
+    found = _search(mines, movable, scorer, rng, settings)
+    return AttemptResult(found, scorer.repairs, scorer.solves)
+
+
+@dataclass(slots=True)
+class _Scorer:
+    """Score layouts for one attempt and count the work done.
+
+    ``solves`` counts every layout scored; ``repairs`` counts the trial
+    swaps the search makes, which it records itself.
+    """
+
+    request: GenerationRequest
+    fast: FastSolver
+    repairs: int = 0
+    solves: int = 0
+
+    def evaluate(self, layout: set[int]) -> tuple[FastScore, tuple[int, int]]:
+        """Score a layout by ``(cells decided, -floor deficit)``.
+
+        Args:
+            layout: Mine cells.
+
+        Returns:
+            The fast solver's result and the layout's score.
+        """
+        self.solves += 1
+        result = self.fast.score(layout, self.request.first_click)
+        deficit = self.request.difficulty.deficit_from_counts(
+            result.steps_by_tier, result.overlap_steps
+        )
+        return result, (result.decided, -deficit)
 
 
 @lru_cache(maxsize=16)
@@ -322,10 +352,8 @@ class Generator:
 def _search(
     mines: set[int],
     movable: list[int],
-    request: GenerationRequest,
-    fast: FastSolver,
+    scorer: _Scorer,
     rng: random.Random,
-    counters: dict[str, int],
     settings: SearchSettings,
 ) -> frozenset[int] | None:
     """Local search over layouts: first solvability, then the floor.
@@ -338,18 +366,8 @@ def _search(
     move is taken to cross plateaus. Returns the chosen layout, or None
     when the budget runs out.
     """
-    difficulty = request.difficulty
-
-    def evaluate(layout: set[int]) -> tuple[FastScore, tuple[int, int]]:
-        counters["solves"] += 1
-        result = fast.score(layout, request.first_click)
-        deficit = difficulty.deficit_from_counts(
-            result.steps_by_tier, result.overlap_steps
-        )
-        return result, (result.decided, -deficit)
-
-    result, score = evaluate(mines)
-    budget = settings.repair_factor * max(1, request.mines)
+    result, score = scorer.evaluate(mines)
+    budget = settings.repair_factor * max(1, scorer.request.mines)
     while not (result.solved and score[1] == 0):
         if result.solved:
             moves = _hardening_moves(mines, movable, rng)
@@ -363,9 +381,9 @@ def _search(
             if budget == 0:
                 return None
             budget -= 1
-            counters["repairs"] += 1
+            scorer.repairs += 1
             trial = mines ^ {a, b}
-            trial_result, trial_score = evaluate(trial)
+            trial_result, trial_score = scorer.evaluate(trial)
             if trial_score > score:
                 mines, result, score = trial, trial_result, trial_score
                 accepted = True

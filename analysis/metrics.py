@@ -46,7 +46,6 @@ def build_proof_graph(proof: Proof, grid: Grid) -> ProofGraph:
     nodes = tuple(
         ProofNode(
             node_id=index,
-            proof_step_index=index,
             rule=step.rule.value,
             inputs=tuple(sorted(step.premise_cells)),
             outputs=tuple(sorted(step.conclusions)),

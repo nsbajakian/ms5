@@ -27,18 +27,16 @@ def test_entropy() -> None:
 def _node(
     i: int, inputs: tuple[int, ...] = (), outputs: tuple[int, ...] = ()
 ) -> ProofNode:
-    return ProofNode(i, i, "Zero", inputs, outputs)
+    return ProofNode(i, "Zero", inputs, outputs)
 
 
 def test_node_and_edge_validation() -> None:
     with pytest.raises(ValueError):
-        ProofNode(-1, -1, "Zero", (), ())
+        ProofNode(-1, "Zero", (), ())
     with pytest.raises(ValueError):
-        ProofNode(0, 1, "Zero", (), ())
+        ProofNode(0, "Zero", (2, 1), ())
     with pytest.raises(ValueError):
-        ProofNode(0, 0, "Zero", (2, 1), ())
-    with pytest.raises(ValueError):
-        ProofNode(0, 0, "Zero", (), (2, 1))
+        ProofNode(0, "Zero", (), (2, 1))
     with pytest.raises(ValueError):
         ProofEdge(1, 1, (0,))
     with pytest.raises(ValueError):

@@ -54,6 +54,7 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 4, 6 | CI stages and worksteal |
 | 5 | UI split |
 | 7 | `KnowledgeState` |
+| 8 | Generator internals (`_Scorer` dataclass, no `ProofNode.proof_step_index`) |
 | 10 | Statistics |
 | 11 | High-DPI scaling and keyboard play |
 | 12 | Proof graph |
@@ -63,12 +64,6 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 16 | Replay analysis (move history in saves, `game/replay.py`, `ui/replay_window.py`) |
 
 Remaining:
-- **#8, generator internals:**
-  - Replace the `counters` dict and closure in `generator/generate.py`
-    (`run_attempt` / `_search`) with a small dataclass.
-  - Drop the redundant `ProofNode.proof_step_index` field in
-    `analysis/proof_graph.py`, and update its callers and tests.
-  - Behavior must not change; the golden tests must pass unchanged.
 - **Worker watchdog (optional):** a parent-death watchdog for
   generator worker processes in `generator/generate.py`.
 - **Not yet verified:** the release workflow, i.e. the Windows `.exe`

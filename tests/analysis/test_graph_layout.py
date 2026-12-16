@@ -12,7 +12,7 @@ from generator import PRESETS, GenerationRequest, Generator, Level
 
 
 def _graph(count: int, edges: list[tuple[int, int]]) -> ProofGraph:
-    nodes = tuple(ProofNode(i, i, "Zero", (), ()) for i in range(count))
+    nodes = tuple(ProofNode(i, "Zero", (), ()) for i in range(count))
     return ProofGraph(nodes, tuple(ProofEdge(s, t, (0,)) for s, t in edges))
 
 
