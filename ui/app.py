@@ -90,6 +90,7 @@ class App:
 
         self.show_probability = tk.BooleanVar(value=False)
         self.engine = ProbabilityEngine()
+        self._odds_cache: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self._build_menu()
         self.new_game(self.level)
         self.root.after(TICK_MS, self._tick)
@@ -276,7 +277,12 @@ class App:
             or self.game.status is not GameStatus.PLAYING
         ):
             return None
-        return self.engine.analyze(self.game.knowledge())
+        # The player's view only changes when cells open, so one analysis
+        # serves every redraw until then.
+        key = (self.game, len(self.game.revealed))
+        if self._odds_cache is None or self._odds_cache[0] != key:
+            self._odds_cache = (key, self.engine.analyze(self.game.knowledge()))
+        return self._odds_cache[1]
 
     # Games and background work.
 

@@ -173,11 +173,19 @@ def build_steps(smoke: Smoke) -> None:
                 for mine in mines:
                     app.on_right(smoke.event(mine))
                 before = len(game.revealed)
+                rebuilds = app.board_view.full_redraws
                 app.on_left(smoke.event(cell))
                 smoke.check(
                     "left click on a satisfied number chords",
                     len(game.revealed) > before and game.status is GameStatus.PLAYING,
                     f"{len(game.revealed) - before} cells opened",
+                )
+                cells = game.grid.size
+                smoke.check(
+                    "a move updates cells without a full redraw",
+                    app.board_view.full_redraws == rebuilds
+                    and len(app.canvas.find_all()) == 2 * cells,
+                    f"{len(app.canvas.find_all())} canvas items for {cells} cells",
                 )
                 return
         smoke.check("found a number to chord", False)
