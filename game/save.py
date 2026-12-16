@@ -36,6 +36,17 @@ def dumps(game: Game, now: float) -> str:
     if generated is None:
         raise SaveError("Nothing to save before the first click")
     request = generated.request
+    difficulty: dict[str, int] = {
+        "max_tier": int(request.difficulty.max_tier),
+        "min_top_steps": request.difficulty.min_top_steps,
+        "min_overlap": request.difficulty.min_overlap,
+    }
+    # Maxima are written only when set, so saves without them keep the
+    # original format (and still load).
+    if request.difficulty.max_top_steps is not None:
+        difficulty["max_top_steps"] = request.difficulty.max_top_steps
+    if request.difficulty.max_overlap is not None:
+        difficulty["max_overlap"] = request.difficulty.max_overlap
     data = {
         "version": FORMAT_VERSION,
         "request": {
@@ -45,11 +56,7 @@ def dumps(game: Game, now: float) -> str:
             "first_click": request.first_click,
             "policy": request.policy.value,
             "seed": request.seed,
-            "difficulty": {
-                "max_tier": int(request.difficulty.max_tier),
-                "min_top_steps": request.difficulty.min_top_steps,
-                "min_overlap": request.difficulty.min_overlap,
-            },
+            "difficulty": difficulty,
         },
         "layout": sorted(generated.board.mines),
         "proof": proof_digest(generated.proof),
@@ -88,7 +95,13 @@ def loads(text: str, now: float, generator: Generator | None = None) -> Game:
             r["height"],
             r["mines"],
             r["first_click"],
-            Difficulty(Tier(d["max_tier"]), d["min_top_steps"], d["min_overlap"]),
+            Difficulty(
+                Tier(d["max_tier"]),
+                d["min_top_steps"],
+                d["min_overlap"],
+                d.get("max_top_steps"),
+                d.get("max_overlap"),
+            ),
             policy=OpeningPolicy(r["policy"]),
             seed=r["seed"],
         )

@@ -107,6 +107,21 @@ def test_difficulty_deficit() -> None:
     assert Difficulty(Tier.T0).floor_met(())
 
 
+def test_difficulty_maxima() -> None:
+    capped = Difficulty(Tier.T1, min_top_steps=1, max_top_steps=2, max_overlap=0)
+    # Counts indexed by tier; the second argument is the Overlap count.
+    assert capped.deficit_from_counts([5, 2, 0, 0], 0) == 0
+    assert capped.deficit_from_counts([5, 4, 0, 0], 0) == 2
+    assert capped.deficit_from_counts([5, 2, 0, 0], 3) == 3
+    assert capped.deficit_from_counts([5, 0, 0, 0], 1) == 2
+    # Intermediate stays below Advanced's floor on both counts.
+    inter = PRESETS[Level.INTERMEDIATE].difficulty
+    adv = PRESETS[Level.ADVANCED].difficulty
+    assert inter.max_top_steps is not None and inter.max_overlap is not None
+    assert inter.max_top_steps < adv.min_top_steps
+    assert inter.max_overlap < adv.min_overlap
+
+
 @pytest.mark.parametrize("level", (Level.EXPERT, Level.MASTER))
 def test_expert_and_master_generation(level: Level) -> None:
     for seed in range(max(2, SEEDS // 5)):

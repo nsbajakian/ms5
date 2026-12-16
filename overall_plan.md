@@ -34,10 +34,8 @@ the new roadmap reuses the parts of the existing code that are correct.
 
 `generator_plan.md` is superseded by this document.
 
-**Implementation status (2026-12-15):** R0–R9 are implemented. The one
-acceptance criterion only partly met is R8's "levels separate cleanly
-on score": four of the five level boundaries separate completely, but
-Intermediate and Advanced overlap (see R8). Each roadmap milestone below carries a **Status** line, and
+**Implementation status (2026-12-15):** R0–R9 are implemented and every
+acceptance criterion is met. Each roadmap milestone below carries a **Status** line, and
 [Implementation Deviations](#implementation-deviations) records every
 place where the build departed from this plan and why.
 
@@ -365,13 +363,13 @@ identical output.
   at lower-tier deductions were benchmarked and broke solvability more
   often.
 
-| Level | Allowed tiers | Floor | Typical size / mines |
-|-------|---------------|-------|----------------------|
-| Beginner | T0 | — | 9×9 / 10 |
-| Intermediate | T0–T1 | ≥ 3 T1 steps | 16×16 / 40 |
-| Advanced | T0–T1 | ≥ 10 T1 steps, ≥ 3 overlap | 16×16 / 40 |
-| Expert | T0–T2 | ≥ 1 T2 step | 30×16 / 99 |
-| Master | T0–T3 | ≥ 1 T3 step | 30×16 / 99 |
+| Level | Allowed tiers | Floor | Maxima | Typical size / mines |
+|-------|---------------|-------|--------|----------------------|
+| Beginner | T0 | — | — | 9×9 / 10 |
+| Intermediate | T0–T1 | ≥ 3 T1 steps | ≤ 7 T1 steps, ≤ 1 overlap | 16×16 / 40 |
+| Advanced | T0–T1 | ≥ 10 T1 steps, ≥ 3 overlap | — | 16×16 / 40 |
+| Expert | T0–T2 | ≥ 1 T2 step | — | 30×16 / 99 |
+| Master | T0–T3 | ≥ 1 T3 step | — | 30×16 / 99 |
 
 Floors were calibrated from benchmark data. Expert started at ≥ 2 T2
 steps, which repaired boards rarely reach (most have 0–2), so it is 1.
@@ -379,7 +377,12 @@ Custom sizes and densities are allowed for any level.
 
 Levels are separated first by the tier they require, and the
 difficulty score reflects that (see Metrics). Intermediate and Advanced
-share tier T1 and differ only by their floors, so their scores overlap.
+share tier T1, so Intermediate also has maxima well below Advanced's
+floor. The search enforces them like the floor: steps above a maximum
+count toward the deficit. Without them, 4 of 100 Intermediate boards met
+Advanced's floor and the two levels overlapped on score. Saves record
+the maxima only when set, so saves made before the ceiling still load
+and regenerate their original boards.
 
 ---
 
@@ -598,7 +601,7 @@ and Advanced over ≥ 1,000 seeds each; p95 generation < 500 ms for
 
 **Status: Done** ("R3: solver-guided generator for Beginner to
 Advanced"). All properties held over 1,000 seeds per level. After the
-Numba scorer (R9), p95 for 16×16/40 is 6 ms (Intermediate) and 8 ms
+Numba scorer (R9), p95 for 16×16/40 is 7 ms (Intermediate) and 8 ms
 (Advanced) over 100 seeds, far inside the 500 ms target (see Benchmark
 Results).
 
@@ -673,30 +676,29 @@ in CI).
 **Acceptance:** reproducible benchmark report committed; difficulty
 levels separate cleanly on score.
 
-**Status: Done; score criterion partly met** ("R8: metrics, proof graph,
-difficulty score and benchmark runner"). The 100-seed report is
-committed as `docs/benchmarks.md` and reproduced by
-`python tools/benchmark.py --seeds 100`. The score criterion is
-**partly met** after recalibration ("R8: tier-band difficulty score").
-Over 100 seeds (min / p5 / median / p95 / max):
+**Status: Done** ("R8: metrics, proof graph, difficulty score and
+benchmark runner"). The 100-seed report is committed as
+`docs/benchmarks.md` and reproduced by
+`python tools/benchmark.py --seeds 100`. The score criterion is **met**
+after two changes: the tier-band score ("R8: tier-band difficulty
+score") and an Intermediate ceiling ("R8: Intermediate difficulty
+ceiling"). Over 100 seeds (min / p5 / median / p95 / max):
 
 | Level | Score |
 |---|---|
 | Beginner | 1.5 / 2.0 / 3.4 / 5.7 / 8.3 |
-| Intermediate | 110.3 / 111.9 / 118.7 / 127.8 / 137.1 |
+| Intermediate | 110.3 / 111.1 / 115.6 / 119.7 / 123.4 |
 | Advanced | 124.8 / 125.4 / 129.1 / 134.6 / 138.1 |
 | Expert | 222.2 / 230.3 / 243.8 / 253.9 / 259.7 |
 | Master | 328.3 / 334.4 / 344.8 / 356.1 / 360.2 |
 
-Beginner < Intermediate, Advanced < Expert and Expert < Master separate
-completely (every board). Intermediate and Advanced still overlap
-(Intermediate p95 127.8 > Advanced p5 125.4). The overlap is in the
-boards, not the weights: 4 of 100 Intermediate boards (8 of 200) meet
-Advanced's floor of ≥ 10 T1 steps and ≥ 3 Overlap. Closing it needs a
-generator change: an Intermediate ceiling (e.g. at most 9 T1 steps or
-at most 2 Overlap steps), enforced by the search like the floor. That
-changes Intermediate boards for existing seeds, so the golden data and
-saved Intermediate games would change; it is proposed, not done.
+Every adjacent pair separates completely: each level's maximum is below
+the next level's minimum (8.3 < 110.3, 123.4 < 124.8, 138.1 < 222.2,
+259.7 < 328.3). Before the ceiling, Intermediate reached 137.1 because
+4 of 100 of its boards met Advanced's floor. With maxima of ≤ 7 T1 steps
+and ≤ 1 Overlap, Intermediate's maximum over 200 seeds is 123.4.
+The ceiling changed one of the three Intermediate golden cases; every
+other level's boards, proofs and statistics are unchanged.
 
 ## R9 — Persistence and Performance
 
@@ -752,7 +754,10 @@ Decisions made during implementation that depart from the plan above
 - **Pocket repairs:** when the unknown cells are pockets with no opened
   neighbour (often enclosed by mines), they become the repair targets.
   Without this, such layouts were abandoned after a few attempts.
-- **Score does not separate levels cleanly;** required tiers do.
+- **The score is banded by required tier,** and **Intermediate has
+  maxima** (≤ 7 T1 steps, ≤ 1 Overlap). A plain weighted sum could not
+  separate Expert from Master, and Intermediate boards sometimes met
+  Advanced's floor.
 - **Python 3.14 is the target and the development interpreter;** Numba
   is used for the generator's scoring kernel (`solver/fast.py`), and the
   Python solver remains the source of truth for proofs.
@@ -772,7 +777,7 @@ steps per tier are in [docs/benchmarks.md](docs/benchmarks.md).
 | Level | p50 | p95 | Max | Mean reseeds | Score range (median) |
 |---|---|---|---|---|---|
 | Beginner | 1 ms | 1 ms | 149 ms* | 0.05 | 1.5–8.3 (3.4) |
-| Intermediate | 3 ms | 6 ms | 6 ms | 0.12 | 110.3–137.1 (118.7) |
+| Intermediate | 4 ms | 7 ms | 10 ms | 0.19 | 110.3–123.4 (115.6) |
 | Advanced | 5 ms | 8 ms | 13 ms | 0.30 | 124.8–138.1 (129.1) |
 | Expert | 39 ms | 91 ms | 433 ms | 1.14 | 222.2–259.7 (243.8) |
 | Master | 13 ms | 49 ms | 108 ms | 0.26 | 328.3–360.2 (344.8) |
