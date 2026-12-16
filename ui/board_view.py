@@ -9,6 +9,7 @@ from board import Grid
 from game import Game
 from solver import ProbabilityResult, ProbabilityStatus
 
+from .scaling import BASE_CELL, number_font, small_font, symbol_font
 from .theme import (
     HIGHLIGHT_MINE,
     HIGHLIGHT_PREMISE,
@@ -19,14 +20,15 @@ from .theme import (
     risk_color,
 )
 
-CELL = 28
+CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
+CURSOR_COLOR = "#FFFFFF"
 
 # A cell's appearance: fill, text, text colour, font.
-_Look = tuple[str, str, str, tuple[str, int, str]]
-_CLUE_FONT = ("TkDefaultFont", 13, "bold")
-_ODDS_FONT = ("TkDefaultFont", 9, "normal")
-_BLANK: _Look = ("", "", "", _CLUE_FONT)
+_Font = tuple[str, int] | tuple[str, int, str]
+_Look = tuple[str, str, str, _Font]
+# Matches no real appearance, so a rebuilt cell is always configured.
+_BLANK: _Look = ("", "", "", ("", 0))
 
 
 class BoardView:
@@ -42,6 +44,8 @@ class BoardView:
         """
         self.theme = theme
         self.cell_size = cell_size
+        # Keyboard cursor cell, or None while hidden.
+        self.cursor: int | None = None
         self.canvas = tk.Canvas(parent, bg=theme.background, highlightthickness=0)
         self.canvas.pack(padx=8, pady=(0, 4))
         # Canvas items and the appearance last drawn, per cell.
@@ -49,6 +53,16 @@ class BoardView:
         self._items: list[tuple[int, int]] = []
         self._shown: list[_Look] = []
         self.full_redraws = 0
+
+    def set_cell_size(self, size: int, grid: Grid) -> None:
+        """Change the cell edge and resize the canvas to match.
+
+        Args:
+            size: Cell edge in pixels.
+            grid: Board geometry.
+        """
+        self.cell_size = size
+        self.resize(grid)
 
     def resize(self, grid: Grid) -> None:
         """Size the canvas to a grid; the next draw rebuilds every cell.
@@ -105,6 +119,7 @@ class BoardView:
         canvas.delete(HIGHLIGHT_TAG)
         if highlight is not None:
             self.draw_highlight(highlight, game.grid)
+        self.draw_cursor(game.grid)
 
     def _rebuild(self, game: Game) -> None:
         # One rectangle and one (initially empty) text item per cell.
@@ -124,7 +139,12 @@ class BoardView:
         self._shown = [_BLANK] * game.grid.size
 
     def _looks(self, game: Game, odds: ProbabilityResult | None) -> list[_Look]:
-        theme = self.theme
+        theme, size = self.theme, self.cell_size
+        clue_font, odds_font, symbol = (
+            number_font(size),
+            small_font(size),
+            symbol_font(size),
+        )
         board = game.board
         show_mines = game.finished and board is not None
         exact = odds is not None and odds.status is ProbabilityStatus.EXACT
@@ -135,19 +155,42 @@ class BoardView:
             fill = theme.opened if opened else theme.hidden
             if cell == exploded:
                 fill = theme.mine
-            text, color, font = "", theme.text, _CLUE_FONT
+            text, color = "", theme.text
+            font: _Font = clue_font
             if cell in flags:
-                text, color = "⚑", theme.flag
+                text, color, font = "⚑", theme.flag, symbol
             elif show_mines and board is not None and board.is_mine(cell):
-                text = "●"
+                text, font = "●", symbol
             elif opened and revealed[cell]:
                 clue = revealed[cell]
                 text, color = str(clue), NUMBER_COLORS[clue]
             elif exact and odds is not None and cell in odds.mine_probability:
                 p = odds.probability(cell)
-                text, color, font = f"{round(p * 100)}", risk_color(p), _ODDS_FONT
+                text, color, font = f"{round(p * 100)}", risk_color(p), odds_font
             looks.append((fill, text, color, font))
         return looks
+
+    def draw_cursor(self, grid: Grid) -> None:
+        """Outline the keyboard cursor's cell, replacing any earlier outline.
+
+        Args:
+            grid: Board geometry.
+        """
+        self.canvas.delete("cursor")
+        if self.cursor is None:
+            return
+        size = self.cell_size
+        x, y = grid.coords(self.cursor)
+        self.canvas.create_rectangle(
+            x * size + 1,
+            y * size + 1,
+            (x + 1) * size - 1,
+            (y + 1) * size - 1,
+            outline=CURSOR_COLOR,
+            width=2,
+            dash=(3, 2),
+            tags=("cursor",),
+        )
 
     def draw_highlight(self, item: Explanation, grid: Grid) -> None:
         """Outline a deduction's premises, sources and conclusions.

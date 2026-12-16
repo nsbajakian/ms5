@@ -53,6 +53,10 @@ python main.py
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
 | Proof as a dependency graph (click a step to show it) | Assist > Proof graph…, or Show as graph in the proof window |
+| Keyboard cursor | Arrow keys (the first press shows it; moving the mouse hides it) |
+| Open or chord the cursor cell | Space or Enter |
+| Flag the cursor cell | F |
+| Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
 
 ## Download / build
 
