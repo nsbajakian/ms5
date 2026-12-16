@@ -66,3 +66,25 @@ Remaining:
   generator worker processes in `generator/generate.py`.
 - **Not yet verified:** the release workflow, i.e. the Windows `.exe`
   build, until a `v*` tag is pushed or `release.yml` is run manually.
+
+## Handoff (2026-12-16)
+
+State of `main` after the replay-analysis work (#16):
+
+- The repository is `nsbajakian/ms5` (renamed from ms4). The `.ms4.json`
+  save extension and the "Minesweeper 4.0" name are unchanged on purpose.
+- Replay analysis lives in `game/moves.py` (move log and its JSON form),
+  `game/replay.py` (analysis, narration, `ReplayBoard`) and
+  `ui/replay_window.py`. The design is in `overall_plan.md` under Game
+  Features and Implementation Deviations.
+- Saves carry an optional `moves` key, including `flag` and `unflag`
+  moves. Saves without it still load but cannot be replayed, and a game
+  continued from one never writes a partial history.
+- The golden save was regenerated twice for this (it only gained
+  `moves`); the golden boards and proofs did not change.
+- Replay is refused until the game is over, so it cannot act as a hint,
+  and it does not mark a game as assisted.
+- Analysis runs in a background thread. Probabilities come from
+  `ProbabilityEngine`; suggestions come from the Python `Solver`.
+- The last full run (CI stages plus the smoke test) passed before the
+  rename commit; the rename only touched this file.
