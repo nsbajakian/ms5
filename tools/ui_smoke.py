@@ -236,6 +236,31 @@ def build_steps(smoke: Smoke) -> None:
             [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)]
         )
         smoke.check("proof window opens", after == windows + 1)
+        app.root.update_idletasks()
+        smoke.check(
+            "no restart button after a win", not app.restart_button.winfo_ismapped()
+        )
+
+    def lose() -> None:
+        board = app.game.board
+        assert board is not None
+        app.on_left(smoke.event(min(board.mines)))
+        app.root.update_idletasks()
+        smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
+        smoke.check(
+            "restart button shown after a loss",
+            bool(app.restart_button.winfo_ismapped()),
+        )
+        level = app.level
+        app.restart_button.invoke()
+        app.root.update_idletasks()
+        smoke.check(
+            "restart starts a new game at the same level",
+            app.game.status is GameStatus.READY and app.level is level,
+        )
+        smoke.check(
+            "restart button hidden again", not app.restart_button.winfo_ismapped()
+        )
 
     def expert_size() -> None:
         grid = app.game.grid
@@ -257,6 +282,9 @@ def build_steps(smoke: Smoke) -> None:
         tamper_rejected,
         autoplay,
         won,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        lose,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,

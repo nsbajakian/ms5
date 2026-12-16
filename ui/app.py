@@ -86,6 +86,10 @@ class App:
             fg=self.theme.text,
             font=("TkDefaultFont", 12),
         ).pack(side="left", padx=8, pady=4)
+        # Shown only after a loss; starts a new game at the same level.
+        self.restart_button = tk.Button(
+            bar, text="Restart", command=lambda: self.new_game(self.level)
+        )
         self.canvas = tk.Canvas(
             self.root, bg=self.theme.background, highlightthickness=0
         )
@@ -459,9 +463,14 @@ class App:
             GameStatus.READY: "Click anywhere to start",
             GameStatus.PLAYING: "",
             GameStatus.WON: "Solved!",
-            GameStatus.LOST: "Boom. F2 for a new game",
+            GameStatus.LOST: "Boom.",
         }[game.status]
         self.status.set(f"Mines {game.mines_left:>3}   Time {seconds:>4}   {text}")
+        lost = game.status is GameStatus.LOST
+        if lost and not self.restart_button.winfo_ismapped():
+            self.restart_button.pack(side="right", padx=8, pady=4)
+        elif not lost and self.restart_button.winfo_ismapped():
+            self.restart_button.pack_forget()
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the whole board.
