@@ -83,8 +83,10 @@ pip install -e ".[build]"
 python packaging/build.py --check
 ```
 
-`--check` runs the built app's `--self-test` (generates and verifies an
-Expert board without a window). On macOS, build outside folders synced by
+`--check` runs the built app's `--self-test` twice; on a fresh machine
+the first run also compiles the kernels. Each run generates and verifies an Expert board
+without a window, both in the app's process and on a worker pool, and
+checks that the two boards are the same. On macOS, build outside folders synced by
 iCloud Drive (e.g. `--dist /tmp/msdist`), since iCloud adds file
 attributes that break the app's signature.
 

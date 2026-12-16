@@ -1,6 +1,9 @@
 from __future__ import annotations
 
 import os
+import threading
+import time
+from collections.abc import Callable
 
 import pytest
 
@@ -8,6 +11,7 @@ from board import OpeningPolicy
 from generator import (
     PRESETS,
     Difficulty,
+    GeneratedBoard,
     GenerationFailed,
     GenerationRequest,
     Generator,
@@ -172,6 +176,115 @@ def test_parallel_generation_failure_and_lifecycle() -> None:
         Generator(workers=0)
     with pytest.raises(ValueError, match="backend"):
         Generator(backend="fibers")  # type: ignore[arg-type]
+
+
+def _same_board(first: GeneratedBoard, second: GeneratedBoard) -> bool:
+    return (first.board, first.proof, first.available) == (
+        second.board,
+        second.proof,
+        second.available,
+    ) and (first.stats.repairs, first.stats.reseeds, first.stats.solves) == (
+        second.stats.repairs,
+        second.stats.reseeds,
+        second.stats.solves,
+    )
+
+
+def _wait_until(condition: Callable[[], bool], seconds: float = 60) -> bool:
+    deadline = time.monotonic() + seconds
+    while not condition() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    return condition()
+
+
+def _gate_warm_up(monkeypatch: pytest.MonkeyPatch) -> threading.Event:
+    # Kernel warm-up (in this process and in thread workers) blocks until
+    # the returned event is set.
+    from generator import generate
+
+    gate = threading.Event()
+    monkeypatch.setattr(generate, "warm_worker", lambda: gate.wait(60))
+    return gate
+
+
+def test_background_start_generates_here_until_the_pool_is_warm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Advanced seed 4 needs three reseeds: the in-process fallback and the
+    # pool must still agree on the winning attempt and the statistics.
+    request = _request(Level.ADVANCED, 4)
+    expected = Generator().generate(request)
+    gate = _gate_warm_up(monkeypatch)
+    with Generator(workers=2, backend="thread") as generator:
+        generator.start(background=True)
+        generator.start(background=True)  # a second start does nothing
+        assert not generator.ready
+        warming = generator.generate(request)
+        assert generator._pool is None  # generated without the pool
+        gate.set()
+        assert _wait_until(lambda: generator.ready)
+        pooled = generator.generate(request)
+        assert generator._pool is not None
+    assert _same_board(warming, expected)
+    assert _same_board(pooled, expected)
+
+
+def test_background_start_with_worker_processes() -> None:
+    request = _request(Level.ADVANCED, 4)
+    expected = Generator().generate(request)
+    with Generator(workers=2) as generator:
+        generator.start(background=True)
+        assert _wait_until(lambda: generator.ready)
+        assert _same_board(generator.generate(request), expected)
+
+
+def test_failed_background_start_keeps_generating_here(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from generator import generate
+
+    def broken() -> None:
+        raise OSError("cannot start workers")
+
+    monkeypatch.setattr(generate, "warm_worker", broken)
+    request = _request(Level.BEGINNER, 2)
+    with Generator(workers=2, backend="thread") as generator:
+        generator.start(background=True)
+        warmup = generator._warmup
+        assert warmup is not None
+        assert isinstance(warmup.exception(timeout=60), OSError)
+        assert not generator.ready
+        result = generator.generate(request)
+        assert generator._pool is None
+    assert _same_board(result, Generator().generate(request))
+
+
+def test_close_stops_a_background_start_before_the_pool(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    gate = _gate_warm_up(monkeypatch)
+    generator = Generator(workers=2, backend="thread")
+    generator.start(background=True)
+    warmup = generator._warmup
+    assert warmup is not None
+    generator.close()
+    gate.set()
+    warmup.result(timeout=60)
+    assert generator._pool is None
+    # Closed, the generator starts its pool on first use as before.
+    assert generator.ready
+    generator.close()
+
+
+def test_one_worker_never_uses_a_pool() -> None:
+    generator = Generator()
+    generator.start(background=True)
+    assert not generator.ready
+    warmup = generator._warmup
+    assert warmup is not None
+    warmup.result(timeout=60)
+    assert not generator.ready
+    assert generator._pool is None
 
 
 def test_worker_warm_up_and_attempts_run_in_process() -> None:

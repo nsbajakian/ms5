@@ -81,10 +81,11 @@ class App:
         self.root.configure(bg=self.theme.background)
         self.root.resizable(False, False)
         self.executor = ThreadPoolExecutor(max_workers=1)
-        # One shared generator; its worker processes warm up in the
-        # background so the first board is not delayed by start-up.
+        # One shared generator. Its worker processes warm up on a thread
+        # of their own; a first click before they are ready generates in
+        # this process instead of waiting (the board is the same).
         self.generator = Generator(workers=default_workers())
-        self.executor.submit(self.generator.start)
+        self.generator.start(background=True)
         # Background work (first-click generation, loading). While it is
         # pending, input is ignored; ``_pending_done`` runs on completion.
         self.pending: Future[Any] | None = None

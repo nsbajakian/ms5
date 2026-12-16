@@ -137,20 +137,29 @@ def archive() -> Path:
 
 
 def self_test() -> None:
-    """Run the built app's ``--self-test``.
+    """Run the built app's ``--self-test`` twice.
+
+    The first run starts from whatever Numba cache the machine has (none
+    on a fresh CI runner, like a user's first launch) and the second
+    from the cache the first one wrote, so the output shows what
+    compiling the kernels costs at first launch.
 
     Raises:
-        SystemExit: The self-test failed.
+        SystemExit: A self-test failed.
     """
-    started = time.perf_counter()
-    result = subprocess.run(
-        [str(executable()), "--self-test"], capture_output=True, text=True, timeout=300
-    )
-    print(result.stdout.strip() or "(no output)")
-    print(f"self-test took {time.perf_counter() - started:.1f} s")
-    if result.returncode != 0:
-        print(result.stderr[-4000:], file=sys.stderr)
-        raise SystemExit(f"self-test failed with exit code {result.returncode}")
+    for run in ("first", "second"):
+        started = time.perf_counter()
+        result = subprocess.run(
+            [str(executable()), "--self-test"],
+            capture_output=True,
+            text=True,
+            timeout=300,
+        )
+        print(f"{run} run: {result.stdout.strip() or '(no output)'}")
+        print(f"{run} run took {time.perf_counter() - started:.1f} s")
+        if result.returncode != 0:
+            print(result.stderr[-4000:], file=sys.stderr)
+            raise SystemExit(f"self-test failed with exit code {result.returncode}")
 
 
 def main() -> int:

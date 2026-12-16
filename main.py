@@ -1,8 +1,9 @@
 """Launch the Minesweeper application.
 
-``--self-test`` generates and verifies an Expert board with a worker pool,
-without opening a window, and exits non-zero on failure. Release builds
-run it to check that the frozen app works.
+``--self-test`` generates and verifies an Expert board, once in this
+process and once with a worker pool, without opening a window, and exits
+non-zero on failure. Release builds run it to check that the frozen app
+works and to time its start-up.
 """
 
 from __future__ import annotations
@@ -45,32 +46,52 @@ def _say(text: str) -> None:
 
 
 def self_test() -> int:
-    """Generate and verify an Expert board without a window.
+    """Generate and verify an Expert board here and on a worker pool.
+
+    A first click before the app's pool is warm generates in this
+    process, so both paths are checked, and must give the same board.
+    The timings show what start-up costs: loading (or, with an empty
+    Numba cache, compiling) the kernels here, then starting the pool.
 
     Returns:
-        Process exit code: 0 when the board was generated and verified.
+        Process exit code: 0 when both boards were generated, verified
+        and identical.
     """
     from generator import PRESETS, GenerationRequest, Generator, Level
+    from generator.generate import warm_worker
     from proof import ProofChecker
 
     preset = PRESETS[Level.EXPERT]
     click = (preset.height // 2) * preset.width + preset.width // 2
+    request = GenerationRequest(
+        preset.width, preset.height, preset.mines, click, preset.difficulty
+    )
     started = time.perf_counter()
+    warm_worker()
+    loaded = time.perf_counter()
+    here = Generator().generate(request)
     with Generator(workers=2) as generator:
+        pool_started = time.perf_counter()
         generator.start()
         warmed = time.perf_counter()
-        result = generator.generate(
-            GenerationRequest(
-                preset.width, preset.height, preset.mines, click, preset.difficulty
-            )
-        )
-    ProofChecker().check(result.board, result.proof, result.request.policy)
-    ok = result.board.mine_count == preset.mines and not result.board.is_mine(click)
+        pooled = generator.generate(request)
+    checker = ProofChecker()
+    for result in (here, pooled):
+        checker.check(result.board, result.proof, request.policy)
+    ok = (
+        here.board.mine_count == preset.mines
+        and not here.board.is_mine(click)
+        and (here.board, here.proof) == (pooled.board, pooled.proof)
+    )
     _say(
         f"self-test {'passed' if ok else 'FAILED'}: Expert board with "
-        f"{result.proof.step_count} proof steps; pool start "
-        f"{warmed - started:.2f} s, generation {result.stats.elapsed_ms:.0f} ms; "
-        f"NUMBA_CACHE_DIR={os.environ.get('NUMBA_CACHE_DIR', '(default)')}"
+        f"{here.proof.step_count} proof steps, "
+        f"{'the same' if ok else 'checked'} here and on the pool; "
+        f"kernels {loaded - started:.2f} s, pool start "
+        f"{warmed - pool_started:.2f} s, generation "
+        f"{here.stats.elapsed_ms:.0f} ms here, {pooled.stats.elapsed_ms:.0f} ms "
+        f"on the pool; NUMBA_CACHE_DIR="
+        f"{os.environ.get('NUMBA_CACHE_DIR', '(default)')}"
     )
     return 0 if ok else 1
 

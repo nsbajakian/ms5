@@ -141,6 +141,11 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "generator has workers", app.generator.workers >= 1, app.generator.workers
         )
+        smoke.check(
+            "worker pool starts in the background",
+            app.generator._warmup is not None,
+            f"ready: {app.generator.ready}",
+        )
 
     def menus() -> None:
         # The app uses the dark bar only on Windows; check both kinds here

@@ -783,6 +783,15 @@ Decisions made during implementation that depart from the plan above
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.
+- **The first board does not wait for the worker pool.** The app starts
+  the pool with `Generator.start(background=True)`: a daemon thread
+  loads the Numba kernels in the app's process, then starts and warms
+  the workers. Until that finishes (or if it fails), `generate` runs the
+  attempts in the app's process. That gives the same board, because
+  attempts are pure functions of the request and the attempt number.
+  Loading the kernels in-process first also means that, with an empty
+  Numba cache, they are compiled once and the workers load them from
+  the cache.
 
 ---
 

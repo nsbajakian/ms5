@@ -219,6 +219,9 @@ class Generator:
     lowest-numbered successful attempt wins, which is exactly what the
     sequential loop picks: boards, proofs and statistics are identical
     either way. The pool is created on first use and kept until ``close``.
+    ``start(background=True)`` starts it ahead of time without blocking;
+    until it is warm, ``generate`` runs attempts in this process instead
+    of waiting for it.
 
     ``backend="process"`` (the default) runs attempts in worker processes;
     ``backend="thread"`` runs them on threads, which the GIL-free scoring
@@ -261,6 +264,9 @@ class Generator:
         self._max_reseeds = max_reseeds
         self._workers = workers
         self._pool: Executor | None = None
+        # Guards the pool and the background start against ``close``.
+        self._lock = threading.Lock()
+        self._warmup: Future[None] | None = None
         self._checker = ProofChecker()
 
     @property
@@ -272,18 +278,54 @@ class Generator:
         """
         return self._workers
 
-    def start(self) -> None:
-        """Start and warm the worker pool now rather than on first use."""
-        pool = self._ensure_pool()
-        if pool is not None:
-            for future in [pool.submit(warm_worker) for _ in range(self._workers)]:
-                future.result()
+    def start(self, *, background: bool = False) -> None:
+        """Load the kernels and start the worker pool now, not on first use.
+
+        The kernels are loaded in this process first, then in every
+        worker. With an empty Numba cache this compiles them once, here,
+        and the workers load the result from the cache.
+
+        Args:
+            background: Do the work on a daemon thread and return at
+                once. Until it finishes (or if it fails), ``generate``
+                runs attempts in this process instead of waiting for the
+                pool. A second background start does nothing.
+        """
+        if not background:
+            self._warm(None)
+            return
+        with self._lock:
+            if self._warmup is not None:
+                return
+            warmup: Future[None] = Future()
+            self._warmup = warmup
+        threading.Thread(
+            target=self._warm_in_background,
+            args=(warmup,),
+            name="generator-warm-up",
+            daemon=True,
+        ).start()
+
+    @property
+    def ready(self) -> bool:
+        """Return whether ``generate`` would use the worker pool now.
+
+        Returns:
+            False while a background start is running or after it
+            failed, and always False with one worker.
+        """
+        return self._workers > 1 and not self._warming()
 
     def close(self) -> None:
-        """Shut down the worker pool, if one was started."""
-        if self._pool is not None:
-            self._pool.shutdown(wait=False, cancel_futures=True)
-            self._pool = None
+        """Shut down the worker pool, if one was started.
+
+        A background start still running stops without creating a pool.
+        """
+        with self._lock:
+            self._warmup = None
+            pool, self._pool = self._pool, None
+        if pool is not None:
+            pool.shutdown(wait=False, cancel_futures=True)
 
     def __enter__(self) -> Generator:
         """Enter a context that closes the pool on exit.
@@ -310,7 +352,38 @@ class Generator:
         """
         return self._backend
 
+    def _warm(self, warmup: Future[None] | None) -> None:
+        # Loads the kernels here, then starts and warms the pool. A
+        # background start (``warmup``) that ``close`` has replaced stops
+        # before creating a pool.
+        warm_worker()
+        with self._lock:
+            if warmup is not None and self._warmup is not warmup:
+                return
+            pool = self._ensure_pool()
+        if pool is not None:
+            for future in [pool.submit(warm_worker) for _ in range(self._workers)]:
+                future.result()
+
+    def _warm_in_background(self, warmup: Future[None]) -> None:
+        # The outcome goes to ``warmup``: a failure leaves generation in
+        # this process rather than surfacing on a thread no one joins.
+        try:
+            self._warm(warmup)
+        except Exception as exc:
+            warmup.set_exception(exc)
+        else:
+            warmup.set_result(None)
+
+    def _warming(self) -> bool:
+        # True while a background start runs, or after it failed.
+        warmup = self._warmup
+        return warmup is not None and (
+            not warmup.done() or warmup.exception() is not None
+        )
+
     def _ensure_pool(self) -> Executor | None:
+        # Callers hold ``_lock``.
         if self._workers == 1:
             return None
         if self._pool is None:
@@ -368,7 +441,12 @@ class Generator:
     def _attempts(self, request: GenerationRequest) -> Iterator[AttemptResult]:
         # Yields attempt outcomes in attempt order until the caller stops.
         total = self._max_reseeds + 1
-        pool = self._ensure_pool()
+        # While the pool warms up, run here: waiting could take seconds,
+        # and the attempts, so the result, are the same either way.
+        pool = None
+        if not self._warming():
+            with self._lock:
+                pool = self._ensure_pool()
         if pool is None:
             for attempt in range(total):
                 yield run_attempt(request, attempt, self._settings)
