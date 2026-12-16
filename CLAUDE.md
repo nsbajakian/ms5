@@ -64,9 +64,12 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 16 | Replay analysis (move history in saves, `game/replay.py`, `ui/replay_window.py`) |
 | 17 | Worker watchdog (`watch_parent` in `generator/generate.py`) |
 
-Remaining:
-- **Not yet verified:** the release workflow, i.e. the Windows `.exe`
-  build, until a `v*` tag is pushed or `release.yml` is run manually.
+Release workflow: verified on 2026-12-16 by a manual run of
+`release.yml` on `main` (run 49919809418, commit 1b760f7). The Windows
+and macOS builds and their `--self-test` passed. No tagged release has
+been published yet.
+
+Nothing from the roadmap or the improvement list remains.
 
 ## Handoff (2026-12-16)
 
