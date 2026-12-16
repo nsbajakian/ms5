@@ -32,6 +32,9 @@ source .venv/bin/activate
 pip install -e ".[dev]"
 ```
 
+`pip install -r requirements.txt` does the same; `pyproject.toml` lists
+the dependencies.
+
 ## Run
 
 ```bash
