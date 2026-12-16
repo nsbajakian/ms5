@@ -82,14 +82,20 @@ class Solver:
         Returns:
             Steps from one tier, or an empty list when stuck.
         """
-        constraints = state.clue_constraints()
+        return self._round(state)[0]
+
+    def _round(self, state: KnowledgeState) -> tuple[list[ProofStep], KnowledgeState]:
+        # One scan of the clues per round; the narrowed state skips cells
+        # that have settled, so later rounds scan less.
+        constraints, active = state.scan()
+        state = state.narrowed(active)
         for tier in Tier:
             if tier > self._max_tier:
                 break
             steps = self._tier_steps(tier, state, constraints)
             if steps:
-                return steps
-        return []
+                return steps, state
+        return [], state
 
     @property
     def cache(self) -> RegionCache:
@@ -165,7 +171,7 @@ class Solver:
         rounds: list[tuple[KnowledgeState, int]],
     ) -> SolveResult:
         while not state.is_solved:
-            round_steps = self.next_steps(state)
+            round_steps, state = self._round(state)
             if not round_steps:
                 break
             rounds.append((state, len(steps)))

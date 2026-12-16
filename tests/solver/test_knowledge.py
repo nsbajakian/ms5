@@ -159,3 +159,30 @@ def test_updates_validate_changed_cells() -> None:
         state.with_safe([1])
     with pytest.raises(ContradictionError):
         KnowledgeState(Grid(3, 1), 2, safe=frozenset({2})).with_mines([2])
+
+
+def test_states_refuse_assignment_and_deletion() -> None:
+    state = KnowledgeState(Grid(3, 1), 1, {0: 1})
+    with pytest.raises(AttributeError, match="immutable"):
+        state.total_mines = 2
+    with pytest.raises(AttributeError, match="immutable"):
+        del state.mines
+    assert repr(state) == ("KnowledgeState(3x1, opened=1, mines=0, safe=0, unknown=2)")
+
+
+def test_scan_and_narrowed() -> None:
+    # Row: [0=1][1 mine][2=1][3 unknown]; cell 0 settles once 1 is a mine.
+    state = KnowledgeState(Grid(4, 1), 2, {0: 1, 2: 1})
+    constraints, active = state.scan()
+    assert constraints == state.clue_constraints()
+    assert active == {0, 2}
+    decided = state.with_mines([1])
+    constraints, active = decided.scan()
+    assert active == {2}
+    narrowed = decided.narrowed(active)
+    assert narrowed.clue_constraints() == decided.clue_constraints() == constraints
+    assert narrowed.unknown == decided.unknown == {3}
+    # Newly opened cells become active again after narrowing.
+    opened = narrowed.with_revealed({3: 0})
+    assert opened.scan()[1] == frozenset()
+    assert opened.is_solved
