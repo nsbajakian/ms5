@@ -63,9 +63,12 @@ class StatusBar:
         self._wrap()
 
     def _wrap(self) -> None:
-        # The label's padding on both sides, and the Restart button and its
+        # The label's outer padding and its own border and inner padding
+        # (nonzero on Linux) on both sides, and the Restart button and its
         # padding when it is shown.
-        space = self._width - 16
+        label = self.label
+        inset = sum(int(label.cget(o)) for o in ("bd", "padx", "highlightthickness"))
+        space = self._width - 16 - 2 * inset
         if self._restart_shown:
             space -= self.restart_button.winfo_reqwidth() + 16
         self.label.configure(wraplength=max(space, 1))
