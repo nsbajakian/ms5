@@ -11,7 +11,7 @@ from game import Game, GameStatus
 
 from .theme import Theme
 
-AUTOPLAY_DELAY_MS = 250
+AUTOPLAY_DELAY_MS = 30  # About the key-repeat rate of a held-down A key.
 
 
 def describe(item: Explanation) -> str:

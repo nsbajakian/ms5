@@ -49,6 +49,7 @@ REPLAY_LABEL = "Replay analysis…"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 POLL_MS = 30
+SHIFT_MASK = 0x1  # Shift bit of a Tk key event's state.
 TICK_MS = 200
 # Arrow keys move the keyboard cursor; WASD and HJKL would clash with the
 # A (auto step) and H (hint) shortcuts.
@@ -256,11 +257,15 @@ class App:
             self.root.bind(f"<{key}>", partial(self._on_cursor_key, dx, dy))
         for key in ("space", "Return"):
             self.root.bind(f"<{key}>", lambda _e: self.activate_cursor())
-        self.root.bind("<f>", lambda _e: self.flag_cursor())
-        self.root.bind("<h>", lambda _e: self.show_hint())
-        self.root.bind("<a>", lambda _e: self.auto_step())
-        self.root.bind("<A>", lambda _e: self.toggle_autoplay())
-        self.root.bind("<p>", lambda _e: self._toggle(self.show_probability))
+        # Bind both cases so the keys still work with Caps Lock on.
+        for key in ("f", "F"):
+            self.root.bind(f"<{key}>", lambda _e: self.flag_cursor())
+        for key in ("h", "H"):
+            self.root.bind(f"<{key}>", lambda _e: self.show_hint())
+        for key in ("a", "A"):
+            self.root.bind(f"<{key}>", self.on_a_key)
+        for key in ("p", "P"):
+            self.root.bind(f"<{key}>", lambda _e: self._toggle(self.show_probability))
         self.root.bind("<F2>", lambda _e: self.new_game(self.level))
         self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
         self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
@@ -592,6 +597,20 @@ class App:
             Cell id, or None while the cursor is hidden.
         """
         return self.board_view.cursor
+
+    def on_a_key(self, event: Any) -> None:
+        """Play one step on A, or toggle auto-play on Shift+A.
+
+        Caps Lock also turns A into the ``A`` keysym, so the Shift bit
+        of the event state decides, not the keysym.
+
+        Args:
+            event: Key event; only its ``state`` is read.
+        """
+        if int(event.state) & SHIFT_MASK:
+            self.toggle_autoplay()
+        else:
+            self.auto_step()
 
     def _on_cursor_key(self, dx: int, dy: int, _event: object) -> None:
         self.move_cursor(dx, dy)

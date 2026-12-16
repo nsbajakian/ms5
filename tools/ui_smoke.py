@@ -397,7 +397,10 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("missing file is reported", "Could not open" in smoke.panel())
 
     def autoplay() -> None:
-        app.toggle_autoplay()
+        caps_lock = SimpleNamespace(state=0x2)  # Caps Lock on, no Shift
+        app.on_a_key(caps_lock)
+        smoke.check("Caps Lock A does not start auto play", not app.autoplay)
+        app.on_a_key(SimpleNamespace(state=0x1))  # Shift+A
         smoke.check("auto play starts", app.autoplay)
 
     def won() -> None:
