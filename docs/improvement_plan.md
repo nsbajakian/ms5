@@ -21,11 +21,10 @@ is done and on `main` (f37bdc2):
   `BoardView` no longer keeps cursor state and is passed the cell to
   draw. No behavior change.
 
-Change 3 is done on branch `improve/undo-losing-click`, not yet
-merged. The loss stays counted as played, and the retried game records
+Change 3 is done and on `main`. The loss stays counted as played, and the retried game records
 nothing more, not even in the assisted columns.
 
-Next: merge it (ask first), then change 5. Before each change, remind me of its model and effort and
+Next: change 5. Before each change, remind me of its model and effort and
 wait for me to switch.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done
@@ -47,7 +46,7 @@ wait for me to switch.
 - **Model:** Opus 5.5, high effort. It involves threads and the pool's state, and the boards must stay identical.
 - **Usage:** medium, one session, including a release-workflow run to measure Windows start-up.
 
-## 3. Undo a losing click (practice)
+## 3. Undo a losing click (practice) — done
 - After a loss, offer Undo: go back to just before the fatal move, and mark the game as assisted.
 - Assisted games already stay out of the records, and the move log in `game/moves.py` is enough to rebuild the earlier position.
 - Replay analysis keeps working on the full history, including the undone move.
