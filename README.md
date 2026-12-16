@@ -65,13 +65,13 @@ macOS and Linux use the native menus.
 
 ## Download / build
 
-Tagged versions (`v*`) publish standalone apps on the repository's
-Releases page: a zip with `Minesweeper.exe` for Windows and
-`Minesweeper.app` for macOS. They need no Python install. The apps are
-not code-signed, so Windows SmartScreen may warn. On macOS, right-click
-the app and choose **Open** the first time. The first launch takes a few
-seconds longer while the solver kernels compile; later launches reuse
-the cache.
+Tagged versions (`v*`) publish a standalone Windows app on the
+repository's Releases page: a zip with `Minesweeper.exe`, which needs no
+Python install. It is not code-signed, so Windows SmartScreen may warn.
+For macOS, build `Minesweeper.app` yourself (below); it is ad-hoc signed,
+so right-click it and choose **Open** the first time. The first launch
+takes a few seconds longer while the solver kernels compile; later
+launches reuse the cache.
 
 To build one yourself:
 

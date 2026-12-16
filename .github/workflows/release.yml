@@ -1,12 +1,14 @@
 name: Release
 
-# Builds standalone apps with PyInstaller (packaging/build.py) on Windows
-# and macOS, runs each build's --self-test, and attaches the zips to a
-# GitHub Release for tags v*. A manual run (workflow_dispatch) builds and
-# uploads the zips as workflow artifacts only, without a release.
+# Builds the standalone Windows app with PyInstaller (packaging/build.py),
+# runs its --self-test, and attaches the zip to a GitHub Release for tags
+# v*. A manual run (workflow_dispatch) builds and uploads the zip as a
+# workflow artifact only, without a release.
 #
-# The apps are not code-signed: Windows SmartScreen will warn, and on
-# macOS users right-click > Open the first time (ad-hoc signature only).
+# macOS is left out: GitHub's macOS runner capacity caused long queue
+# delays. Build the macOS app locally with packaging/build.py.
+#
+# The app is not code-signed, so Windows SmartScreen will warn.
 
 on:
   push:
@@ -26,8 +28,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # macOS runners can queue for minutes when capacity is short.
-        os: [windows-latest, macos-latest]
+        os: [windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:

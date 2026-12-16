@@ -66,8 +66,9 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 
 Release workflow: verified on 2026-12-16 by a manual run of
 `release.yml` on `main` (run 49919809418, commit 1b760f7). The Windows
-and macOS builds and their `--self-test` passed. No tagged release has
-been published yet.
+and macOS builds and their `--self-test` passed. The workflow now builds
+Windows only (macOS runners queued too long); macOS builds are local,
+with `packaging/build.py`. No tagged release has been published yet.
 
 Nothing from the roadmap or the improvement list remains.
 
