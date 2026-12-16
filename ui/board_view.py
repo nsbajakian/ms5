@@ -20,6 +20,13 @@ from .theme import (
 )
 
 CELL = 28
+HIGHLIGHT_TAG = "highlight"
+
+# A cell's appearance: fill, text, text colour, font.
+_Look = tuple[str, str, str, tuple[str, int, str]]
+_CLUE_FONT = ("TkDefaultFont", 13, "bold")
+_ODDS_FONT = ("TkDefaultFont", 9, "normal")
+_BLANK: _Look = ("", "", "", _CLUE_FONT)
 
 
 class BoardView:
@@ -37,15 +44,21 @@ class BoardView:
         self.cell_size = cell_size
         self.canvas = tk.Canvas(parent, bg=theme.background, highlightthickness=0)
         self.canvas.pack(padx=8, pady=(0, 4))
+        # Canvas items and the appearance last drawn, per cell.
+        self._game: Game | None = None
+        self._items: list[tuple[int, int]] = []
+        self._shown: list[_Look] = []
+        self.full_redraws = 0
 
     def resize(self, grid: Grid) -> None:
-        """Size the canvas to a grid.
+        """Size the canvas to a grid; the next draw rebuilds every cell.
 
         Args:
             grid: Board geometry.
         """
         size = self.cell_size
         self.canvas.configure(width=grid.width * size, height=grid.height * size)
+        self._game = None
 
     def cell_at(self, x: int, y: int, grid: Grid) -> int | None:
         """Map a canvas position to a cell.
@@ -67,51 +80,74 @@ class BoardView:
         odds: ProbabilityResult | None,
         highlight: Explanation | None,
     ) -> None:
-        """Redraw every cell, then the highlight.
+        """Bring the canvas up to date, then redraw the highlight.
+
+        Each cell keeps one rectangle and one text item. Only cells whose
+        appearance changed are reconfigured; everything is rebuilt only
+        for a new game or a new grid.
 
         Args:
             game: Game to draw.
             odds: Probabilities to overlay on hidden cells, if any.
             highlight: Deduction to outline, if any.
         """
-        theme, canvas, size = self.theme, self.canvas, self.cell_size
+        if game is not self._game or len(self._items) != game.grid.size:
+            self._rebuild(game)
+        canvas = self.canvas
+        for cell, look in enumerate(self._looks(game, odds)):
+            if look == self._shown[cell]:
+                continue
+            fill, text, color, font = look
+            rect, label = self._items[cell]
+            canvas.itemconfigure(rect, fill=fill)
+            canvas.itemconfigure(label, text=text, fill=color, font=font)
+            self._shown[cell] = look
+        canvas.delete(HIGHLIGHT_TAG)
+        if highlight is not None:
+            self.draw_highlight(highlight, game.grid)
+
+    def _rebuild(self, game: Game) -> None:
+        # One rectangle and one (initially empty) text item per cell.
+        canvas, size, theme = self.canvas, self.cell_size, self.theme
         canvas.delete("all")
-        board = game.board
-        show_mines = game.finished and board is not None
-        exact = odds is not None and odds.status is ProbabilityStatus.EXACT
+        self.full_redraws += 1
+        self._game = game
+        self._items = []
         for cell in game.grid.cells():
             x, y = game.grid.coords(cell)
             x1, y1 = x * size, y * size
-            opened = cell in game.revealed
-            fill = theme.opened if opened else theme.hidden
-            if cell == game.exploded:
-                fill = theme.mine
-            canvas.create_rectangle(
-                x1, y1, x1 + size, y1 + size, fill=fill, outline=theme.outline
+            rect = canvas.create_rectangle(
+                x1, y1, x1 + size, y1 + size, fill=theme.hidden, outline=theme.outline
             )
-            center = (x1 + size // 2, y1 + size // 2)
-            if cell in game.flags:
-                canvas.create_text(*center, text="⚑", fill=theme.flag)
+            label = canvas.create_text(x1 + size // 2, y1 + size // 2, text="")
+            self._items.append((rect, label))
+        self._shown = [_BLANK] * game.grid.size
+
+    def _looks(self, game: Game, odds: ProbabilityResult | None) -> list[_Look]:
+        theme = self.theme
+        board = game.board
+        show_mines = game.finished and board is not None
+        exact = odds is not None and odds.status is ProbabilityStatus.EXACT
+        revealed, flags, exploded = game.revealed, game.flags, game.exploded
+        looks: list[_Look] = []
+        for cell in game.grid.cells():
+            opened = cell in revealed
+            fill = theme.opened if opened else theme.hidden
+            if cell == exploded:
+                fill = theme.mine
+            text, color, font = "", theme.text, _CLUE_FONT
+            if cell in flags:
+                text, color = "⚑", theme.flag
             elif show_mines and board is not None and board.is_mine(cell):
-                canvas.create_text(*center, text="●", fill=theme.text)
-            elif opened and game.revealed[cell]:
-                clue = game.revealed[cell]
-                canvas.create_text(
-                    *center,
-                    text=str(clue),
-                    fill=NUMBER_COLORS[clue],
-                    font=("TkDefaultFont", 13, "bold"),
-                )
+                text = "●"
+            elif opened and revealed[cell]:
+                clue = revealed[cell]
+                text, color = str(clue), NUMBER_COLORS[clue]
             elif exact and odds is not None and cell in odds.mine_probability:
                 p = odds.probability(cell)
-                canvas.create_text(
-                    *center,
-                    text=f"{round(p * 100)}",
-                    fill=risk_color(p),
-                    font=("TkDefaultFont", 9),
-                )
-        if highlight is not None:
-            self.draw_highlight(highlight, game.grid)
+                text, color, font = f"{round(p * 100)}", risk_color(p), _ODDS_FONT
+            looks.append((fill, text, color, font))
+        return looks
 
     def draw_highlight(self, item: Explanation, grid: Grid) -> None:
         """Outline a deduction's premises, sources and conclusions.
@@ -137,4 +173,5 @@ class BoardView:
                     (y + 1) * size - 2,
                     outline=color,
                     width=width,
+                    tags=HIGHLIGHT_TAG,
                 )
