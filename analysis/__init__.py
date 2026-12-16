@@ -1,6 +1,7 @@
 from solver.probability import entropy
 
 from .explanation import Explanation, cell_name, explain
+from .graph_layout import EdgePath, GraphLayout, NodePlacement, layout_proof_graph
 from .metrics import (
     DEPTH_WEIGHT,
     OVERLAP_WEIGHT,
@@ -20,7 +21,10 @@ __all__ = [
     "SATURATION",
     "TIER_BAND",
     "TIER_WEIGHTS",
+    "EdgePath",
     "Explanation",
+    "GraphLayout",
+    "NodePlacement",
     "ProofEdge",
     "ProofGraph",
     "ProofGraphAnalyzer",
@@ -31,5 +35,6 @@ __all__ = [
     "cell_name",
     "entropy",
     "explain",
+    "layout_proof_graph",
     "proof_metrics",
 ]
