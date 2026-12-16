@@ -57,21 +57,25 @@ python main.py
 
 Run the full CI sequence (docstring audit, `ruff format --check`,
 `ruff check`, `mypy --strict`, `pytest` with 100% statement and branch
-coverage):
+coverage, and the Numba kernel's coverage):
 
 ```bash
 python tools/ci.py
 ```
 
-Tests run in parallel (`pytest -n auto`). On GitHub Actions, lint, type
-checking, the tests on Linux and Windows, the Numba kernel's coverage,
-and a scripted smoke test of the real app (Linux and Windows) run as
-separate parallel jobs. Run the UI smoke test locally (a window appears
-briefly):
+Or one stage at a time: `lint`, `types`, `tests`, `kernel`, `smoke` (the
+scripted UI smoke test; a window appears briefly) or `warm` (compile the
+Numba kernels). Extra arguments go to pytest:
 
 ```bash
-python tools/ui_smoke.py
+python tools/ci.py tests -k golden
 ```
+
+`tools/ci.py` is the only place the steps are defined: on GitHub Actions
+each parallel job (lint, type checking, tests on Linux and Windows, the
+kernel coverage run, and the UI smoke test on Linux and Windows) runs one
+of its stages. Tests run in parallel with work stealing
+(`pytest -n auto --dist worksteal`).
 
 Board generation uses Numba-compiled scoring and, in the app, up to 4
 worker processes for its reseed attempts. Results are identical to
