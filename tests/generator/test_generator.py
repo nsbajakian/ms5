@@ -13,6 +13,7 @@ from generator import (
     Generator,
     Level,
 )
+from generator.generate import Backend
 from proof import ProofChecker
 from solver import Oracle, Solver, Tier
 
@@ -132,14 +133,16 @@ def test_expert_and_master_generation(level: Level) -> None:
         assert max(s.tier for s in result.proof.steps) == request.difficulty.max_tier
 
 
-def test_parallel_generation_is_identical_to_sequential() -> None:
+@pytest.mark.parametrize("backend", ["process", "thread"])
+def test_parallel_generation_is_identical_to_sequential(backend: Backend) -> None:
     # Advanced seed 4 needs three reseeds, so with two workers the winning
     # attempt arrives in a later batch and earlier attempts must be skipped
     # in order; seed 1 succeeds on the first attempt while others run.
     requests = [_request(Level.ADVANCED, 4), _request(Level.ADVANCED, 1)]
     sequential = [Generator().generate(r) for r in requests]
-    with Generator(workers=2) as parallel:
+    with Generator(workers=2, backend=backend) as parallel:
         assert parallel.workers == 2
+        assert parallel.backend == backend
         parallel.start()
         results = [parallel.generate(r) for r in requests]
     assert results[0].stats.reseeds == 3
@@ -167,6 +170,8 @@ def test_parallel_generation_failure_and_lifecycle() -> None:
     sequential.close()
     with pytest.raises(ValueError, match="workers"):
         Generator(workers=0)
+    with pytest.raises(ValueError, match="backend"):
+        Generator(backend="fibers")  # type: ignore[arg-type]
 
 
 def test_worker_warm_up_and_attempts_run_in_process() -> None:
