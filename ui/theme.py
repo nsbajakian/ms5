@@ -1,0 +1,50 @@
+"""Colours and fonts shared by every UI component."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+NUMBER_COLORS = {
+    1: "#6CA6FF",
+    2: "#6FCF7F",
+    3: "#FF7A7A",
+    4: "#B48CFF",
+    5: "#FFB347",
+    6: "#4FD1C5",
+    7: "#E6E6E6",
+    8: "#A0A0A0",
+}
+
+# Outline colour and width per highlight layer, drawn in this order.
+HIGHLIGHT_PREMISE = ("#E0C341", 1)
+HIGHLIGHT_SOURCE = ("#6CA6FF", 2)
+HIGHLIGHT_SAFE = ("#6FCF7F", 3)
+HIGHLIGHT_MINE = ("#FF5C5C", 3)
+
+
+@dataclass(frozen=True, slots=True)
+class Theme:
+    """Window title and colours."""
+
+    title: str = "Minesweeper"
+    background: str = "#101114"
+    hidden: str = "#1A1D22"
+    opened: str = "#262A31"
+    outline: str = "#333840"
+    text: str = "#E6E6E6"
+    flag: str = "#FFB347"
+    mine: str = "#FF5C5C"
+
+
+def risk_color(probability: float) -> str:
+    """Blend from green (safe) to red (mine).
+
+    Args:
+        probability: Mine probability in [0, 1].
+
+    Returns:
+        Hex colour.
+    """
+    red = int(80 + 175 * probability)
+    green = int(80 + 175 * (1 - probability))
+    return f"#{red:02X}{green:02X}60"
