@@ -83,3 +83,24 @@ def test_restored_games_never_generate() -> None:
     game = loads(dumps(_started(), 101.0), now=0.0)
     with pytest.raises(AssertionError):
         game._factory(0)
+
+
+def test_round_trip_keeps_difficulty_maxima() -> None:
+    game = _started(Level.INTERMEDIATE, seed=2)
+    data = json.loads(dumps(game, 101.0))
+    assert data["request"]["difficulty"]["max_top_steps"] == 7
+    assert data["request"]["difficulty"]["max_overlap"] == 1
+    restored = loads(json.dumps(data), now=0.0)
+    assert restored.board == game.board
+    original, generated = game.generated, restored.generated
+    assert original is not None and generated is not None
+    assert generated.request.difficulty == original.request.difficulty
+
+
+def test_saves_without_maxima_omit_them() -> None:
+    data = json.loads(dumps(_started(), 101.0))
+    assert set(data["request"]["difficulty"]) == {
+        "max_tier",
+        "min_top_steps",
+        "min_overlap",
+    }
