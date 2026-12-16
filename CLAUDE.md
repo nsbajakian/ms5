@@ -53,6 +53,7 @@ The roadmap R0–R9 is complete. Of the improvement list, these are on
 | 13 | Release builds |
 | 14 | Mutation tests |
 | 15 | Load timer and Cmd+Q shutdown |
+| 16 | Replay analysis (move history in saves, `game/replay.py`, `ui/replay_window.py`) |
 
 Remaining:
 - **#8, generator internals:**

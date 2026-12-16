@@ -21,6 +21,14 @@ HIGHLIGHT_SOURCE = ("#6CA6FF", 2)
 HIGHLIGHT_SAFE = ("#6FCF7F", 3)
 HIGHLIGHT_MINE = ("#FF5C5C", 3)
 
+# Replay window: outline colour per kind of move, and the arrow to the
+# move that should have been played.
+REPLAY_OPENING = "#6CA6FF"
+REPLAY_FORCED = "#6FCF7F"
+REPLAY_GUESS = "#FFB347"
+REPLAY_FATAL = "#FF5C5C"
+REPLAY_ARROW = "#6FCF7F"
+
 
 @dataclass(frozen=True, slots=True)
 class Theme:

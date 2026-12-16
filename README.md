@@ -52,6 +52,7 @@ python main.py
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
+| Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play |
 | Proof as a dependency graph (click a step to show it) | Assist > Proof graph…, or Show as graph in the proof window |
 | Keyboard cursor | Arrow keys (the first press shows it; moving the mouse hides it) |
 | Open or chord the cursor cell | Space or Enter |

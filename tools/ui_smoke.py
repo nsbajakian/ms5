@@ -2,7 +2,8 @@
 
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
-the proof window, save/load including error paths, and statistics. Prints each
+the proof window, save/load including error paths, statistics and the
+replay analysis window. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -24,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.replay_window import ReplayWindow
 
 TIMEOUT_MS = 180_000
 
@@ -40,6 +42,7 @@ class Smoke:
         self.before_tamper: dict[int, int] = {}
         self.started = 0.0
         self.saved_elapsed = 0.0
+        self.replay: ReplayWindow | None = None
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -377,11 +380,27 @@ def build_steps(smoke: Smoke) -> None:
         window.destroy()
 
     def lose() -> None:
+        from ui.app import REPLAY_LABEL
+
         board = app.game.board
         assert board is not None
+        menu = app._assist_menu
+        smoke.check(
+            "replay is refused while the game is in progress",
+            app.show_replay() is None
+            and "give away" in smoke.panel()
+            and menu.entrycget(REPLAY_LABEL, "state") == "disabled",
+            smoke.panel(),
+        )
         app.on_left(smoke.event(min(board.mines)))
         app.root.update_idletasks()
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
+        smoke.check(
+            "replay menu entry is enabled after the game",
+            menu.entrycget(REPLAY_LABEL, "state") == "normal",
+        )
+        smoke.replay = app.show_replay()
+        smoke.check("replay window opens after a loss", smoke.replay is not None)
         smoke.check(
             "restart button shown after a loss",
             bool(app.restart_button.winfo_ismapped()),
@@ -399,6 +418,61 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "the loss is counted", app.stats.stats.level(Level.BEGINNER).lost == 1
         )
+
+    def replay_checks() -> None:
+        window = smoke.replay
+        assert window is not None
+        if not window.done:
+            # The analysis runs in a thread; try again shortly.
+            smoke.steps.insert(0, replay_checks)
+            return
+        moves = window.state.moves
+        smoke.check(
+            "replay analysed every move without error",
+            window.failure is None and len(window.analyses) == len(moves),
+            window.failure,
+        )
+        window.go(window.state.length - 1)
+        window.window.update_idletasks()
+        last = window.analyses[-1]
+        canvas = window.board_view.canvas
+        arrows = [
+            i for i in canvas.find_withtag("replay") if str(canvas.type(i)) == "line"
+        ]
+        smoke.check(
+            "the losing move is a guess with a 'should have played' arrow",
+            last.verdict.value == "guess"
+            and last.suggestion is not None
+            and len(arrows) == 1,
+            f"{last.verdict.value}, {len(arrows)} arrow(s)",
+        )
+        text = window.panel.get("1.0", "end")
+        smoke.check(
+            "replay explains the safe alternative",
+            "You should have played" in text and "It was a mine." in text,
+            text.strip(),
+        )
+        window.go(window.state.length)
+        text = window.panel.get("1.0", "end")
+        smoke.check(
+            "replay ends with a summary",
+            "End of the game." in text and "ended on move" in text,
+            text.strip(),
+        )
+        window.go(0)
+        window.show_probability.set(True)
+        window.refresh()
+        window.toggle_play()
+        window.toggle_play()
+        smoke.check(
+            "replay board can show probabilities and play",
+            window.board_view.canvas.winfo_exists() == 1,
+        )
+        thread = window._thread
+        window.window.destroy()
+        app.root.update()
+        thread.join(2.0)
+        smoke.check("replay thread stops with the window", not thread.is_alive())
 
     def expert_size() -> None:
         grid = app.game.grid
@@ -475,6 +549,7 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         lose,
+        replay_checks,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,

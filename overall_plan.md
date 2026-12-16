@@ -433,7 +433,15 @@ draws and forwards input.
   Replays the published proof.
 - **Save / load.** JSON holding size, mines, layout, revealed, flags,
   elapsed time, difficulty, seed and a proof hash. Loading checks the
-  proof hash against the regenerated proof.
+  proof hash against the regenerated proof. Saves also hold the move
+  history (an optional `moves` key, so older saves still load).
+- **Replay analysis.** After a game ends, step through it move by move.
+  Each move is judged on what the player could see: provably safe
+  (forced), or a guess with its mine probability. For a guess with a
+  provably safe alternative, an arrow points at the move to play and the
+  deduction is explained. The analysis runs in a background thread. It
+  is refused while a game is in progress, because it would act as a
+  hint.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
@@ -765,6 +773,12 @@ Decisions made during implementation that depart from the plan above
   on Windows and Ubuntu instead of being run by hand.
 - **The docstring audit skips private classes and nested functions,**
   in line with the existing exemption for private helpers.
+- **Move history is recorded by `Game` and saved as `moves`.** Each
+  move stores the cells it asked to open and the cells it actually
+  opened, so a replay does not depend on flags. A save without `moves`
+  loads but cannot be replayed, and a game continued from one never
+  writes a partial history. The golden save gained a `moves` key; the
+  golden boards and proofs are unchanged.
 
 ---
 

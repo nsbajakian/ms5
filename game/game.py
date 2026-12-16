@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from types import MappingProxyType
@@ -9,6 +9,8 @@ from analysis import Explanation, explain
 from board import Board, Grid
 from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
 from solver import KnowledgeState, ProofStep, Solver
+
+from .moves import Move, MoveKind
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -64,6 +66,9 @@ class Game:
         self._started_at: float | None = None
         self._ended_at: float | None = None
         self._solver = Solver()
+        self._moves: list[Move] = []
+        # False once moves were played that the record does not cover.
+        self._complete = True
 
     @classmethod
     def for_level(
@@ -107,6 +112,7 @@ class Game:
         exploded: int | None,
         started_at: float,
         now: float,
+        moves: Sequence[Move] = (),
     ) -> Game:
         """Rebuild a game in progress from saved state.
 
@@ -118,6 +124,7 @@ class Game:
             exploded: Mine that ended a lost game.
             started_at: Start time on the caller's clock.
             now: Current time; a finished game ends here.
+            moves: Recorded moves; empty for a save without a history.
 
         Returns:
             Restored game.
@@ -137,6 +144,7 @@ class Game:
             exploded is not None and not board.is_mine(exploded)
         ):
             raise ValueError("Saved loss does not match the board")
+        _check_moves(moves, revealed, exploded)
 
         def no_new_boards(click: int) -> GeneratedBoard:
             raise AssertionError("A restored game never generates")
@@ -149,6 +157,8 @@ class Game:
         game._exploded = exploded
         game._started_at = started_at
         game._ended_at = now if game.finished else None
+        game._moves = list(moves)
+        game._complete = bool(moves)
         return game
 
     @property
@@ -232,6 +242,27 @@ class Game:
         """
         return self._status in (GameStatus.WON, GameStatus.LOST)
 
+    @property
+    def moves(self) -> tuple[Move, ...]:
+        """Return the moves played so far, oldest first.
+
+        Returns:
+            Recorded moves.
+        """
+        return tuple(self._moves)
+
+    @property
+    def replayable(self) -> bool:
+        """Report whether the record covers every opened cell.
+
+        False for a game loaded from a save that has no history, even
+        after more moves are played.
+
+        Returns:
+            True when the game has a complete, non-empty move record.
+        """
+        return self._complete and bool(self._moves)
+
     def elapsed(self, now: float) -> float:
         """Return seconds played.
 
@@ -283,7 +314,7 @@ class Game:
             self._generated = self._factory(cell)
             self._started_at = now
             self._status = GameStatus.PLAYING
-        return self._open(self._generated.board, (cell,), now)
+        return self._open(self._generated.board, MoveKind.REVEAL, cell, [cell], now)
 
     def chord(self, cell: int, now: float) -> frozenset[int]:
         """Open the unflagged neighbours of a satisfied number.
@@ -304,7 +335,7 @@ class Game:
         targets = [
             n for n in neighbors if n not in self._flags and n not in self._revealed
         ]
-        return self._open(generated.board, targets, now)
+        return self._open(generated.board, MoveKind.CHORD, cell, targets, now)
 
     def toggle_flag(self, cell: int) -> bool:
         """Flag or unflag an unopened cell.
@@ -357,7 +388,8 @@ class Game:
             return hint
         self._flags |= hint.step.mines
         self._flags -= hint.step.safe
-        self._open(generated.board, sorted(hint.step.safe), now)
+        safe = sorted(hint.step.safe)
+        self._open(generated.board, MoveKind.AUTO, min(safe, default=-1), safe, now)
         return hint
 
     def knowledge(self) -> KnowledgeState:
@@ -369,26 +401,58 @@ class Game:
         return KnowledgeState(self._grid, self._mine_total, self._revealed)
 
     def _open(
-        self, board: Board, cells: tuple[int, ...] | list[int], now: float
+        self, board: Board, kind: MoveKind, cell: int, targets: list[int], now: float
     ) -> frozenset[int]:
-        opened: set[int] = set()
-        stack = list(cells)
+        opened: list[int] = []
+        exploded: int | None = None
+        stack = list(targets)
         while stack:
-            cell = stack.pop()
-            if cell in self._revealed or cell in self._flags:
+            current = stack.pop()
+            if current in self._revealed or current in self._flags:
                 continue
-            if board.is_mine(cell):
+            if board.is_mine(current):
                 self._status = GameStatus.LOST
-                self._exploded = cell
+                self._exploded = exploded = current
                 self._ended_at = now
-                return frozenset(opened)
-            clue = board.clue(cell)
-            self._revealed[cell] = clue
-            opened.add(cell)
+                break
+            clue = board.clue(current)
+            self._revealed[current] = clue
+            opened.append(current)
             if clue == 0:
-                stack.extend(self._grid.neighbors(cell))
-        if len(self._revealed) == self._grid.size - board.mine_count:
+                stack.extend(self._grid.neighbors(current))
+        if targets:
+            self._moves.append(
+                Move(kind, cell, tuple(targets), tuple(opened), exploded)
+            )
+        if (
+            exploded is None
+            and len(self._revealed) == self._grid.size - board.mine_count
+        ):
             self._status = GameStatus.WON
             self._ended_at = now
             self._flags = set(board.mines)
         return frozenset(opened)
+
+
+def _check_moves(
+    moves: Sequence[Move], revealed: Sequence[int], exploded: int | None
+) -> None:
+    """Check that saved moves reproduce the saved position.
+
+    Args:
+        moves: Recorded moves; none means the save has no history.
+        revealed: Saved opened cells.
+        exploded: Saved exploded mine, if any.
+
+    Raises:
+        ValueError: The moves open other cells than ``revealed``, open a
+            cell twice, or disagree with the saved loss.
+    """
+    if not moves:
+        return
+    opened = [c for move in moves for c in move.opened]
+    if len(opened) != len(set(opened)) or set(opened) != set(revealed):
+        raise ValueError("Saved moves do not match the opened cells")
+    blasts = [move.exploded for move in moves if move.exploded is not None]
+    if blasts != ([] if exploded is None else [exploded]):
+        raise ValueError("Saved moves do not match the loss")

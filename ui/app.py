@@ -27,6 +27,7 @@ from .board_view import CELL, BoardView
 from .files import FileActions
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
+from .replay_window import ReplayWindow
 from .scaling import (
     DEFAULT_ZOOM,
     ZOOM_LEVELS,
@@ -41,6 +42,7 @@ from .theme import Theme
 
 __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
 
+REPLAY_LABEL = "Replay analysis…"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 POLL_MS = 30
@@ -227,6 +229,11 @@ class App:
         assist.add_command(label="Auto play (Shift+A)", command=self.toggle_autoplay)
         assist.add_command(label="Show proof…", command=self.show_proof)
         assist.add_command(label="Proof graph…", command=self.show_proof_graph)
+        # Enabled only once the game is over, so it cannot give hints.
+        assist.add_command(
+            label=REPLAY_LABEL, command=self.show_replay, state="disabled"
+        )
+        self._assist_menu = assist
         menubar.add_cascade(label="Assist", menu=assist)
         view = tk.Menu(menubar, tearoff=False)
         view.add_command(
@@ -322,6 +329,35 @@ class App:
             return None
         return ProofGraphWindow(
             self.root, self.theme, self.game.grid, generated.proof, self.assist.show
+        )
+
+    def show_replay(self) -> ReplayWindow | None:
+        """Open the replay analysis of the finished game.
+
+        Refused while the game is in progress, because the analysis would
+        give away the solution.
+
+        Returns:
+            The replay window, or None when replay is not available.
+        """
+        if not self.game.finished:
+            self.say(
+                "Replay analysis opens when the game is over: "
+                "before that it would give away the solution."
+            )
+            return None
+        if not self.game.replayable:
+            self.say(
+                "This game has no recorded moves to replay: "
+                "it was loaded from a save made before moves were kept."
+            )
+            return None
+        return ReplayWindow(self.root, self.theme, self.game, self.board_view.cell_size)
+
+    def _sync_replay_menu(self) -> None:
+        ready = self.game.finished and self.game.replayable
+        self._assist_menu.entryconfigure(
+            REPLAY_LABEL, state="normal" if ready else "disabled"
         )
 
     def save_dialog(self) -> None:
@@ -624,6 +660,7 @@ class App:
             self.notice = f"  New best time! {record.seconds:.1f} s"
         self.status_bar.show(self.game, now)
         self.status_bar.append(self.notice)
+        self._sync_replay_menu()
         if odds is not None and odds.status is not ProbabilityStatus.EXACT:
             self.status_bar.append("  (probabilities unavailable)")
 

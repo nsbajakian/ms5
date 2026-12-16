@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import tkinter as tk
+from collections.abc import Mapping
+from typing import Protocol
 
 from analysis import Explanation
-from board import Grid
-from game import Game
+from board import Board, Grid
 from solver import ProbabilityResult, ProbabilityStatus
 
 from .scaling import BASE_CELL, number_font, small_font, symbol_font
@@ -31,6 +32,34 @@ _Look = tuple[str, str, str, _Font]
 _BLANK: _Look = ("", "", "", ("", 0))
 
 
+class BoardState(Protocol):
+    """What the canvas needs to draw a position: a game, or a replay."""
+
+    @property
+    def grid(self) -> Grid:
+        """Return the board geometry."""
+
+    @property
+    def board(self) -> Board | None:
+        """Return the board once it exists."""
+
+    @property
+    def revealed(self) -> Mapping[int, int]:
+        """Return the clue of each opened cell."""
+
+    @property
+    def flags(self) -> frozenset[int]:
+        """Return the flagged cells."""
+
+    @property
+    def exploded(self) -> int | None:
+        """Return the mine that ended the game, if any."""
+
+    @property
+    def finished(self) -> bool:
+        """Report whether the game is over, so mines are shown."""
+
+
 class BoardView:
     """Draw a game on a canvas and map pointer positions to cells."""
 
@@ -49,7 +78,7 @@ class BoardView:
         self.canvas = tk.Canvas(parent, bg=theme.background, highlightthickness=0)
         self.canvas.pack(padx=8, pady=(0, 4))
         # Canvas items and the appearance last drawn, per cell.
-        self._game: Game | None = None
+        self._game: BoardState | None = None
         self._items: list[tuple[int, int]] = []
         self._shown: list[_Look] = []
         self.full_redraws = 0
@@ -90,7 +119,7 @@ class BoardView:
 
     def draw(
         self,
-        game: Game,
+        game: BoardState,
         odds: ProbabilityResult | None,
         highlight: Explanation | None,
     ) -> None:
@@ -121,7 +150,7 @@ class BoardView:
             self.draw_highlight(highlight, game.grid)
         self.draw_cursor(game.grid)
 
-    def _rebuild(self, game: Game) -> None:
+    def _rebuild(self, game: BoardState) -> None:
         # One rectangle and one (initially empty) text item per cell.
         canvas, size, theme = self.canvas, self.cell_size, self.theme
         canvas.delete("all")
@@ -138,7 +167,7 @@ class BoardView:
             self._items.append((rect, label))
         self._shown = [_BLANK] * game.grid.size
 
-    def _looks(self, game: Game, odds: ProbabilityResult | None) -> list[_Look]:
+    def _looks(self, game: BoardState, odds: ProbabilityResult | None) -> list[_Look]:
         theme, size = self.theme, self.cell_size
         clue_font, odds_font, symbol = (
             number_font(size),

@@ -11,6 +11,7 @@ from proof import proof_digest
 from solver import Tier
 
 from .game import Game, GameStatus
+from .moves import move_from_json, move_to_json
 
 FORMAT_VERSION = 1
 
@@ -66,6 +67,10 @@ def dumps(game: Game, now: float) -> str:
         "exploded": game.exploded,
         "elapsed": game.elapsed(now),
     }
+    # Written only with a complete history, so older saves still load
+    # and a game continued from one never saves a partial record.
+    if game.replayable:
+        data["moves"] = [move_to_json(move) for move in game.moves]
     return json.dumps(data, indent=1)
 
 
@@ -118,6 +123,10 @@ def loads(text: str, now: float, generator: Generator | None = None) -> Game:
             exploded=data["exploded"],
             started_at=now - float(data["elapsed"]),
             now=now,
+            moves=[
+                move_from_json(m, generated.board.grid.size)
+                for m in data.get("moves", [])
+            ],
         )
     except (KeyError, TypeError, ValueError) as error:
         if isinstance(error, SaveError):
