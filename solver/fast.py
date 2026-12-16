@@ -38,7 +38,8 @@ MINE = 3
 
 
 def _jit[F: Callable[..., Any]](func: F) -> F:
-    return cast(F, numba.njit(cache=True)(func))
+    # nogil: scoring releases the GIL, so attempts can run on threads.
+    return cast(F, numba.njit(cache=True, nogil=True)(func))
 
 
 @_jit

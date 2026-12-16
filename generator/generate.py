@@ -5,9 +5,15 @@ import random
 import time
 from collections import deque
 from collections.abc import Iterator
-from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures import (
+    Executor,
+    Future,
+    ProcessPoolExecutor,
+    ThreadPoolExecutor,
+)
 from dataclasses import dataclass
 from functools import lru_cache
+from typing import Literal
 
 from analysis import ProofMetrics, proof_metrics
 from board import Board, Grid, OpeningPolicy, protected_cells
@@ -16,6 +22,8 @@ from solver import Oracle, Proof, Solver, Tier
 from solver.fast import FastScore, FastSolver
 
 from .difficulty import Difficulty
+
+Backend = Literal["process", "thread"]
 
 
 class GenerationFailed(RuntimeError):
@@ -139,11 +147,16 @@ def warm_worker() -> None:
 class Generator:
     """Build no-guess boards by solver-guided repair.
 
-    With ``workers > 1``, seeded attempts run in parallel worker
-    processes and the lowest-numbered successful attempt wins, which is
-    exactly what the sequential loop picks: boards, proofs and statistics
-    are identical either way. The pool is created on first use and kept
-    until ``close``.
+    With ``workers > 1``, seeded attempts run in parallel and the
+    lowest-numbered successful attempt wins, which is exactly what the
+    sequential loop picks: boards, proofs and statistics are identical
+    either way. The pool is created on first use and kept until ``close``.
+
+    ``backend="process"`` (the default) runs attempts in worker processes;
+    ``backend="thread"`` runs them on threads, which the GIL-free scoring
+    kernel allows. Threads start almost instantly, but processes are
+    faster once warm because the search loop between kernel calls is
+    Python and holds the GIL.
     """
 
     def __init__(
@@ -152,6 +165,7 @@ class Generator:
         max_reseeds: int = 50,
         moves_per_round: int = 12,
         workers: int = 1,
+        backend: Backend = "process",
     ) -> None:
         """Initialize the generator.
 
@@ -160,18 +174,24 @@ class Generator:
             max_reseeds: Fresh layouts tried before giving up.
             moves_per_round: Candidate moves tried before taking a
                 sideways move.
-            workers: Worker processes for parallel attempts; 1 runs
+            workers: Parallel workers for attempts; 1 runs
                 everything in this process.
+            backend: ``"process"`` runs attempts in worker processes;
+                ``"thread"`` runs them on threads in this process (the
+                scoring kernel releases the GIL, the search loop does not).
 
         Raises:
-            ValueError: ``workers`` is below 1.
+            ValueError: ``workers`` is below 1, or ``backend`` is unknown.
         """
         if workers < 1:
             raise ValueError("workers must be at least 1")
+        if backend not in ("process", "thread"):
+            raise ValueError(f"Unknown backend {backend!r}")
+        self._backend: Backend = backend
         self._settings = SearchSettings(repair_factor, moves_per_round)
         self._max_reseeds = max_reseeds
         self._workers = workers
-        self._pool: ProcessPoolExecutor | None = None
+        self._pool: Executor | None = None
         self._checker = ProofChecker()
 
     @property
@@ -212,15 +232,29 @@ class Generator:
         """
         self.close()
 
-    def _ensure_pool(self) -> ProcessPoolExecutor | None:
+    @property
+    def backend(self) -> Backend:
+        """Return how parallel attempts run.
+
+        Returns:
+            ``"process"`` or ``"thread"``.
+        """
+        return self._backend
+
+    def _ensure_pool(self) -> Executor | None:
         if self._workers == 1:
             return None
         if self._pool is None:
-            self._pool = ProcessPoolExecutor(
-                max_workers=self._workers,
-                mp_context=multiprocessing.get_context("spawn"),
-                initializer=warm_worker,
-            )
+            if self._backend == "thread":
+                self._pool = ThreadPoolExecutor(
+                    max_workers=self._workers, initializer=warm_worker
+                )
+            else:
+                self._pool = ProcessPoolExecutor(
+                    max_workers=self._workers,
+                    mp_context=multiprocessing.get_context("spawn"),
+                    initializer=warm_worker,
+                )
         return self._pool
 
     def generate(self, request: GenerationRequest) -> GeneratedBoard:
