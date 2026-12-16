@@ -52,6 +52,7 @@ python main.py
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
+| Proof as a dependency graph (click a step to show it) | Assist > Proof graph…, or Show as graph in the proof window |
 
 ## Download / build
 

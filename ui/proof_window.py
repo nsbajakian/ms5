@@ -9,6 +9,7 @@ from analysis import Explanation, explain
 from board import Grid
 from solver import Proof
 
+from .proof_graph import ProofGraphWindow
 from .theme import Theme
 
 
@@ -51,6 +52,11 @@ def open_proof_window(
             "end",
             f"{index:>3}. T{step.tier} {item.rule.value:<8} decides {decided} cell(s)",
         )
+    tk.Button(
+        window,
+        text="Show as graph",
+        command=lambda: ProofGraphWindow(root, theme, grid, proof, on_select),
+    ).pack(anchor="w", padx=8, pady=(8, 0))
     listbox.pack(fill="both", expand=True, padx=8, pady=8)
 
     def selected(_event: object) -> None:

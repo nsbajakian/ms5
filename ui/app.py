@@ -25,6 +25,7 @@ from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 from .assist import Assistant
 from .board_view import CELL, BoardView
 from .files import FileActions
+from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
 from .status_bar import StatusBar
 from .theme import Theme
@@ -191,6 +192,7 @@ class App:
         assist.add_command(label="Auto step (A)", command=self.auto_step)
         assist.add_command(label="Auto play (Shift+A)", command=self.toggle_autoplay)
         assist.add_command(label="Show proof…", command=self.show_proof)
+        assist.add_command(label="Proof graph…", command=self.show_proof_graph)
         menubar.add_cascade(label="Assist", menu=assist)
         self.root.bind("<h>", lambda _e: self.show_hint())
         self.root.bind("<a>", lambda _e: self.auto_step())
@@ -230,6 +232,20 @@ class App:
             self.say("Start a game first: the board is generated on the first click.")
             return
         open_proof_window(
+            self.root, self.theme, self.game.grid, generated.proof, self.assist.show
+        )
+
+    def show_proof_graph(self) -> ProofGraphWindow | None:
+        """Open a window drawing the published proof as a dependency graph.
+
+        Returns:
+            The graph window, or None before the first click.
+        """
+        generated = self.game.generated
+        if generated is None:
+            self.say("Start a game first: the board is generated on the first click.")
+            return None
+        return ProofGraphWindow(
             self.root, self.theme, self.game.grid, generated.proof, self.assist.show
         )
 

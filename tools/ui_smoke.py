@@ -276,6 +276,43 @@ def build_steps(smoke: Smoke) -> None:
         app.show_hint()
         smoke.check("expert hint available", app.highlight is not None)
 
+    def expert_graph() -> None:
+        while not app.game.finished:
+            app.game.auto_step(time.monotonic())
+        smoke.check("expert game auto-solved", app.game.status is GameStatus.WON)
+        app.draw()
+        app.highlight = None
+        windows = len(
+            [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)]
+        )
+        graph = app.show_proof_graph()
+        after = len(
+            [w for w in app.root.winfo_children() if isinstance(w, tk.Toplevel)]
+        )
+        smoke.check(
+            "proof graph window opens", graph is not None and after == windows + 1
+        )
+        if graph is None:
+            return
+        generated = app.game.generated
+        assert generated is not None
+        smoke.check(
+            "graph has one node per proof step",
+            graph.node_count == generated.proof.step_count,
+            graph.node_count,
+        )
+        last = graph.node_count - 1
+        graph.select(last)
+        smoke.check(
+            "clicking a graph node sets the highlight",
+            app.highlight is not None
+            and app.highlight.safe | app.highlight.mines
+            == generated.proof.steps[last].conclusions,
+        )
+        smoke.check("the step is explained", bool(smoke.panel()))
+        graph.zoom(1.5)
+        smoke.check("graph zooms", graph.canvas.bbox("all") is not None)
+
     smoke.steps = [
         workers,
         save_before_start,
@@ -296,6 +333,7 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,
+        expert_graph,
     ]
 
 
