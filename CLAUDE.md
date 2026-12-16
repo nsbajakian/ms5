@@ -1,4 +1,4 @@
-# ms4: notes for Claude
+# ms5: notes for Claude
 
 No-guess, proof-certified Minesweeper in Python. See `README.md` for
 usage and `overall_plan.md` for the design, roadmap status and
