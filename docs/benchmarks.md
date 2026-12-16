@@ -39,6 +39,7 @@ only the time differs.
 | master | 1 | 13 | 49 | 108 |
 | master | 4 | 15 | 36 | 108 |
 
-Parallel attempts help only boards that need reseeds, so they cut the
-p95 by about a quarter to a third and leave the median and small boards
-unchanged (within noise).
+Parallel attempts help most on boards that need reseeds. They cut the
+p95 by about a quarter to a third, and Expert's median improves from
+39 ms to 31 ms because about half of Expert boards need a reseed (mean
+1.14). Master's median and the small boards stay within noise.

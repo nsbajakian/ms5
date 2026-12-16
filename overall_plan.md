@@ -760,7 +760,8 @@ steps per tier are in [docs/benchmarks.md](docs/benchmarks.md).
 cache; later boards are unaffected. No generation failed.
 
 With 4 workers, Expert p95 is 64 ms (from 95 ms) and Master p95 is
-36 ms (from 49 ms); medians are unchanged within noise.
+36 ms (from 49 ms). Expert's median also improves, from 39 ms to
+31 ms; Master's stays within noise (13 ms to 15 ms).
 
 ---
 
