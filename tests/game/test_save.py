@@ -104,3 +104,31 @@ def test_saves_without_maxima_omit_them() -> None:
         "min_top_steps",
         "min_overlap",
     }
+
+
+def test_loading_time_does_not_count_as_play() -> None:
+    game = _started()
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    game.toggle_flag(hidden)
+    text = dumps(game, 130.0)  # 30 s played
+    restored = loads(text, now=500.0)  # loading started at t=500...
+    restored.resume_clock(500.0, 504.5)  # ...and took 4.5 s
+    assert restored.elapsed(504.5) == pytest.approx(30.0)
+    assert restored.elapsed(510.5) == pytest.approx(36.0)
+
+
+def test_resume_clock_keeps_finished_games_frozen() -> None:
+    lost = _started()
+    assert lost.board is not None
+    lost.reveal(min(lost.board.mines), 110.0)
+    restored = loads(dumps(lost, 200.0), now=300.0)
+    restored.resume_clock(300.0, 302.0)
+    assert restored.elapsed(999.0) == pytest.approx(10.0)
+    with pytest.raises(ValueError, match="before"):
+        restored.resume_clock(5.0, 4.0)
+
+
+def test_resume_clock_before_the_first_click_is_a_no_op() -> None:
+    game = Game.for_level(Level.BEGINNER)
+    game.resume_clock(1.0, 2.0)
+    assert game.elapsed(10.0) == 0.0

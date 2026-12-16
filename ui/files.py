@@ -122,18 +122,21 @@ class FileActions:
         except OSError as error:
             self._say(f"Could not open: {error}")
             return
+        started = time.monotonic()
         self._submit(
-            partial(loads, text, time.monotonic(), self._generator),
+            partial(loads, text, started, self._generator),
             "Loading…",
-            self._loaded,
+            partial(self._loaded, started),
         )
 
-    def _loaded(self, future: Future[Any]) -> None:
+    def _loaded(self, started: float, future: Future[Any]) -> None:
         try:
             game = future.result()
         except SaveError as error:
             self._say(str(error))
             return
         assert isinstance(game, Game) and game.generated is not None
+        # Regenerating the board took time; it does not count as play.
+        game.resume_clock(started, time.monotonic())
         self._install(game)
         self._say("Game loaded.")
