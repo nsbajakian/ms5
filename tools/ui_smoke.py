@@ -49,10 +49,10 @@ class Smoke:
         return self.app.explanation.get("1.0", "end").strip()
 
     def event(self, cell: int) -> tk.Event[tk.Canvas]:
-        from ui.app import CELL
-
+        # Cells scale with the screen's DPI and zoom, so use the live size.
+        size = self.app.board_view.cell_size
         x, y = self.app.game.grid.coords(cell)
-        fake = SimpleNamespace(x=x * CELL + CELL // 2, y=y * CELL + CELL // 2)
+        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
         return cast("tk.Event[tk.Canvas]", fake)
 
     def run(self) -> None:
@@ -121,6 +121,68 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "generator has workers", app.generator.workers >= 1, app.generator.workers
         )
+
+    def scaling() -> None:
+        from ui.scaling import cell_size, fit_cell
+
+        root = app.root
+        grid = app.game.grid
+        screen = (root.winfo_screenwidth(), root.winfo_screenheight())
+        original = float(root.tk.call("tk", "scaling"))
+        try:
+            # 144 DPI (150%): tk scaling is pixels per point.
+            root.tk.call("tk", "scaling", 144 / 72)
+            app.refresh_scaling()
+            expected = fit_cell(
+                cell_size(1.5, app.zoom_index), grid.width, grid.height, screen
+            )
+            smoke.check(
+                "cell size follows a forced 150% scaling",
+                abs(app.dpi - 1.5) < 0.01 and app.board_view.cell_size == expected,
+                f"dpi {app.dpi:.2f}, cell {app.board_view.cell_size}px",
+            )
+            before = app.board_view.cell_size
+            app.zoom_in()
+            bigger = app.board_view.cell_size
+            app.reset_zoom()
+            smoke.check(
+                "zoom in grows cells and reset restores them",
+                bigger >= before and app.board_view.cell_size == before,
+                f"{before} -> {bigger} -> {app.board_view.cell_size}px",
+            )
+        finally:
+            root.tk.call("tk", "scaling", original)
+            app.refresh_scaling()
+
+    def keyboard_start() -> None:
+        app.new_game(Level.BEGINNER)
+        app.move_cursor(1, 0)  # first press shows the cursor
+        shown = app.cursor
+        app.move_cursor(1, 0)
+        smoke.check(
+            "arrow key shows, then moves, the keyboard cursor",
+            shown is not None and app.cursor is not None and app.cursor != shown,
+        )
+        smoke.started = time.perf_counter()
+        app.activate_cursor()
+        smoke.check("Space/Enter opens the cursor cell", app.pending is not None)
+
+    def keyboard_flag() -> None:
+        grid = app.game.grid
+        opened = app.cursor in app.game.revealed
+        smoke.check("keyboard open started the game", opened, app.game.status.value)
+        hidden = next(c for c in grid.cells() if c not in app.game.revealed)
+        # Walk the cursor to a hidden cell with arrow moves, then flag it.
+        while app.cursor != hidden:
+            assert app.cursor is not None
+            x, y = grid.coords(app.cursor)
+            tx, ty = grid.coords(hidden)
+            app.move_cursor((tx > x) - (tx < x), (ty > y) - (ty < y))
+        app.flag_cursor()
+        smoke.check("F flags the cursor cell", hidden in app.game.flags)
+        app.flag_cursor()
+        app.on_motion(smoke.event(hidden))
+        smoke.check("mouse movement hides the cursor", app.cursor is None)
 
     def save_before_start() -> None:
         ok = app.save_to(save)
@@ -267,9 +329,20 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("expert board is 30x16", (grid.width, grid.height) == (30, 16))
         app.show_hint()
         smoke.check("expert hint available", app.highlight is not None)
+        app.root.update_idletasks()
+        size = (app.root.winfo_reqwidth(), app.root.winfo_reqheight())
+        if abs(app.dpi - 1.0) < 0.01:
+            smoke.check(
+                "expert window fits 1366x768 at 100% scaling",
+                size[0] <= 1366 and size[1] <= 768,
+                f"{size[0]}x{size[1]}",
+            )
+        else:
+            print(f"[SKIP] expert fit check needs 100% scaling (dpi {app.dpi:.2f})")
 
     smoke.steps = [
         workers,
+        scaling,
         save_before_start,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
@@ -288,6 +361,8 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,
+        keyboard_start,
+        keyboard_flag,
     ]
 
 

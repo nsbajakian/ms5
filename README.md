@@ -52,6 +52,10 @@ python main.py
 | Hint | H |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
+| Keyboard cursor | Arrow keys (the first press shows it; moving the mouse hides it) |
+| Open or chord the cursor cell | Space or Enter |
+| Flag the cursor cell | F |
+| Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
 
 ## Development
 

@@ -26,6 +26,14 @@ from .assist import Assistant
 from .board_view import CELL, BoardView
 from .files import FileActions
 from .proof_window import open_proof_window
+from .scaling import (
+    DEFAULT_ZOOM,
+    ZOOM_LEVELS,
+    cell_size,
+    dpi_factor,
+    enable_dpi_awareness,
+    fit_cell,
+)
 from .status_bar import StatusBar
 from .theme import Theme
 
@@ -35,6 +43,9 @@ MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 POLL_MS = 30
 TICK_MS = 200
+# Arrow keys move the keyboard cursor; WASD and HJKL would clash with the
+# A (auto step) and H (hint) shortcuts.
+CURSOR_KEYS = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
 
 
 class App:
@@ -47,6 +58,7 @@ class App:
             theme: Optional theme; defaults to the dark theme.
         """
         self.theme = theme or Theme()
+        enable_dpi_awareness()
         self.root = tk.Tk()
         self.root.title(self.theme.title)
         self.root.configure(bg=self.theme.background)
@@ -62,12 +74,17 @@ class App:
         self._pending_done: Callable[[Future[Any]], None] = lambda _f: None
         self.level = Level.INTERMEDIATE
         self.seed = 0
+        self.dpi = dpi_factor(self.root)
+        self.zoom_index = DEFAULT_ZOOM
+        self._pointer_cell: int | None = None
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(
             self.root, self.theme, lambda: self.new_game(self.level)
         )
-        self.board_view = BoardView(self.root, self.theme)
+        self.board_view = BoardView(
+            self.root, self.theme, cell_size(self.dpi, self.zoom_index)
+        )
         self.assist = Assistant(
             self.root,
             self.theme,
@@ -87,6 +104,7 @@ class App:
         right = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
         self.canvas.bind(right, self.on_right)
         self.canvas.bind("<Control-Button-1>", self.on_right)
+        self.canvas.bind("<Motion>", self.on_motion)
 
         self.show_probability = tk.BooleanVar(value=False)
         self.engine = ProbabilityEngine()
@@ -191,6 +209,26 @@ class App:
         assist.add_command(label="Auto play (Shift+A)", command=self.toggle_autoplay)
         assist.add_command(label="Show proof…", command=self.show_proof)
         menubar.add_cascade(label="Assist", menu=assist)
+        view = tk.Menu(menubar, tearoff=False)
+        view.add_command(
+            label="Zoom In", accelerator=f"{MOD_LABEL}++", command=self.zoom_in
+        )
+        view.add_command(
+            label="Zoom Out", accelerator=f"{MOD_LABEL}+-", command=self.zoom_out
+        )
+        view.add_command(
+            label="Actual Size", accelerator=f"{MOD_LABEL}+0", command=self.reset_zoom
+        )
+        menubar.add_cascade(label="View", menu=view)
+        for key in ("plus", "equal"):
+            self.root.bind(f"<{MOD}-{key}>", lambda _e: self.zoom_in())
+        self.root.bind(f"<{MOD}-minus>", lambda _e: self.zoom_out())
+        self.root.bind(f"<{MOD}-Key-0>", lambda _e: self.reset_zoom())
+        for key, (dx, dy) in CURSOR_KEYS.items():
+            self.root.bind(f"<{key}>", partial(self._on_cursor_key, dx, dy))
+        for key in ("space", "Return"):
+            self.root.bind(f"<{key}>", lambda _e: self.activate_cursor())
+        self.root.bind("<f>", lambda _e: self.flag_cursor())
         self.root.bind("<h>", lambda _e: self.show_hint())
         self.root.bind("<a>", lambda _e: self.auto_step())
         self.root.bind("<A>", lambda _e: self.toggle_autoplay())
@@ -283,8 +321,45 @@ class App:
     def _install(self, game: Game) -> None:
         self.game = game
         self.autoplay = False
-        self.board_view.resize(game.grid)
+        self.board_view.cursor = None
+        self._fit_board()
         self.draw()
+
+    # Scaling and zoom.
+
+    def _fit_board(self) -> None:
+        grid = self.game.grid
+        screen = (self.root.winfo_screenwidth(), self.root.winfo_screenheight())
+        wanted = cell_size(self.dpi, self.zoom_index)
+        size = fit_cell(wanted, grid.width, grid.height, screen)
+        self.board_view.set_cell_size(size, grid)
+
+    def set_zoom(self, index: int) -> None:
+        """Set the zoom level and redraw.
+
+        Args:
+            index: Index into the zoom levels; clamped to the valid range.
+        """
+        self.zoom_index = max(0, min(index, len(ZOOM_LEVELS) - 1))
+        self._fit_board()
+        self.draw(keep_highlight=True)
+
+    def zoom_in(self) -> None:
+        """Make cells bigger, up to the largest zoom level."""
+        self.set_zoom(self.zoom_index + 1)
+
+    def zoom_out(self) -> None:
+        """Make cells smaller, down to the smallest zoom level."""
+        self.set_zoom(self.zoom_index - 1)
+
+    def reset_zoom(self) -> None:
+        """Return to 100% zoom."""
+        self.set_zoom(DEFAULT_ZOOM)
+
+    def refresh_scaling(self) -> None:
+        """Re-read the screen's DPI (``tk scaling``) and resize the board."""
+        self.dpi = dpi_factor(self.root)
+        self.set_zoom(self.zoom_index)
 
     def _install_loaded(self, game: Game) -> None:
         self._install(game)
@@ -345,8 +420,20 @@ class App:
         Args:
             event: Mouse event.
         """
+        self._hide_cursor()
         cell = self.cell_at(event)
-        if cell is None or self.pending is not None:
+        if cell is not None:
+            self.open_cell(cell)
+
+    def open_cell(self, cell: int) -> None:
+        """Reveal a cell, or chord it when it is an opened number.
+
+        Ignored while background work is pending.
+
+        Args:
+            cell: Cell id.
+        """
+        if self.pending is not None:
             return
         now = time.monotonic()
         if cell in self.game.revealed:
@@ -368,10 +455,83 @@ class App:
         Args:
             event: Mouse event.
         """
+        self._hide_cursor()
         cell = self.cell_at(event)
-        if cell is not None and self.pending is None:
+        if cell is not None:
+            self.flag_cell(cell)
+
+    def flag_cell(self, cell: int) -> None:
+        """Toggle a flag, unless background work is pending.
+
+        Args:
+            cell: Cell id.
+        """
+        if self.pending is None:
             self.game.toggle_flag(cell)
             self.draw()
+
+    def on_motion(self, event: tk.Event[tk.Canvas]) -> None:
+        """Remember the cell under the pointer and hide the keyboard cursor.
+
+        Args:
+            event: Mouse event.
+        """
+        self._pointer_cell = self.cell_at(event)
+        self._hide_cursor()
+
+    # Keyboard play.
+
+    @property
+    def cursor(self) -> int | None:
+        """Return the keyboard cursor's cell.
+
+        Returns:
+            Cell id, or None while the cursor is hidden.
+        """
+        return self.board_view.cursor
+
+    def _on_cursor_key(self, dx: int, dy: int, _event: object) -> None:
+        self.move_cursor(dx, dy)
+
+    def move_cursor(self, dx: int, dy: int) -> None:
+        """Move the keyboard cursor, showing it first if hidden.
+
+        The first press shows the cursor under the pointer, or in the
+        middle of the board, without moving it.
+
+        Args:
+            dx: Columns to move (negative is left).
+            dy: Rows to move (negative is up).
+        """
+        grid = self.game.grid
+        current = self.board_view.cursor
+        if current is None:
+            if self._pointer_cell is not None and self._pointer_cell < grid.size:
+                start = self._pointer_cell
+            else:
+                start = grid.cell(grid.width // 2, grid.height // 2)
+            self.board_view.cursor = start
+        else:
+            x, y = grid.coords(current)
+            x = max(0, min(grid.width - 1, x + dx))
+            y = max(0, min(grid.height - 1, y + dy))
+            self.board_view.cursor = grid.cell(x, y)
+        self.board_view.draw_cursor(grid)
+
+    def activate_cursor(self) -> None:
+        """Open or chord the cell under the keyboard cursor."""
+        if self.board_view.cursor is not None:
+            self.open_cell(self.board_view.cursor)
+
+    def flag_cursor(self) -> None:
+        """Flag or unflag the cell under the keyboard cursor."""
+        if self.board_view.cursor is not None:
+            self.flag_cell(self.board_view.cursor)
+
+    def _hide_cursor(self) -> None:
+        if self.board_view.cursor is not None:
+            self.board_view.cursor = None
+            self.board_view.draw_cursor(self.game.grid)
 
     # Drawing.
 
