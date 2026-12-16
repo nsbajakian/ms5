@@ -121,7 +121,8 @@ proof/        Independent ProofChecker and proof_digest
               (ProofStep and Proof live in solver/)
 generator/    Solver-guided construction, repairs, difficulty control
 analysis/     Read-only: metrics, proof graph, explanations
-game/         Pure game state: reveal, flag, chord, win/loss, save/load
+game/         Pure game state: reveal, flag, chord, win/loss, save/load;
+              Session, the app's game flow without widgets
 ui/           Tkinter front end (thin; all logic lives in game/)
 analytics/    Benchmarks
 tools/        Docstring audit, benchmark runner
@@ -415,7 +416,11 @@ overlapped almost entirely.
 # Game Features
 
 All game rules live in `game/` as pure, fully tested code. `ui/` only
-draws and forwards input.
+draws and forwards input. The app's game flow is `game.Session`: new
+games, the first click's background generation, saving, loading
+(counted as assisted), the status line and its timer, and the
+best-time notice. `ui.App` passes input to it, polls it while it is
+busy, and resets the view when its game changes.
 
 - **Classic play.** Reveal, flag, chord, restart, win/loss detection,
   mine counter, timer (time supplied by the caller), board presets.

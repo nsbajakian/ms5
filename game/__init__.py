@@ -13,6 +13,7 @@ from .replay import (
     summarize,
 )
 from .save import SaveError, dumps, loads
+from .session import Session, status_line
 from .stats import LevelStats, Outcome, Recorded, Stats, StatsRecorder
 
 __all__ = [
@@ -30,6 +31,7 @@ __all__ = [
     "ReplayBoard",
     "ReplaySummary",
     "SaveError",
+    "Session",
     "Stats",
     "StatsRecorder",
     "Suggestion",
@@ -39,5 +41,6 @@ __all__ = [
     "loads",
     "narrate",
     "narrate_summary",
+    "status_line",
     "summarize",
 ]

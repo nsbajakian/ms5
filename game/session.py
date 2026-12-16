@@ -1,0 +1,294 @@
+"""The app's game flow, kept apart from any widgets so it can be tested.
+
+A ``Session`` owns the current game and its level, statistics recording,
+the notice shown after a record, saving and loading, and the background
+work that generating or loading a board needs. The UI passes input on,
+polls the session while it is busy, and draws what the session holds.
+"""
+
+from __future__ import annotations
+
+import time
+from collections.abc import Callable
+from concurrent.futures import Executor, Future, ThreadPoolExecutor
+from functools import partial
+from pathlib import Path
+from typing import Any
+
+from generator import Generator, Level
+
+from .game import Game, GameStatus
+from .levels import level_for
+from .save import SaveError, dumps, loads
+from .stats import StatsRecorder
+
+GENERATING = "Generating a no-guess board…"
+LOADING = "Loading…"
+STATUS_MESSAGES = {
+    GameStatus.READY: "Click anywhere to start",
+    GameStatus.PLAYING: "",
+    GameStatus.WON: "Solved!",
+    GameStatus.LOST: "Boom.",
+}
+
+
+def status_line(game: Game, now: float) -> str:
+    """Format the mine counter, the timer and the game's status.
+
+    Args:
+        game: Game to describe.
+        now: Current time in seconds.
+
+    Returns:
+        For example ``"Mines  10   Time   42   "``.
+    """
+    seconds = int(game.elapsed(now))
+    message = STATUS_MESSAGES[game.status]
+    return f"Mines {game.mines_left:>3}   Time {seconds:>4}   {message}"
+
+
+class Session:
+    """Run games for the UI: new games, moves, saving, loading, records.
+
+    Generating the first click's board and loading a save run on
+    ``executor`` as background work. While it is pending the session is
+    ``busy``, ignores moves, new games, saves and loads, and the status
+    line shows what it is doing; ``poll`` finishes the work.
+    """
+
+    def __init__(
+        self,
+        generator: Generator,
+        stats: StatsRecorder,
+        *,
+        say: Callable[[str], None] = lambda _text: None,
+        executor: Executor | None = None,
+        clock: Callable[[], float] = time.monotonic,
+        seeds: Callable[[], int] = time.time_ns,
+        level: Level = Level.INTERMEDIATE,
+    ) -> None:
+        """Start a game at ``level``.
+
+        Args:
+            generator: Generator for new and loaded boards.
+            stats: Records finished games.
+            say: Shows a message to the player.
+            executor: Runs background work; one thread if omitted.
+            clock: Monotonic time in seconds.
+            seeds: Seeds for new games.
+            level: Level of the first game.
+        """
+        self.generator = generator
+        self.stats = stats
+        self._say = say
+        self._executor = executor or ThreadPoolExecutor(
+            max_workers=1, thread_name_prefix="session"
+        )
+        self._clock = clock
+        self._seeds = seeds
+        self._pending: Future[Any] | None = None
+        self._pending_done: Callable[[Future[Any]], None] = lambda _f: None
+        self._busy_message = ""
+        self.notice = ""
+        self.level = level
+        self.seed = seeds()
+        self._game = self._new_game(level)
+        self.stats.start(self._game, level)
+
+    @property
+    def game(self) -> Game:
+        """Return the current game.
+
+        Returns:
+            Game; replaced by ``new_game`` and by a successful load.
+        """
+        return self._game
+
+    @property
+    def busy(self) -> bool:
+        """Return whether background work is pending.
+
+        Returns:
+            True from submitting the work until ``poll`` finishes it.
+        """
+        return self._pending is not None
+
+    def new_game(self, level: Level | None = None) -> bool:
+        """Start a fresh game with a new seed, unless busy.
+
+        Args:
+            level: Difficulty level; the current one if omitted.
+
+        Returns:
+            True when a game was started.
+        """
+        if self.busy:
+            return False
+        self.level = level or self.level
+        self.seed = self._seeds()
+        self._install(self._new_game(self.level), self.level)
+        return True
+
+    def open_cell(self, cell: int) -> bool:
+        """Reveal a cell, or chord it when it is an opened number.
+
+        The first click generates the board as background work.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy.
+        """
+        if self.busy:
+            return False
+        now = self._clock()
+        game = self._game
+        if cell in game.revealed:
+            game.chord(cell, now)
+        elif game.status is GameStatus.READY:
+            # Errors (generation failing) surface when ``poll`` finishes.
+            self._submit(partial(game.reveal, cell, now), GENERATING, Future.result)
+        else:
+            game.reveal(cell, now)
+        return True
+
+    def flag_cell(self, cell: int) -> bool:
+        """Toggle a flag, unless busy.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy.
+        """
+        if self.busy:
+            return False
+        self._game.toggle_flag(cell)
+        return True
+
+    def poll(self) -> bool:
+        """Finish background work if it is done.
+
+        Returns:
+            True when work finished on this call.
+        """
+        pending = self._pending
+        if pending is None or not pending.done():
+            return False
+        self._pending = None
+        self._pending_done(pending)
+        return True
+
+    def update(self) -> None:
+        """Record the game if it just ended, noting a new best time."""
+        record = self.stats.update(self._clock())
+        if record is not None and record.new_best:
+            self.notice = f"  New best time! {record.seconds:.1f} s"
+
+    def status_text(self) -> str:
+        """Return the status line, or what the session is busy with.
+
+        The timer in it stops while background work is pending.
+
+        Returns:
+            Counters, timer, status message and any notice.
+        """
+        if self.busy:
+            return self._busy_message
+        return status_line(self._game, self._clock()) + self.notice
+
+    def save(self, path: Path | None) -> bool:
+        """Save the game, telling the player about problems.
+
+        Ignored while busy.
+
+        Args:
+            path: Destination file; None only checks that saving is
+                possible.
+
+        Returns:
+            True when the game was written.
+        """
+        if self.busy:
+            return False
+        try:
+            text = dumps(self._game, self._clock())
+        except SaveError as error:
+            self._say(str(error))
+            return False
+        if path is None:
+            return False
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as error:
+            self._say(f"Could not save: {error}")
+            return False
+        self._say(f"Saved to {path.name}.")
+        return True
+
+    def load(self, path: Path) -> bool:
+        """Load a saved game as background work.
+
+        Loading regenerates and verifies the board; the current game
+        stays until that succeeds. A loaded game counts as assisted.
+
+        Args:
+            path: Save file.
+
+        Returns:
+            True when loading started; False when busy or the file could
+            not be read.
+        """
+        if self.busy:
+            return False
+        try:
+            text = path.read_text(encoding="utf-8")
+        except OSError as error:
+            self._say(f"Could not open: {error}")
+            return False
+        started = self._clock()
+        self._submit(
+            partial(loads, text, started, self.generator),
+            LOADING,
+            partial(self._loaded, started),
+        )
+        return True
+
+    def close(self) -> None:
+        """Cancel background work and shut down the generator's workers."""
+        self._executor.shutdown(wait=False, cancel_futures=True)
+        self.generator.close()
+
+    def _new_game(self, level: Level) -> Game:
+        return Game.for_level(level, seed=self.seed, generator=self.generator)
+
+    def _install(self, game: Game, level: Level | None, loaded: bool = False) -> None:
+        # ``level`` is None for custom-size boards, which are not recorded.
+        self.stats.start(game, level, assisted=loaded)
+        self.notice = ""
+        self._game = game
+
+    def _submit(
+        self,
+        work: Callable[[], Any],
+        message: str,
+        done: Callable[[Future[Any]], None],
+    ) -> None:
+        self._pending = self._executor.submit(work)
+        self._pending_done = done
+        self._busy_message = message
+
+    def _loaded(self, started: float, future: Future[Any]) -> None:
+        try:
+            game = future.result()
+        except SaveError as error:
+            self._say(str(error))
+            return
+        assert isinstance(game, Game) and game.generated is not None
+        # Regenerating the board took time; it does not count as play.
+        game.resume_clock(started, self._clock())
+        level = level_for(game.generated.request)
+        self.level = level or self.level
+        self._install(game, level, loaded=True)
+        self._say("Game loaded.")

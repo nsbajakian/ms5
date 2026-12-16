@@ -9,23 +9,21 @@ from __future__ import annotations
 
 import os
 import sys
-import time
 import tkinter as tk
 from collections.abc import Callable
-from concurrent.futures import Future, ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 from typing import Any
 
 from analysis import Explanation
-from game import Game, GameStatus, StatsRecorder, level_for
+from game import Game, GameStatus, Session, StatsRecorder
 from generator import Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
 from .darkmode import enable_dark_title_bar
-from .files import FileActions
+from .files import ask_open_path, ask_save_path
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
@@ -80,29 +78,24 @@ class App:
         self.root.title(self.theme.title)
         self.root.configure(bg=self.theme.background)
         self.root.resizable(False, False)
-        self.executor = ThreadPoolExecutor(max_workers=1)
         # One shared generator. Its worker processes warm up on a thread
         # of their own; a first click before they are ready generates in
         # this process instead of waiting (the board is the same).
-        self.generator = Generator(workers=default_workers())
-        self.generator.start(background=True)
-        # Background work (first-click generation, loading). While it is
-        # pending, input is ignored; ``_pending_done`` runs on completion.
-        self.pending: Future[Any] | None = None
-        self._pending_done: Callable[[Future[Any]], None] = lambda _f: None
-        self.level = Level.INTERMEDIATE
-        self.seed = 0
+        generator = Generator(workers=default_workers())
+        generator.start(background=True)
+        # The game flow and its background work; this class draws it.
+        self.session = Session(
+            generator, StatsRecorder(stats_path), say=lambda text: self.say(text)
+        )
+        # The game last drawn: a different one resets the view.
+        self._shown: Game | None = None
+        self._polling = False
         self.dpi = dpi_factor(self.root)
         self.zoom_index = DEFAULT_ZOOM
         self._pointer_cell: int | None = None
-        # Per-level statistics; ``notice`` follows the status after a record.
-        self.stats = StatsRecorder(stats_path)
-        self.notice = ""
 
         # Packing order sets the layout: bar, board, explanation panel.
-        self.status_bar = StatusBar(
-            self.root, self.theme, lambda: self.new_game(self.level)
-        )
+        self.status_bar = StatusBar(self.root, self.theme, self.new_game)
         self.board_view = BoardView(
             self.root, self.theme, cell_size(self.dpi, self.zoom_index)
         )
@@ -111,15 +104,6 @@ class App:
             self.theme,
             lambda: self.game,
             lambda: self.draw(keep_highlight=True),
-        )
-        self.files = FileActions(
-            self.root,
-            self.generator,
-            lambda: self.game,
-            lambda: self.pending is not None,
-            self._submit,
-            self.assist.say,
-            self._install_loaded,
         )
         self.canvas.bind("<Button-1>", self.on_left)
         right = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
@@ -146,11 +130,20 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.shutdown)
-        self.new_game(self.level)
+        self.draw()
         self.root.after(TICK_MS, self._tick)
 
     # Widgets and state owned by components, exposed for callers and the
     # smoke test.
+
+    @property
+    def game(self) -> Game:
+        """Return the session's current game.
+
+        Returns:
+            Game.
+        """
+        return self.session.game
 
     @property
     def canvas(self) -> tk.Canvas:
@@ -267,7 +260,7 @@ class App:
             self.root.bind(f"<{key}>", self.on_a_key)
         for key in ("p", "P"):
             self.root.bind(f"<{key}>", lambda _e: self._toggle(self.show_probability))
-        self.root.bind("<F2>", lambda _e: self.new_game(self.level))
+        self.root.bind("<F2>", lambda _e: self.new_game())
         self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
         self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
 
@@ -283,17 +276,17 @@ class App:
 
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
-        self.stats.mark_assisted()
+        self.session.stats.mark_assisted()
         self.assist.show_hint()
 
     def auto_step(self) -> None:
         """Play the next deduction."""
-        self.stats.mark_assisted()
+        self.session.stats.mark_assisted()
         self.assist.auto_step()
 
     def toggle_autoplay(self) -> None:
         """Start or stop playing deductions automatically."""
-        self.stats.mark_assisted()
+        self.session.stats.mark_assisted()
         self.assist.toggle_autoplay()
 
     def show_stats(self, confirm: Callable[[str], bool] | None = None) -> tk.Toplevel:
@@ -305,12 +298,11 @@ class App:
         Returns:
             The window.
         """
+        stats = self.session.stats
         if confirm is None:
-            return open_stats_window(
-                self.root, self.theme, self.stats.stats, self.stats.reset
-            )
+            return open_stats_window(self.root, self.theme, stats.stats, stats.reset)
         return open_stats_window(
-            self.root, self.theme, self.stats.stats, self.stats.reset, confirm
+            self.root, self.theme, stats.stats, stats.reset, confirm
         )
 
     def show_proof(self) -> None:
@@ -319,7 +311,7 @@ class App:
         if generated is None:
             self.say("Start a game first: the board is generated on the first click.")
             return
-        self.stats.mark_assisted()
+        self.session.stats.mark_assisted()
         open_proof_window(
             self.root, self.theme, self.game.grid, generated.proof, self.assist.show
         )
@@ -366,8 +358,18 @@ class App:
         self.menu_bar.set_enabled(ASSIST_MENU, REPLAY_LABEL, ready)
 
     def save_dialog(self) -> None:
-        """Ask for a file name and save the game there."""
-        self.files.save_dialog()
+        """Ask for a file name and save the game there.
+
+        Before the first click no dialog opens: the panel says why.
+        """
+        if self.session.busy:
+            return
+        if self.game.generated is None:
+            self.session.save(None)
+            return
+        path = ask_save_path(self.root)
+        if path is not None:
+            self.session.save(path)
 
     def save_to(self, path: Path | None) -> bool:
         """Save the game, reporting problems in the explanation panel.
@@ -379,11 +381,15 @@ class App:
         Returns:
             True when the game was written.
         """
-        return self.files.save_to(path)
+        return self.session.save(path)
 
     def open_dialog(self) -> None:
         """Ask for a save file and load it."""
-        self.files.open_dialog()
+        if self.session.busy:
+            return
+        path = ask_open_path(self.root)
+        if path is not None:
+            self.load_from(path)
 
     def load_from(self, path: Path) -> None:
         """Load a saved game in the background.
@@ -391,7 +397,8 @@ class App:
         Args:
             path: Save file.
         """
-        self.files.load_from(path)
+        if self.session.load(path):
+            self._watch()
 
     def _toggle(self, variable: tk.BooleanVar) -> None:
         variable.set(not variable.get())
@@ -409,7 +416,7 @@ class App:
             or self.game.status is not GameStatus.PLAYING
         ):
             return None
-        self.stats.mark_assisted()
+        self.session.stats.mark_assisted()
         # The player's view only changes when cells open, so one analysis
         # serves every redraw until then.
         key = (self.game, len(self.game.revealed))
@@ -419,15 +426,12 @@ class App:
 
     # Games and background work.
 
-    def _install(self, game: Game, level: Level | None, loaded: bool = False) -> None:
-        # ``level`` is None for custom-size boards, which are not recorded.
-        self.stats.start(game, level, assisted=loaded)
-        self.notice = ""
-        self.game = game
+    def _show_new_game(self) -> None:
+        # A new or loaded game: stop auto-play, hide the cursor, resize.
+        self._shown = self.game
         self.autoplay = False
         self.board_view.cursor = None
         self._fit_board()
-        self.draw()
 
     # Scaling and zoom.
 
@@ -467,48 +471,32 @@ class App:
         self.dpi = dpi_factor(self.root)
         self.set_zoom(self.zoom_index)
 
-    def _install_loaded(self, game: Game) -> None:
-        assert game.generated is not None
-        level = level_for(game.generated.request)
-        self.level = level or self.level
-        self._install(game, level, loaded=True)
-
-    def _submit(
-        self,
-        work: Callable[[], Any],
-        message: str,
-        done: Callable[[Future[Any]], None],
-    ) -> None:
-        self.pending = self.executor.submit(work)
-        self._pending_done = done
-        self.status_bar.message(message)
-        self.root.after(POLL_MS, self._poll)
+    def _watch(self) -> None:
+        # Show what the session is busy with and poll until it is done.
+        self.status_bar.message(self.session.status_text())
+        if not self._polling:
+            self._polling = True
+            self.root.after(POLL_MS, self._poll)
 
     def _poll(self) -> None:
-        if self.pending is None:
-            return
-        if not self.pending.done():
+        if self.session.poll():
+            self._polling = False
+            self.draw(keep_highlight=True)
+        elif self.session.busy:
             self.root.after(POLL_MS, self._poll)
-            return
-        future, self.pending = self.pending, None
-        self._pending_done(future)
-        self.draw(keep_highlight=True)
+        else:
+            self._polling = False
 
-    def new_game(self, level: Level) -> None:
+    def new_game(self, level: Level | None = None) -> None:
         """Start a fresh game.
 
         Ignored while background work is pending.
 
         Args:
-            level: Difficulty level.
+            level: Difficulty level; the current one if omitted.
         """
-        if self.pending is not None:
-            return
-        self.level = level
-        self.seed = time.time_ns()
-        self._install(
-            Game.for_level(level, seed=self.seed, generator=self.generator), level
-        )
+        if self.session.new_game(level):
+            self.draw()
 
     # Input.
 
@@ -542,21 +530,12 @@ class App:
         Args:
             cell: Cell id.
         """
-        if self.pending is not None:
+        if not self.session.open_cell(cell):
             return
-        now = time.monotonic()
-        if cell in self.game.revealed:
-            self.game.chord(cell, now)
-        elif self.game.status is GameStatus.READY:
-            self._submit(
-                partial(self.game.reveal, cell, now),
-                "Generating a no-guess board…",
-                lambda future: future.result(),
-            )
-            return
+        if self.session.busy:
+            self._watch()
         else:
-            self.game.reveal(cell, now)
-        self.draw()
+            self.draw()
 
     def on_right(self, event: tk.Event[tk.Canvas]) -> None:
         """Toggle a flag.
@@ -575,8 +554,7 @@ class App:
         Args:
             cell: Cell id.
         """
-        if self.pending is None:
-            self.game.toggle_flag(cell)
+        if self.session.flag_cell(cell):
             self.draw()
 
     def on_motion(self, event: tk.Event[tk.Canvas]) -> None:
@@ -659,10 +637,12 @@ class App:
     # Drawing.
 
     def _tick(self) -> None:
-        if self.pending is None:
-            self.status_bar.show(self.game, time.monotonic())
-            self.status_bar.append(self.notice)
+        self._show_status()
         self.root.after(TICK_MS, self._tick)
+
+    def _show_status(self, extra: str = "") -> None:
+        lost = not self.session.busy and self.game.status is GameStatus.LOST
+        self.status_bar.show(self.session.status_text() + extra, lost)
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the board and the status bar.
@@ -671,19 +651,16 @@ class App:
             keep_highlight: Keep the current hint highlight; any other
                 redraw follows a move and clears it.
         """
+        if self.game is not self._shown:
+            self._show_new_game()
         if not keep_highlight:
             self.highlight = None
         odds = self.probabilities()
         self.board_view.draw(self.game, odds, self.highlight)
-        now = time.monotonic()
-        record = self.stats.update(now)
-        if record is not None and record.new_best:
-            self.notice = f"  New best time! {record.seconds:.1f} s"
-        self.status_bar.show(self.game, now)
-        self.status_bar.append(self.notice)
+        self.session.update()
+        unavailable = odds is not None and odds.status is not ProbabilityStatus.EXACT
+        self._show_status("  (probabilities unavailable)" if unavailable else "")
         self._sync_replay_menu()
-        if odds is not None and odds.status is not ProbabilityStatus.EXACT:
-            self.status_bar.append("  (probabilities unavailable)")
 
     def shutdown(self) -> None:
         """Stop background work, close the worker pool and the window.
@@ -693,8 +670,7 @@ class App:
         if self._closed:
             return
         self._closed = True
-        self.executor.shutdown(wait=False, cancel_futures=True)
-        self.generator.close()
+        self.session.close()
         self.root.destroy()
 
     def run(self) -> None:
@@ -704,8 +680,7 @@ class App:
         finally:
             if not self._closed:
                 self._closed = True
-                self.executor.shutdown(wait=False, cancel_futures=True)
-                self.generator.close()
+                self.session.close()
 
 
 def default_workers() -> int:

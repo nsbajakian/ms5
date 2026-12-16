@@ -66,7 +66,7 @@ class Smoke:
         self.app.run()
 
     def next(self) -> None:
-        if self.app.pending is not None or self.app.autoplay:
+        if self.app.session.busy or self.app.autoplay:
             self.app.root.after(30, self.next)
             return
         if not self.steps:
@@ -119,7 +119,7 @@ def build_steps(smoke: Smoke) -> None:
             app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
             smoke.check(
                 f"{level.value}: generation runs in the background",
-                app.pending is not None,
+                app.session.busy,
             )
 
         click.__name__ = f"first_click_{level.value}"
@@ -139,12 +139,14 @@ def build_steps(smoke: Smoke) -> None:
 
     def workers() -> None:
         smoke.check(
-            "generator has workers", app.generator.workers >= 1, app.generator.workers
+            "generator has workers",
+            app.session.generator.workers >= 1,
+            app.session.generator.workers,
         )
         smoke.check(
             "worker pool starts in the background",
-            app.generator._warmup is not None,
-            f"ready: {app.generator.ready}",
+            app.session.generator._warmup is not None,
+            f"ready: {app.session.generator.ready}",
         )
 
     def menus() -> None:
@@ -254,7 +256,7 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.started = time.perf_counter()
         app.activate_cursor()
-        smoke.check("Space/Enter opens the cursor cell", app.pending is not None)
+        smoke.check("Space/Enter opens the cursor cell", app.session.busy)
 
     def keyboard_flag() -> None:
         grid = app.game.grid
@@ -355,9 +357,9 @@ def build_steps(smoke: Smoke) -> None:
         app.new_game(Level.BEGINNER)
         # Make this load take a second, so the check below shows that the
         # time spent loading is not added to the game clock.
-        import ui.files
+        import game.session
 
-        namespace = vars(ui.files)
+        namespace = vars(game.session)
         real_loads = namespace["loads"]
 
         def slow_loads(*args: object, **kwargs: object) -> object:
@@ -367,7 +369,7 @@ def build_steps(smoke: Smoke) -> None:
 
         namespace["loads"] = slow_loads
         app.load_from(save)
-        smoke.check("load runs in the background", app.pending is not None)
+        smoke.check("load runs in the background", app.session.busy)
 
     def loaded() -> None:
         assert smoke.snapshot is not None
@@ -424,7 +426,7 @@ def build_steps(smoke: Smoke) -> None:
         )
 
     def stats_after_assisted_win() -> None:
-        entry = app.stats.stats.level(Level.BEGINNER)
+        entry = app.session.stats.stats.level(Level.BEGINNER)
         smoke.check(
             "assisted win is counted separately and sets no record",
             entry.assisted_won >= 1 and entry.won == 0 and entry.best_time is None,
@@ -438,7 +440,7 @@ def build_steps(smoke: Smoke) -> None:
             if not board.is_mine(cell) and cell not in app.game.revealed:
                 app.on_left(smoke.event(cell))
         smoke.check("opening every safe cell wins", app.game.status is GameStatus.WON)
-        entry = app.stats.stats.level(Level.BEGINNER)
+        entry = app.session.stats.stats.level(Level.BEGINNER)
         smoke.check(
             "unassisted win sets a best time",
             entry.won == 1 and entry.best_time is not None,
@@ -447,7 +449,7 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "status shows the new best time", "New best time!" in app.status.get()
         )
-        stored = json.loads(app.stats.path.read_text(encoding="utf-8"))
+        stored = json.loads(app.session.stats.path.read_text(encoding="utf-8"))
         smoke.check(
             "statistics are saved to the given file",
             stored["levels"]["beginner"]["won"] == 1,
@@ -463,7 +465,7 @@ def build_steps(smoke: Smoke) -> None:
         reset.invoke()
         smoke.check(
             "reset clears the statistics",
-            app.stats.stats.level(Level.BEGINNER).won == 0,
+            app.session.stats.stats.level(Level.BEGINNER).won == 0,
         )
         window.destroy()
 
@@ -502,18 +504,19 @@ def build_steps(smoke: Smoke) -> None:
             bool(app.restart_button.winfo_ismapped()),
         )
         same_width_as_board(smoke, "beginner after a loss")
-        level = app.level
+        level = app.session.level
         app.restart_button.invoke()
         app.root.update_idletasks()
         smoke.check(
             "restart starts a new game at the same level",
-            app.game.status is GameStatus.READY and app.level is level,
+            app.game.status is GameStatus.READY and app.session.level is level,
         )
         smoke.check(
             "restart button hidden again", not app.restart_button.winfo_ismapped()
         )
         smoke.check(
-            "the loss is counted", app.stats.stats.level(Level.BEGINNER).lost == 1
+            "the loss is counted",
+            app.session.stats.stats.level(Level.BEGINNER).lost == 1,
         )
 
     def replay_checks() -> None:
@@ -676,7 +679,7 @@ def main() -> int:
         smoke = Smoke(app, Path(tmp))
         build_steps(smoke)
         smoke.run()
-        smoke.check("worker pool closed on exit", app.generator._pool is None)
+        smoke.check("worker pool closed on exit", app.session.generator._pool is None)
     failed = f"{smoke.failures} check(s) failed."
     print(f"\n{'UI smoke test passed.' if smoke.failures == 0 else failed}")
     return 1 if smoke.failures else 0
