@@ -14,6 +14,8 @@ def test_round_trip() -> None:
     plain = Move(MoveKind.REVEAL, 3, (3,), (3, 4, 5))
     assert move_to_json(plain) == ["reveal", 3, [3], [3, 4, 5], None]
     assert move_from_json(move_to_json(plain), 9) == plain
+    flag = Move(MoveKind.FLAG, 2, (2,), ())
+    assert move_from_json(move_to_json(flag), 9) == flag
 
 
 @pytest.mark.parametrize(
@@ -28,6 +30,9 @@ def test_round_trip() -> None:
         ["reveal", True, [0], [0], None],
         ["reveal", 0, [], [0], None],
         ["reveal", 0, [0], [], 1],
+        ["flag", 0, [0, 1], [], None],
+        ["flag", 0, [0], [3], None],
+        ["unflag", 0, [0], [], 0],
     ],
 )
 def test_malformed_moves_are_rejected(data: Any) -> None:

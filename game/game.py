@@ -350,8 +350,10 @@ class Game:
             return False
         if cell in self._flags:
             self._flags.remove(cell)
+            self._moves.append(Move(MoveKind.UNFLAG, cell, (cell,), ()))
             return False
         self._flags.add(cell)
+        self._moves.append(Move(MoveKind.FLAG, cell, (cell,), ()))
         return True
 
     def hint(self) -> Hint:
@@ -386,8 +388,10 @@ class Game:
         generated = self._generated
         if hint.step is None or generated is None:
             return hint
-        self._flags |= hint.step.mines
-        self._flags -= hint.step.safe
+        for cell in sorted(hint.step.mines - self._flags):
+            self.toggle_flag(cell)
+        for cell in sorted(hint.step.safe & self._flags):
+            self.toggle_flag(cell)
         safe = sorted(hint.step.safe)
         self._open(generated.board, MoveKind.AUTO, min(safe, default=-1), safe, now)
         return hint

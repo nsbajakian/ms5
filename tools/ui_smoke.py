@@ -43,6 +43,7 @@ class Smoke:
         self.started = 0.0
         self.saved_elapsed = 0.0
         self.replay: ReplayWindow | None = None
+        self.wrong_flag = -1
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -392,6 +393,14 @@ def build_steps(smoke: Smoke) -> None:
             and menu.entrycget(REPLAY_LABEL, "state") == "disabled",
             smoke.panel(),
         )
+        # A flag on a safe cell is a wrong assumption the replay must find.
+        safe_hidden = next(
+            c
+            for c in board.grid.cells()
+            if not board.is_mine(c) and c not in app.game.revealed
+        )
+        app.on_right(smoke.event(safe_hidden))
+        smoke.wrong_flag = safe_hidden
         app.on_left(smoke.event(min(board.mines)))
         app.root.update_idletasks()
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
@@ -432,6 +441,12 @@ def build_steps(smoke: Smoke) -> None:
             window.failure is None and len(window.analyses) == len(moves),
             window.failure,
         )
+        flag_moves = [a for a in window.analyses if a.move.kind.value == "flag"]
+        smoke.check(
+            "replay finds the wrong flag as a bad assumption",
+            len(flag_moves) == 1 and flag_moves[0].wrong_flags == (smoke.wrong_flag,),
+            [(a.verdict.value, a.wrong_flags) for a in flag_moves],
+        )
         window.go(window.state.length - 1)
         window.window.update_idletasks()
         last = window.analyses[-1]
@@ -456,7 +471,10 @@ def build_steps(smoke: Smoke) -> None:
         text = window.panel.get("1.0", "end")
         smoke.check(
             "replay ends with a summary",
-            "End of the game." in text and "ended on move" in text,
+            "End of the game." in text
+            and "Flags: 1 placed" in text
+            and "1 wrong" in text
+            and "ended on move" in text,
             text.strip(),
         )
         window.go(0)

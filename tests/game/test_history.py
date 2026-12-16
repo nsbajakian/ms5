@@ -18,6 +18,10 @@ def test_no_history_before_the_first_click() -> None:
     assert not game.replayable
 
 
+def opens(game: Game) -> list[Move]:
+    return [m for m in game.moves if m.kind not in (MoveKind.FLAG, MoveKind.UNFLAG)]
+
+
 def test_reveal_and_chord_are_recorded() -> None:
     game = new_game()
     opened = game.reveal(ONE_TWO_ONE_CLICK, 1.0)
@@ -30,7 +34,7 @@ def test_reveal_and_chord_are_recorded() -> None:
 
     game.toggle_flag(0)
     assert game.chord(3, 2.0) == {1}
-    chord = game.moves[1]
+    chord = opens(game)[1]
     assert chord == Move(MoveKind.CHORD, 3, (1,), (1,))
     assert game.status is GameStatus.WON
 
@@ -44,7 +48,7 @@ def test_actions_that_open_nothing_are_not_recorded() -> None:
     for cell in (0, 2):
         game.toggle_flag(cell)
     game.chord(4, 3.0)  # three flags for a 2: refused
-    assert len(game.moves) == 1
+    assert len(opens(game)) == 1
 
 
 def test_chord_without_targets_is_not_recorded() -> None:
@@ -53,7 +57,31 @@ def test_chord_without_targets_is_not_recorded() -> None:
     game.toggle_flag(0)
     game.toggle_flag(1)
     assert game.chord(3, 2.0) == frozenset()
-    assert len(game.moves) == 1
+    assert len(opens(game)) == 1
+
+
+def test_flags_are_recorded_in_order() -> None:
+    game = new_game()
+    game.toggle_flag(0)  # before the first click
+    game.reveal(ONE_TWO_ONE_CLICK, 1.0)
+    game.toggle_flag(0)
+    game.toggle_flag(2)
+    kinds = [(m.kind, m.cell) for m in game.moves]
+    assert kinds == [
+        (MoveKind.FLAG, 0),
+        (MoveKind.REVEAL, 7),
+        (MoveKind.UNFLAG, 0),
+        (MoveKind.FLAG, 2),
+    ]
+    assert game.moves[0] == Move(MoveKind.FLAG, 0, (0,), ())
+
+
+def test_flags_that_do_nothing_are_not_recorded() -> None:
+    game = new_game()
+    game.reveal(ONE_TWO_ONE_CLICK, 1.0)
+    count = len(game.moves)
+    game.toggle_flag(ONE_TWO_ONE_CLICK)  # an open cell
+    assert len(game.moves) == count
 
 
 def test_auto_steps_are_recorded() -> None:
@@ -64,6 +92,7 @@ def test_auto_steps_are_recorded() -> None:
     kinds = [move.kind for move in game.moves]
     assert kinds[0] is MoveKind.REVEAL
     assert MoveKind.AUTO in kinds
+    assert MoveKind.FLAG in kinds  # the mines the step proved
     opened = [cell for move in game.moves for cell in move.opened]
     assert sorted(opened) == sorted(game.revealed)
 

@@ -439,7 +439,9 @@ draws and forwards input.
   Each move is judged on what the player could see: provably safe
   (forced), or a guess with its mine probability. For a guess with a
   provably safe alternative, an arrow points at the move to play and the
-  deduction is explained. The analysis runs in a background thread. It
+  deduction is explained. Flags are judged too: a flag the solver could
+  not prove is an assumption, one on a safe cell is a bad assumption,
+  and a chord that relied on a wrong flag is called out. The analysis runs in a background thread. It
   is refused while a game is in progress, because it would act as a
   hint.
 
@@ -775,7 +777,9 @@ Decisions made during implementation that depart from the plan above
   in line with the existing exemption for private helpers.
 - **Move history is recorded by `Game` and saved as `moves`.** Each
   move stores the cells it asked to open and the cells it actually
-  opened, so a replay does not depend on flags. A save without `moves`
+  opened, so a replay does not depend on flags. Placing and removing a
+  flag are moves too (kinds `flag` and `unflag`), so replay can judge
+  them; the flags a chord relied on follow from its skipped neighbours. A save without `moves`
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.

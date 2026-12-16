@@ -13,17 +13,22 @@ class MoveKind(StrEnum):
     REVEAL = "reveal"
     CHORD = "chord"
     AUTO = "auto"
+    FLAG = "flag"
+    UNFLAG = "unflag"
+
+
+FLAG_KINDS = frozenset({MoveKind.FLAG, MoveKind.UNFLAG})
 
 
 @dataclass(frozen=True, slots=True)
 class Move:
-    """One action that opened cells.
+    """One action: opening cells, or placing or removing a flag.
 
-    Flags are not moves: the solver ignores them. ``targets`` are the
-    cells the action asked to open (a click, a chord's unflagged
-    neighbours, an auto step's safe cells). ``opened`` are the cells it
-    actually opened, cascades included, so a replay never has to guess
-    which flags were set at the time.
+    The solver ignores flags, but a replay judges them as assumptions.
+    For an opening action, ``targets`` are the cells it asked to open (a
+    click, a chord's unflagged neighbours, an auto step's safe cells) and
+    ``opened`` the cells it actually opened, cascades included. A flag
+    action has the flagged cell as its only target and opens nothing.
     """
 
     kind: MoveKind
@@ -73,4 +78,9 @@ def move_from_json(data: Any, size: int) -> Move:
         raise ValueError("A saved move names a cell outside the board")
     if not targets or (exploded is not None and exploded not in targets):
         raise ValueError("A saved move has inconsistent targets")
-    return Move(MoveKind(kind), cell, tuple(targets), tuple(opened), exploded)
+    move = Move(MoveKind(kind), cell, tuple(targets), tuple(opened), exploded)
+    if move.kind in FLAG_KINDS and (
+        len(targets) != 1 or opened or exploded is not None
+    ):
+        raise ValueError("A saved flag move must target one cell and open none")
+    return move

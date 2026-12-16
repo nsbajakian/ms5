@@ -25,7 +25,7 @@ from solver import (
     Solver,
 )
 
-from .moves import Move, MoveKind
+from .moves import FLAG_KINDS, Move, MoveKind
 
 
 class Verdict(StrEnum):
@@ -35,6 +35,7 @@ class Verdict(StrEnum):
     FORCED = "forced"
     GUESS = "guess"
     UNKNOWN = "unknown"
+    RETRACTED = "retracted"
 
 
 @dataclass(frozen=True, slots=True)
@@ -54,10 +55,14 @@ class Suggestion:
 class MoveAnalysis:
     """The solver's view of one move.
 
-    ``risk`` is the highest mine probability among the cells the move
-    opened (a chord can open several); it is None when no exact
-    probabilities were available. ``odds`` is the full probability
-    result for the position before the move.
+    ``risk`` is the chance that the move was wrong: for an opening, the
+    highest mine probability among the cells it opened (a chord can open
+    several); for a flag, the probability that the cell is not a mine.
+    It is None when no exact probabilities were available. A flag
+    judged ``GUESS`` is an assumption the player could not prove.
+    ``odds`` is the full probability result for the position before the
+    move. ``wrong_flags`` lists flags that were not on mines: the flag
+    placed by a flag move, or the flags a chord relied on.
     """
 
     index: int
@@ -66,14 +71,18 @@ class MoveAnalysis:
     risk: Fraction | None = None
     odds: ProbabilityResult | None = None
     suggestion: Suggestion | None = None
+    wrong_flags: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
 class ReplaySummary:
     """Totals over a whole game.
 
-    ``survival`` is the chance that a player who took the same risks
-    would have survived every guess.
+    ``moves``, ``forced``, ``guesses``, ``unknown`` and ``missed`` count
+    the actions that opened cells. ``survival`` is the chance that a
+    player who took the same risks would have survived every guess.
+    ``flags`` counts flags placed, of which ``assumptions`` could not be
+    proven and ``wrong_flags`` were not on mines.
     """
 
     moves: int
@@ -83,6 +92,9 @@ class ReplaySummary:
     missed: int
     survival: Fraction
     fatal: int | None
+    flags: int = 0
+    assumptions: int = 0
+    wrong_flags: int = 0
 
 
 class ReplayAnalyzer:
@@ -130,23 +142,46 @@ class ReplayAnalyzer:
     def _analyze(
         self, index: int, move: Move, revealed: Mapping[int, int]
     ) -> MoveAnalysis:
-        if not revealed:
+        if move.kind is MoveKind.UNFLAG:
+            return MoveAnalysis(index, move, Verdict.RETRACTED)
+        flagging = move.kind is MoveKind.FLAG
+        if not revealed and not flagging:
             return MoveAnalysis(index, move, Verdict.OPENING)
         grid = self._board.grid
+        wrong = self._wrong_flags(move, revealed)
         state = KnowledgeState(grid, self._board.mine_count, revealed)
         odds = self._engine.analyze(state)
         if odds.status is ProbabilityStatus.EXACT:
-            risk = max(odds.mine_probability[cell] for cell in move.targets)
+            if flagging:
+                risk = 1 - odds.mine_probability[move.cell]
+            else:
+                risk = max(odds.mine_probability[cell] for cell in move.targets)
             verdict = Verdict.FORCED if risk == 0 else Verdict.GUESS
-            suggestion = self._suggest(state, move) if risk else None
-            return MoveAnalysis(index, move, verdict, risk, odds, suggestion)
+            suggestion = None if flagging or not risk else self._suggest(state, move)
+            return MoveAnalysis(index, move, verdict, risk, odds, suggestion, wrong)
         # Region too large for exact odds: the solver's own proof steps
         # can still show that the move was forced.
+        steps = self._solver.solve(state).steps
         proven: frozenset[int] = frozenset().union(
-            *(step.safe for step in self._solver.solve(state).steps)
+            *(step.mines if flagging else step.safe for step in steps)
         )
         verdict = Verdict.FORCED if proven.issuperset(move.targets) else Verdict.UNKNOWN
-        return MoveAnalysis(index, move, verdict, None, odds)
+        return MoveAnalysis(index, move, verdict, None, odds, None, wrong)
+
+    def _wrong_flags(self, move: Move, revealed: Mapping[int, int]) -> tuple[int, ...]:
+        # A chord opens every neighbour that is neither open nor flagged,
+        # so the flags it relied on are the hidden neighbours it skipped.
+        if move.kind is MoveKind.FLAG:
+            flagged: Sequence[int] = move.targets
+        elif move.kind is MoveKind.CHORD:
+            flagged = [
+                n
+                for n in self._board.grid.neighbors(move.cell)
+                if n not in revealed and n not in move.targets
+            ]
+        else:
+            return ()
+        return tuple(cell for cell in flagged if not self._board.is_mine(cell))
 
     def _suggest(self, state: KnowledgeState, move: Move) -> Suggestion | None:
         grid = state.grid
@@ -172,20 +207,25 @@ def summarize(analyses: Sequence[MoveAnalysis]) -> ReplaySummary:
     Returns:
         Counts, the survival chance and the index of a fatal move.
     """
-    guesses = [a for a in analyses if a.verdict is Verdict.GUESS]
+    flags = [a for a in analyses if a.move.kind is MoveKind.FLAG]
+    opens = [a for a in analyses if a.move.kind not in FLAG_KINDS]
+    guesses = [a for a in opens if a.verdict is Verdict.GUESS]
     survival = Fraction(1)
     for item in guesses:
         assert item.risk is not None
         survival *= 1 - item.risk
     fatal = next((a.index for a in analyses if a.move.exploded is not None), None)
     return ReplaySummary(
-        moves=len(analyses),
-        forced=sum(a.verdict is Verdict.FORCED for a in analyses),
+        moves=len(opens),
+        forced=sum(a.verdict is Verdict.FORCED for a in opens),
         guesses=len(guesses),
-        unknown=sum(a.verdict is Verdict.UNKNOWN for a in analyses),
+        unknown=sum(a.verdict is Verdict.UNKNOWN for a in opens),
         missed=sum(a.suggestion is not None for a in guesses),
         survival=survival,
         fatal=fatal,
+        flags=len(flags),
+        assumptions=sum(a.verdict is Verdict.GUESS for a in flags),
+        wrong_flags=sum(bool(a.wrong_flags) for a in flags),
     )
 
 
@@ -199,6 +239,10 @@ def _action(move: Move, grid: Grid) -> str:
         return f"chorded {name}"
     if move.kind is MoveKind.AUTO:
         return "played an auto step"
+    if move.kind is MoveKind.FLAG:
+        return f"flagged {name}"
+    if move.kind is MoveKind.UNFLAG:
+        return f"removed the flag on {name}"
     return f"opened {name}"
 
 
@@ -212,7 +256,35 @@ def narrate(item: MoveAnalysis, grid: Grid) -> str:
     Returns:
         A short paragraph for the replay panel.
     """
+    text = _narrate(item, grid)
+    if item.move.kind is MoveKind.CHORD and item.wrong_flags:
+        names = ", ".join(cell_name(grid, cell) for cell in item.wrong_flags)
+        text += f" It relied on a wrong flag at {names}."
+    return text
+
+
+def _narrate_flag(item: MoveAnalysis) -> str:
+    verdict = "The flag was wrong." if item.wrong_flags else "The flag was right."
+    if item.verdict is Verdict.FORCED:
+        return "Provably a mine."
+    if item.verdict is Verdict.UNKNOWN:
+        return (
+            "The position is too large to judge exactly, and the solver "
+            f"found no proof that this was a mine. {verdict}"
+        )
+    assert item.risk is not None
+    if item.risk == 1:
+        return f"A bad assumption: this cell was provably safe. {verdict}"
+    chance = _percent(1 - item.risk)
+    return f"An assumption: not provable, {chance} chance of a mine. {verdict}"
+
+
+def _narrate(item: MoveAnalysis, grid: Grid) -> str:
     head = f"Move {item.index + 1}: {_action(item.move, grid)}."
+    if item.verdict is Verdict.RETRACTED:
+        return head
+    if item.move.kind is MoveKind.FLAG:
+        return f"{head} {_narrate_flag(item)}"
     outcome = " It was a mine." if item.move.exploded is not None else ""
     if item.verdict is Verdict.OPENING:
         return f"{head} The first click is always safe."
@@ -248,6 +320,11 @@ def narrate_summary(summary: ReplaySummary) -> str:
     if summary.unknown:
         text += f", {summary.unknown} not judged"
     text += f". Chance of surviving those guesses: {_percent(summary.survival)}."
+    if summary.flags:
+        text += (
+            f" Flags: {summary.flags} placed, {summary.assumptions} not "
+            f"provable, {summary.wrong_flags} wrong."
+        )
     if summary.fatal is not None:
         text += f" The game ended on move {summary.fatal + 1}."
     return text
@@ -272,6 +349,7 @@ class ReplayBoard:
         self._moves = tuple(moves)
         self.position = 0
         self._revealed: Mapping[int, int] = MappingProxyType({})
+        self._flags: frozenset[int] = frozenset()
 
     @property
     def length(self) -> int:
@@ -298,13 +376,17 @@ class ReplayBoard:
             position: Number of moves already played, clamped to range.
         """
         self.position = max(0, min(position, self.length))
+        played = self._moves[: self.position]
         self._revealed = MappingProxyType(
-            {
-                cell: self._board.clue(cell)
-                for move in self._moves[: self.position]
-                for cell in move.opened
-            }
+            {cell: self._board.clue(cell) for move in played for cell in move.opened}
         )
+        flags: set[int] = set()
+        for move in played:
+            if move.kind is MoveKind.FLAG:
+                flags.add(move.cell)
+            elif move.kind is MoveKind.UNFLAG:
+                flags.discard(move.cell)
+        self._flags = frozenset(flags)
 
     @property
     def grid(self) -> Grid:
@@ -335,12 +417,12 @@ class ReplayBoard:
 
     @property
     def flags(self) -> frozenset[int]:
-        """Return the flags shown, always none.
+        """Return the player's flags at this position.
 
         Returns:
-            An empty set.
+            Flagged cells.
         """
-        return frozenset()
+        return self._flags
 
     @property
     def exploded(self) -> int | None:

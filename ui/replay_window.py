@@ -42,6 +42,7 @@ VERDICT_COLORS: Final = {
     Verdict.FORCED: REPLAY_FORCED,
     Verdict.GUESS: REPLAY_GUESS,
     Verdict.UNKNOWN: REPLAY_GUESS,
+    Verdict.RETRACTED: REPLAY_OPENING,
 }
 
 
@@ -221,14 +222,17 @@ class ReplayWindow:
             return
         move = self.state.moves[self.state.position]
         color = VERDICT_COLORS[item.verdict] if item is not None else "#FFFFFF"
-        for cell in move.targets:
+        wrong = item.wrong_flags if item is not None else ()
+        for cell in dict.fromkeys((*move.targets, *wrong)):
             x1, y1, x2, y2 = self._cell_box(cell)
             canvas.create_rectangle(
                 x1 + 1,
                 y1 + 1,
                 x2 - 1,
                 y2 - 1,
-                outline=REPLAY_FATAL if cell == move.exploded else color,
+                outline=REPLAY_FATAL
+                if cell == move.exploded or cell in wrong
+                else color,
                 width=3,
                 tags=(MARK_TAG,),
             )

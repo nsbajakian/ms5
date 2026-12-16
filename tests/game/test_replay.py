@@ -198,3 +198,118 @@ def test_replay_board_without_moves() -> None:
     board = ReplayBoard(ONE_TWO_ONE, ())
     assert board.finished
     assert board.exploded is None
+
+
+def flagged(board: Board, click: int, *actions: tuple[str, int]) -> Game:
+    """Play a click, then flags (``"flag"``) and reveals (``"open"``)."""
+    game = play(board, click)
+    for action, cell in actions:
+        if action == "flag":
+            game.toggle_flag(cell)
+        else:
+            game.reveal(cell, 2.0)
+    return game
+
+
+def test_flagging_a_provable_mine_is_forced() -> None:
+    result = analyses(flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 0)))
+    item = result[1]
+    assert (item.verdict, item.risk, item.wrong_flags) == (Verdict.FORCED, 0, ())
+    assert narrate(item, ONE_TWO_ONE.grid).endswith("Provably a mine.")
+
+
+def test_flagging_a_provably_safe_cell_is_a_bad_assumption() -> None:
+    item = analyses(flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 1)))[1]
+    assert (item.verdict, item.risk, item.wrong_flags) == (Verdict.GUESS, 1, (1,))
+    assert item.suggestion is None
+    text = narrate(item, ONE_TWO_ONE.grid)
+    assert "flagged (2, 1)" in text
+    assert "A bad assumption: this cell was provably safe. The flag was wrong." in text
+
+
+def test_an_unprovable_flag_is_an_assumption() -> None:
+    right, wrong = (
+        analyses(flagged(COIN, COIN_CLICK, ("flag", cell)))[1] for cell in (0, 1)
+    )
+    assert (right.verdict, right.risk, right.wrong_flags) == (
+        Verdict.GUESS,
+        Fraction(2, 3),
+        (),
+    )
+    assert wrong.wrong_flags == (1,)
+    assert (
+        "An assumption: not provable, 33% chance of a mine. The flag was right."
+        in narrate(right, COIN.grid)
+    )
+    assert "The flag was wrong." in narrate(wrong, COIN.grid)
+
+
+def test_removing_a_flag_is_not_judged() -> None:
+    game = flagged(COIN, COIN_CLICK, ("flag", 1), ("flag", 1))
+    item = analyses(game)[2]
+    assert item.verdict is Verdict.RETRACTED
+    assert narrate(item, COIN.grid) == "Move 3: removed the flag on (2, 1)."
+
+
+def test_a_flag_before_the_first_click_is_judged_on_the_mine_density() -> None:
+    game = Game(2, 2, 1, lambda _click: fixed(COIN, COIN_CLICK))
+    game.toggle_flag(0)
+    game.reveal(COIN_CLICK, 1.0)
+    first = analyses(game)[0]
+    assert (first.verdict, first.risk) == (Verdict.GUESS, Fraction(3, 4))
+    assert analyses(game)[1].verdict is Verdict.OPENING
+
+
+def test_flags_in_the_fallback_use_the_solver() -> None:
+    engine = ProbabilityEngine(region_cap=1)
+    mine = flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 0))
+    safe = flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 1))
+    assert mine.board is not None
+    proven = list(ReplayAnalyzer(mine.board, mine.moves, engine).analyze_all())[1]
+    unproven = list(ReplayAnalyzer(mine.board, safe.moves, engine).analyze_all())[1]
+    assert (proven.verdict, proven.risk) == (Verdict.FORCED, None)
+    assert unproven.verdict is Verdict.UNKNOWN
+    assert "found no proof that this was a mine. The flag was wrong." in narrate(
+        unproven, ONE_TWO_ONE.grid
+    )
+
+
+def test_a_chord_on_a_wrong_flag_is_called_out() -> None:
+    game = flagged(COIN, COIN_CLICK, ("flag", 1))
+    game.chord(COIN_CLICK, 3.0)  # opens 0 and 2: 0 is a mine
+    result = analyses(game)
+    chord = result[2]
+    assert chord.move.kind is MoveKind.CHORD
+    assert chord.wrong_flags == (1,)
+    text = narrate(chord, COIN.grid)
+    assert "It was a mine." in text
+    assert text.endswith("It relied on a wrong flag at (2, 1).")
+    summary = summarize(result)
+    assert (summary.flags, summary.assumptions, summary.wrong_flags) == (1, 1, 1)
+    assert (summary.moves, summary.guesses) == (2, 1)
+    assert "Flags: 1 placed, 1 not provable, 1 wrong." in narrate_summary(summary)
+
+
+def test_a_chord_on_right_flags_has_no_wrong_flags() -> None:
+    game = flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 0))
+    game.chord(3, 3.0)
+    chord = analyses(game)[2]
+    assert chord.wrong_flags == ()
+    assert "wrong flag" not in narrate(chord, ONE_TWO_ONE.grid)
+
+
+def test_replay_board_shows_the_players_flags() -> None:
+    game = flagged(COIN, COIN_CLICK, ("flag", 1), ("flag", 1), ("flag", 2))
+    assert game.board is not None
+    board = ReplayBoard(game.board, game.moves)
+    seen = []
+    for position in range(board.length + 1):
+        board.show(position)
+        seen.append(board.flags)
+    assert seen == [
+        frozenset(),
+        frozenset(),
+        frozenset({1}),
+        frozenset(),
+        frozenset({2}),
+    ]
