@@ -183,3 +183,97 @@ def test_worker_warm_up_and_attempts_run_in_process() -> None:
     assert first == run_attempt(request, 0, SearchSettings())
     assert first.mines is not None
     assert len(first.mines) == request.mines
+
+
+def test_watch_parent_does_nothing_outside_a_child_process(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import multiprocessing
+    import threading
+
+    from generator.generate import init_process_worker
+
+    monkeypatch.setattr(multiprocessing, "parent_process", lambda: None)
+    before = threading.active_count()
+    init_process_worker()
+    assert threading.active_count() == before
+
+
+def test_watch_parent_exits_when_the_parent_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import multiprocessing
+    import threading
+
+    from generator import generate
+
+    class Parent:
+        joined = False
+
+        def join(self) -> None:
+            self.joined = True
+
+    parent = Parent()
+    exited = threading.Event()
+    codes: list[int] = []
+
+    def fake_exit(code: int) -> None:
+        codes.append(code)
+        exited.set()
+
+    monkeypatch.setattr(multiprocessing, "parent_process", lambda: parent)
+    monkeypatch.setattr(os, "_exit", fake_exit)
+    generate.watch_parent()
+    assert exited.wait(5)
+    assert parent.joined
+    assert codes == [1]
+
+
+_ORPHAN_SCRIPT = """
+import multiprocessing, sys, time
+from generator import Generator
+
+if __name__ == "__main__":
+    generator = Generator(workers=2)
+    generator.start()
+    print(*(p.pid for p in multiprocessing.active_children()), flush=True)
+    time.sleep(60)
+"""
+
+
+@pytest.mark.skipif(os.name != "posix", reason="checks liveness with os.kill")
+def test_worker_processes_exit_when_the_parent_is_killed() -> None:
+    import subprocess
+    import sys
+    import time
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    parent = subprocess.Popen(
+        [sys.executable, "-c", _ORPHAN_SCRIPT],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert parent.stdout is not None
+        workers = [int(pid) for pid in parent.stdout.readline().split()]
+    finally:
+        parent.kill()
+        parent.wait()
+    assert workers
+
+    def alive(pid: int) -> bool:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return False
+        return True
+
+    deadline = time.monotonic() + 15
+    while any(map(alive, workers)) and time.monotonic() < deadline:
+        time.sleep(0.05)
+    lingering = [pid for pid in workers if alive(pid)]
+    for pid in lingering:
+        os.kill(pid, 9)
+    assert not lingering

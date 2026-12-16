@@ -1,7 +1,9 @@
 from __future__ import annotations
 
 import multiprocessing
+import os
 import random
+import threading
 import time
 from collections import deque
 from collections.abc import Iterator
@@ -174,6 +176,42 @@ def warm_worker() -> None:
         _fast_solver(3, 3, tier).score(frozenset({0}), grid.cell(2, 2))
 
 
+def _exit_when_parent_dies(parent: multiprocessing.process.BaseProcess) -> None:
+    """Block until the parent process ends, then end this process.
+
+    Args:
+        parent: The process that started this worker.
+    """
+    parent.join()
+    os._exit(1)
+
+
+def watch_parent() -> None:
+    """Exit this worker process as soon as its parent process dies.
+
+    A worker whose parent is killed (for example with SIGKILL, or by a
+    crash) would otherwise keep running its current attempt and linger.
+    The watchdog is a daemon thread that waits on the parent's sentinel,
+    a pipe on POSIX and a process handle on Windows, so it costs nothing
+    while the parent lives. It does nothing outside a child process.
+    """
+    parent = multiprocessing.parent_process()
+    if parent is None:
+        return
+    threading.Thread(
+        target=_exit_when_parent_dies,
+        args=(parent,),
+        name="parent-watchdog",
+        daemon=True,
+    ).start()
+
+
+def init_process_worker() -> None:
+    """Start the parent watchdog, then warm the kernels."""
+    watch_parent()
+    warm_worker()
+
+
 class Generator:
     """Build no-guess boards by solver-guided repair.
 
@@ -186,7 +224,8 @@ class Generator:
     ``backend="thread"`` runs them on threads, which the GIL-free scoring
     kernel allows. Threads start almost instantly, but processes are
     faster once warm because the search loop between kernel calls is
-    Python and holds the GIL.
+    Python and holds the GIL. Worker processes exit by themselves if
+    this process dies without closing the pool (see ``watch_parent``).
     """
 
     def __init__(
@@ -283,7 +322,7 @@ class Generator:
                 self._pool = ProcessPoolExecutor(
                     max_workers=self._workers,
                     mp_context=multiprocessing.get_context("spawn"),
-                    initializer=warm_worker,
+                    initializer=init_process_worker,
                 )
         return self._pool
 
