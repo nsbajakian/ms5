@@ -4,8 +4,9 @@ name: CI
 # Linux and Windows (each test run spread over all cores with
 # pytest-xdist), the Numba kernel's coverage run, and a scripted smoke
 # test of the real Tk app on Linux and Windows. macOS is left out: GitHub's
-# macOS runner capacity caused long queue delays. tools/ci.py runs the
-# same checks (except the UI smoke test) locally, in sequence.
+# macOS runner capacity caused long queue delays. Every step is defined
+# once, in tools/ci.py; each job runs one of its stages, and
+# `python tools/ci.py` runs the same stages locally, in sequence.
 
 on:
   push:
@@ -37,11 +38,10 @@ jobs:
         with:
           python-version: ${{ env.PYTHON_VERSION }}
       - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
-      # The docstring audit needs only the standard library; ruff runs
-      # without installing the project.
-      - run: python tools/audit_docstrings.py
-      - run: uvx ruff@0.17.7 format --check .
-      - run: uvx ruff@0.17.7 check --output-format=github .
+      # The project is not installed here: the docstring audit needs only
+      # the standard library, and tools/ci.py runs the ruff version pinned
+      # in pyproject.toml through uvx.
+      - run: python tools/ci.py lint
 
   typecheck:
     name: Type check (mypy --strict)
@@ -62,7 +62,7 @@ jobs:
           path: .mypy_cache
           key: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}-${{ github.sha }}
           restore-keys: mypy-${{ runner.os }}-${{ hashFiles('pyproject.toml') }}-
-      - run: mypy .
+      - run: python tools/ci.py types
 
   test:
     name: Tests (${{ matrix.os }})
@@ -93,9 +93,9 @@ jobs:
       # Compile once before the workers start, so they share the cache
       # instead of each compiling.
       - name: Warm the Numba cache
-        run: python -c "from generator.generate import warm_worker; warm_worker()"
+        run: python tools/ci.py warm
       - name: Tests with 100% coverage
-        run: python -m pytest -n auto
+        run: python tools/ci.py tests
 
   ui-smoke:
     name: UI smoke (${{ matrix.os }})
@@ -122,24 +122,22 @@ jobs:
           path: .numba-cache
           key: numba-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('solver/fast.py', 'pyproject.toml') }}
       - name: Warm the Numba cache
-        run: python -c "from generator.generate import warm_worker; warm_worker()"
+        run: python tools/ci.py warm
       # Linux runners have no display: run the app under a virtual one.
       - name: Install a virtual display (Linux)
         if: runner.os == 'Linux'
         run: command -v xvfb-run || (sudo apt-get update && sudo apt-get install -y xvfb)
       - name: UI smoke test (Linux)
         if: runner.os == 'Linux'
-        run: xvfb-run -a python tools/ui_smoke.py
+        run: xvfb-run -a python tools/ci.py smoke
       - name: UI smoke test (Windows)
         if: runner.os == 'Windows'
-        run: python tools/ui_smoke.py
+        run: python tools/ci.py smoke
 
   kernel-coverage:
     name: Numba kernel coverage (JIT disabled)
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    env:
-      NUMBA_DISABLE_JIT: "1"
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7
@@ -150,7 +148,5 @@ jobs:
           enable-cache: true
           cache-dependency-glob: pyproject.toml
       - run: uv pip install --system -e ".[dev]"
-      - run: >-
-          python -m pytest tests/solver/test_fast.py
-          --cov=solver.fast --cov-config=tools/coverage-jit.toml
-          --cov-branch --cov-report=term-missing
+      # The stage itself disables the JIT so coverage can see the kernel.
+      - run: python tools/ci.py kernel
