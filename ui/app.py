@@ -30,7 +30,9 @@ from game import (
     export_history,
     goals_path,
 )
+from game.training import DRILLS
 from generator import Generator, Level
+from solver import Rule
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
@@ -67,6 +69,9 @@ GHOST_LABEL = "Ghost of best run"
 CONFIRM_LABEL = "Confirm risky clicks"
 SITTING_LABEL = "Sitting summary…"
 CHARTS_LABEL = "Charts…"
+TRAINING_MENU = "Training"
+RECOMMENDED_LABEL = "Recommended drill"
+LADDER_LABEL = "Climb the ladder"
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
@@ -286,7 +291,22 @@ class App:
             SEPARATOR,
             MenuEntry(GHOST_LABEL, self._show_status, variable=self.show_ghost),
         ]
-        return [Menu(GAME_MENU, game), Menu(ASSIST_MENU, assist), Menu("View", view)]
+        training = [
+            MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
+            SEPARATOR,
+            *(
+                MenuEntry(drill.label, partial(self.start_drill, rule))
+                for rule, drill in DRILLS.items()
+            ),
+            SEPARATOR,
+            MenuEntry(LADDER_LABEL, self.start_ladder),
+        ]
+        return [
+            Menu(GAME_MENU, game),
+            Menu(TRAINING_MENU, training),
+            Menu(ASSIST_MENU, assist),
+            Menu("View", view),
+        ]
 
     def _bind_keys(self) -> None:
         for key in ("plus", "equal"):
@@ -477,6 +497,9 @@ class App:
     def _show_new_game(self) -> None:
         # A new or loaded game: stop auto-play, hide the cursor, resize.
         self._shown = self.game
+        course = self.session.course
+        title = self.theme.title
+        self.root.title(f"{title}: {course}" if course else title)
         self.autoplay = False
         self.keyboard.hide()
         self._fit_board()
@@ -545,6 +568,25 @@ class App:
             level: Difficulty level; the current one if omitted.
         """
         if self.session.new_game(level):
+            self.draw()
+
+    def start_drill(self, rule: Rule) -> None:
+        """Play drill boards that need one rule.
+
+        Args:
+            rule: The rule to practice.
+        """
+        if self.session.start_drill(rule):
+            self.draw()
+
+    def start_recommended(self) -> None:
+        """Play the drill for the rule missed most often lately."""
+        if self.session.start_recommended():
+            self.draw()
+
+    def start_ladder(self) -> None:
+        """Play the ladder from the current rung."""
+        if self.session.start_ladder():
             self.draw()
 
     def undo(self) -> None:

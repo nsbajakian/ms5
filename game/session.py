@@ -16,11 +16,17 @@ from collections.abc import Callable
 from concurrent.futures import Executor, Future, ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, Final, Literal
 
 from analysis import Explanation, cell_name
 from generator import Generator, Level
-from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Proof
+from solver import (
+    ProbabilityEngine,
+    ProbabilityResult,
+    ProbabilityStatus,
+    Proof,
+    Rule,
+)
 
 from .assists import AssistKind
 from .bests import Ghost, describe_comparison, ghost_state
@@ -38,6 +44,7 @@ from .practice import (
 from .save import SaveError, dumps, loads
 from .skills import SkillTracker
 from .stats import StatsRecorder
+from .training import DRILLS, RUNGS, Drill, recommended, rung_of
 
 GENERATING = "Generating a no-guess board…"
 LOADING = "Loading…"
@@ -56,6 +63,11 @@ REPLAY_NO_MOVES = (
     "This game has no recorded moves to replay: "
     "it was loaded from a save made before moves were kept."
 )
+NO_RECOMMENDATION = (
+    "No recommendation yet: it picks the drill for the rule you miss most, "
+    "once the analysis of your games has found a missed deduction."
+)
+LADDER: Final = "ladder"
 STATUS_MESSAGES = {
     GameStatus.READY: "Click anywhere to start",
     GameStatus.PLAYING: "",
@@ -161,8 +173,10 @@ class Session:
         self._engine = engine or ProbabilityEngine()
         self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
+        # What New Game plays besides levels: a drill or the ladder.
+        self.training: Drill | Literal["ladder"] | None = None
         self.seed = seeds()
-        self._game = self._new_game(level)
+        self._game = self._next_game()[0]
         self.stats.start(self._game, level)
 
     @property
@@ -183,20 +197,101 @@ class Session:
         """
         return self._pending is not None
 
+    @property
+    def course(self) -> str | None:
+        """Name the drill or ladder rung being played, if any.
+
+        Returns:
+            For example ``Subset drill``; None for a level game.
+        """
+        if isinstance(self.training, Drill):
+            return self.training.label
+        mode = self.stats.mode
+        index = None if mode is None else rung_of(mode)
+        return None if index is None else RUNGS[index].label
+
     def new_game(self, level: Level | None = None) -> bool:
         """Start a fresh game with a new seed, unless busy.
 
+        With no level it plays what the last game was: the same level,
+        the same drill, or the ladder's current rung. A level leaves
+        training.
+
         Args:
-            level: Difficulty level; the current one if omitted.
+            level: Difficulty level; the current game's kind if omitted.
+
+        Returns:
+            True when a game was started.
+        """
+        if level is not None and not self.busy:
+            self.level, self.training = level, None
+        return self._begin("")
+
+    def start_drill(self, rule: Rule) -> bool:
+        """Start a drill: small boards that need one rule several times.
+
+        Args:
+            rule: The rule to practice.
 
         Returns:
             True when a game was started.
         """
         if self.busy:
             return False
-        self.level = level or self.level
+        self.training = drill = DRILLS[rule]
+        return self._begin(_drill_intro(drill))
+
+    def start_recommended(self) -> bool:
+        """Start the drill for the rule missed most often lately.
+
+        Returns:
+            True when a game was started; False when busy or there is no
+            recommendation yet (the player is told).
+        """
+        if self.busy:
+            return False
+        drill = recommended(self.stats.history.records())
+        if drill is None:
+            self._say(NO_RECOMMENDATION)
+            return False
+        self.training = drill
+        intro = f"Recommended for you: the rule you miss most is {drill.rule.value}.\n"
+        return self._begin(intro + _drill_intro(drill))
+
+    def start_ladder(self) -> bool:
+        """Climb the ladder from the rung you are on.
+
+        Returns:
+            True when a game was started.
+        """
+        if self.busy:
+            return False
+        self.training = LADDER
+        return self._begin(
+            "The ladder: a win moves you up a rung, two losses in a row "
+            "move you down one."
+        )
+
+    def _begin(self, intro: str) -> bool:
+        # The game being left is recorded first, so a ladder move it
+        # causes decides the next rung.
+        if self.busy:
+            return False
+        lines = []
+        climb = None
+        if self.stats.abandon(self._clock()) is not None:
+            climb = self.stats.last_climb
+        if climb is not None:
+            lines.append(climb.describe())
         self.seed = self._seeds()
-        self._install(self._new_game(self.level), self.level)
+        game, mode = self._next_game()
+        self._install(game, None if mode else self.level, mode=mode)
+        if self.training == LADDER:
+            lines.append(str(self.course))
+        if intro:
+            lines.append(intro)
+        if lines:
+            self._say("\n".join(lines))
         return True
 
     def open_cell(self, cell: int) -> bool:
@@ -286,6 +381,13 @@ class Session:
         comparison = self.stats.last_comparison
         if record is not None and comparison is not None:
             self.notice = f"  {describe_comparison(comparison)}"
+        if record is not None:
+            self._announce_climb()
+
+    def _announce_climb(self) -> None:
+        climb = self.stats.last_climb
+        if climb is not None:
+            self._say(climb.describe())
 
     def ghost(self) -> Ghost | None:
         """Compare the game in progress with the best run of its level.
@@ -299,11 +401,11 @@ class Session:
             best to race.
         """
         game = self._game
-        level = self.stats.level
+        mode = self.stats.mode
         generated = game.generated
-        if self.busy or level is None or game.status is not GameStatus.PLAYING:
+        if self.busy or mode is None or game.status is not GameStatus.PLAYING:
             return None
-        best = self.stats.bests.get(Mode.of_level(level).key)
+        best = self.stats.bests.get(mode.key)
         assert generated is not None  # a game in progress has its board
         if best is None:
             return None
@@ -544,12 +646,28 @@ class Session:
         self._executor.shutdown(wait=False, cancel_futures=True)
         self.generator.close()
 
-    def _new_game(self, level: Level) -> Game:
-        return Game.for_level(level, seed=self.seed, generator=self.generator)
+    def _next_game(self) -> tuple[Game, Mode | None]:
+        # The next game of the current kind, and its mode for training.
+        training = self.training
+        if training is None:
+            game = Game.for_level(self.level, seed=self.seed, generator=self.generator)
+            return game, None
+        target = (
+            training if isinstance(training, Drill) else self.stats.ladder.state.current
+        )
+        game = Game.for_preset(target.preset, seed=self.seed, generator=self.generator)
+        return game, target.mode
 
-    def _install(self, game: Game, level: Level | None, loaded: bool = False) -> None:
-        # ``level`` is None for custom-size boards, which are not recorded.
-        self.stats.start(game, level, assisted=loaded, now=self._clock())
+    def _install(
+        self,
+        game: Game,
+        level: Level | None,
+        loaded: bool = False,
+        mode: Mode | None = None,
+    ) -> None:
+        # ``level`` and ``mode`` are both None for custom-size boards,
+        # which are not recorded.
+        self.stats.start(game, level, assisted=loaded, now=self._clock(), mode=mode)
         self.notice = ""
         self._game = game
 
@@ -574,5 +692,18 @@ class Session:
         game.resume_clock(started, self._clock())
         level = level_for(game.generated.request)
         self.level = level or self.level
+        self.training = None
         self._install(game, level, loaded=True)
         self._say("Game loaded.")
+
+
+def _drill_intro(drill: Drill) -> str:
+    preset = drill.preset
+    difficulty = preset.difficulty
+    times = difficulty.min_focus_steps
+    count = "once" if times == 1 else f"{times} times"
+    return (
+        f"{drill.label}: {preset.width} by {preset.height} boards with "
+        f"{preset.mines} mines, each needing {drill.rule.value} at least "
+        f"{count}. New Game deals another."
+    )

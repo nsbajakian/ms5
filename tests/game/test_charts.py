@@ -28,7 +28,7 @@ from generator import Level
 from solver import Rule
 from tests.game.test_bests import BEGINNER, make
 
-DRILL = Mode(ModeKind.DRILL, "zero")
+DRILL = Mode(ModeKind.DRILL, "Zero")
 
 
 def analyzed(record: GameRecord, **rules: tuple[int, int, float]) -> GameRecord:
@@ -49,7 +49,7 @@ def test_modes_are_listed_once_with_labels() -> None:
     choices = mode_choices(records)
     assert [(c.key, c.label) for c in choices] == [
         ("level:beginner", "Beginner"),
-        ("drill:zero", "Drill zero"),
+        ("drill:Zero", "Zero drill"),
     ]
     assert mode_choices([]) == []
 
@@ -214,7 +214,7 @@ def test_no_games_and_one_game() -> None:
 
 
 def test_build_charts_gives_every_kind_for_one_mode() -> None:
-    charts = build_charts([make(), make(mode=DRILL)], "drill:zero")
+    charts = build_charts([make(), make(mode=DRILL)], "drill:Zero")
     assert [c.kind for c in charts] == list(ChartKind)
     assert charts[0].series[0].points == ((1.0, 100.0),)
     assert Mode.of_level(Level.BEGINNER) == BEGINNER

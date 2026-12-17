@@ -51,11 +51,12 @@ phases, run in parallel. Every phase keeps `docs/progress/phase-<n>.md`
 (protocol in `docs/progress/README.md`) because usage limits can stop
 an agent at any time.
 
-Waves A and B (Phases 1, 4, 3a, 2 and 5a) are merged into
+Waves A, B and C (Phases 1, 4, 3a, 2, 5a, 3b and 5b) are merged into
 `feature/practice`; CI and the smoke test pass. It is not merged into
-`main` or pushed. Next is Wave C: Phase 3b (training, Opus session) and
-Phase 5b (charts, Sonnet subagent). `docs/progress/phase-3.md` carries
-3b's plan.
+`main` or pushed. Next is Phase 6 (release v0.2.0, Sonnet subagent at
+medium effort), after the user approves merging `feature/practice` into
+`main`. Training lives in `game/training.py` (Training menu) and charts
+in `game/charts.py` and `ui/charts_window.py`.
 
 ## Status (2026-12-16)
 

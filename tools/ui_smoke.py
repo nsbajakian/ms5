@@ -44,6 +44,7 @@ class Smoke:
         self.saved_elapsed = 0.0
         self.replay: ReplayWindow | None = None
         self.wrong_flag = -1
+        self.rung = 0
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -834,6 +835,94 @@ def build_steps(smoke: Smoke) -> None:
         graph.zoom(1.5)
         smoke.check("graph zooms", graph.canvas.bbox("all") is not None)
 
+    def drill_start() -> None:
+        from game.training import DRILLS
+        from solver import Rule
+        from ui.app import LADDER_LABEL, RECOMMENDED_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers drills, the recommendation and the ladder",
+            all(
+                app.menu_bar.is_enabled(TRAINING_MENU, label)
+                for label in (
+                    RECOMMENDED_LABEL,
+                    LADDER_LABEL,
+                    *(d.label for d in DRILLS.values()),
+                )
+            ),
+        )
+        app.start_drill(Rule.SUBSET)
+        grid = app.game.grid
+        smoke.check(
+            "a drill starts a small board and names itself",
+            (grid.width, grid.height) == (9, 9)
+            and app.root.title().endswith(": Subset drill")
+            and smoke.panel().startswith("Subset drill: 9 by 9 boards"),
+            app.root.title(),
+        )
+        app.on_left(smoke.event(grid.cell(4, 4)))
+        smoke.check("drill generation runs in the background", app.session.busy)
+
+    def auto_win() -> None:
+        # Solved by the game itself, so not marked as assisted.
+        while not app.game.finished:
+            app.game.auto_step(time.monotonic())
+        app.draw()
+
+    def drill_recorded() -> None:
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        smoke.check(
+            "a won drill is recorded under its mode, not in the statistics",
+            app.game.status is GameStatus.WON
+            and record.mode.key == "drill:Subset"
+            and record.level is None,
+            record.mode,
+        )
+
+    def ladder_start() -> None:
+        app.start_ladder()
+        state = app.session.stats.ladder.state
+        smoke.check(
+            "the ladder starts at the current rung",
+            app.root.title().endswith(state.current.label)
+            and smoke.panel().startswith(state.current.label),
+            app.root.title(),
+        )
+        smoke.rung = state.rung
+        grid = app.game.grid
+        app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+
+    def ladder_won() -> None:
+        auto_win()
+        state = app.session.stats.ladder.state
+        smoke.check(
+            "a won rung moves up the ladder and says so",
+            state.rung == smoke.rung + 1 and smoke.panel().startswith("Up to Rung"),
+            smoke.panel(),
+        )
+        app.new_game()
+        smoke.check(
+            "New Game plays the next rung",
+            app.session.stats.mode == state.current.mode
+            and app.root.title().endswith(state.current.label),
+            app.root.title(),
+        )
+
+    def recommended() -> None:
+        from game.session import NO_RECOMMENDATION
+
+        before = app.game
+        app.start_recommended()
+        smoke.check(
+            "Recommended starts a drill or explains why not",
+            (app.game is not before and app.root.title().endswith(" drill"))
+            or (app.game is before and smoke.panel() == NO_RECOMMENDATION),
+            smoke.panel(),
+        )
+        app.new_game(Level.BEGINNER)
+        smoke.check("a level leaves training", app.root.title() == app.theme.title)
+
     def sitting_analyzed() -> None:
         # The analysis runs on a thread of its own; the tick stores it.
         if app.session.skills.sitting.pending:
@@ -976,6 +1065,11 @@ def build_steps(smoke: Smoke) -> None:
         generated(Level.BEGINNER),
         lose,
         replay_checks,
+        drill_start,
+        drill_recorded,
+        ladder_start,
+        ladder_won,
+        recommended,
         sitting_analyzed,
         sitting_summary,
         charts_window,

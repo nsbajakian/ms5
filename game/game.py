@@ -7,7 +7,14 @@ from types import MappingProxyType
 
 from analysis import Explanation, explain
 from board import Board, Grid
-from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
+from generator import (
+    PRESETS,
+    GeneratedBoard,
+    GenerationRequest,
+    Generator,
+    Level,
+    Preset,
+)
 from solver import KnowledgeState, ProofStep, Solver
 
 from .moves import Move, MoveKind, opened_cells
@@ -74,7 +81,7 @@ class Game:
     def for_level(
         cls, level: Level, seed: int | str = 0, generator: Generator | None = None
     ) -> Game:
-        """Create a game using a preset.
+        """Create a game using a preset level.
 
         Args:
             level: Difficulty level.
@@ -85,7 +92,23 @@ class Game:
         Returns:
             New game.
         """
-        preset = PRESETS[level]
+        return cls.for_preset(PRESETS[level], seed, generator)
+
+    @classmethod
+    def for_preset(
+        cls, preset: Preset, seed: int | str = 0, generator: Generator | None = None
+    ) -> Game:
+        """Create a game of any size and difficulty, such as a drill.
+
+        Args:
+            preset: Board size, mine count and difficulty.
+            seed: Generation seed.
+            generator: Generator to use, e.g. a shared parallel one; a
+                sequential one is made if omitted.
+
+        Returns:
+            New game.
+        """
         generator = generator or Generator()
 
         def factory(click: int) -> GeneratedBoard:

@@ -51,6 +51,7 @@ from .history import (
     Outcome,
     history_dir,
 )
+from .training import Climb, Ladder
 
 STATS_VERSION = 2
 RECENT_LIMIT = 10
@@ -127,9 +128,14 @@ class LevelStats:
 
 @dataclass(frozen=True, slots=True)
 class Recorded:
-    """What one recorded game changed."""
+    """What one recorded game changed.
 
-    level: Level
+    ``level`` is None for drills and ladder rungs, which only the history
+    keeps; their ``new_best`` comes from their own bests.
+    """
+
+    mode: Mode
+    level: Level | None
     outcome: Outcome
     assisted: bool
     seconds: float | None
@@ -193,7 +199,7 @@ class Stats:
         if assisted:
             entry.assisted_played += 1
             entry.assisted_won += outcome is Outcome.WON
-            return Recorded(level, outcome, True, seconds, False)
+            return Recorded(Mode.of_level(level), level, outcome, True, seconds, False)
         entry.played += 1
         new_best = False
         if outcome is Outcome.WON:
@@ -211,7 +217,7 @@ class Stats:
                 entry.lost += 1
             else:
                 entry.abandoned += 1
-        return Recorded(level, outcome, False, seconds, new_best)
+        return Recorded(Mode.of_level(level), level, outcome, False, seconds, new_best)
 
     def reset(self) -> None:
         """Forget everything."""
@@ -353,6 +359,7 @@ class StatsRecorder:
         self.listeners: list[Callable[[GameRecord], None]] = []
         self._game: Game | None = None
         self._level: Level | None = None
+        self._mode: Mode | None = None
         self._assists: set[AssistKind] = set()
         self._done = False
         # Personal bests, read from the history when first needed.
@@ -360,6 +367,11 @@ class StatsRecorder:
         # How the game recorded last compares with the best, if it won.
         self.last_comparison: BestComparison | None = None
         self.listeners.append(self._note_best)
+        # The ladder position, read from the history when first needed.
+        self.ladder = Ladder(self.history.records)
+        # How the game recorded last moved you on the ladder, if a rung.
+        self.last_climb: Climb | None = None
+        self.listeners.append(self._note_climb)
 
     @property
     def level(self) -> Level | None:
@@ -369,6 +381,15 @@ class StatsRecorder:
             The level, or None for a custom board or before any game.
         """
         return self._level
+
+    @property
+    def mode(self) -> Mode | None:
+        """Return the mode the current game is recorded under.
+
+        Returns:
+            The mode, or None for a custom board or before any game.
+        """
+        return self._mode
 
     @property
     def assisted(self) -> bool:
@@ -394,21 +415,34 @@ class StatsRecorder:
         level: Level | None,
         assisted: bool = False,
         now: float = 0.0,
+        *,
+        mode: Mode | None = None,
     ) -> Recorded | None:
         """Follow a new game, recording the previous one if abandoned.
 
         Args:
             game: The new game.
-            level: Its preset level, or None for a custom board.
+            level: Its preset level, or None for a custom board, a drill
+                or a ladder rung.
             assisted: True for games loaded from a save.
             now: Current time in seconds; times an abandoned previous
                 game.
+            mode: The mode of a drill or rung, recorded in the history
+                only; None for a level game or a custom board.
 
         Returns:
             The abandoned previous game's record, if there was one.
+
+        Raises:
+            ValueError: Both a level and a mode are given, or the mode is
+                a level mode.
         """
-        previous = self._abandon(now)
-        self._game, self._level = game, level
+        if mode is not None and (level is not None or mode.kind is ModeKind.LEVEL):
+            raise ValueError("A mode is only for drills and rungs, without a level")
+        if level is not None:
+            mode = Mode.of_level(level)
+        previous = self.abandon(now)
+        self._game, self._level, self._mode = game, level, mode
         self._assists = {AssistKind.LOADED} if assisted else set()
         self._done = False
         return previous
@@ -441,6 +475,8 @@ class StatsRecorder:
         self.history.clear()
         self.bests = BestBook(self.history.records)
         self.last_comparison = None
+        self.ladder = Ladder(self.history.records)
+        self.last_climb = None
         self.stats.reset()
         self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)
@@ -448,7 +484,21 @@ class StatsRecorder:
     def _note_best(self, record: GameRecord) -> None:
         self.last_comparison = self.bests.add(record)
 
-    def _abandon(self, now: float) -> Recorded | None:
+    def _note_climb(self, record: GameRecord) -> None:
+        self.last_climb = self.ladder.add(record)
+
+    def abandon(self, now: float) -> Recorded | None:
+        """Record the current game as abandoned, if it was played.
+
+        ``start`` does this too; calling it first lets the caller see the
+        result (such as a ladder move) before choosing the next game.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            The record, once, for a game in progress with an opened cell.
+        """
         game = self._game
         if (
             game is None
@@ -461,8 +511,8 @@ class StatsRecorder:
 
     def _record(self, game: Game, outcome: Outcome, now: float) -> Recorded | None:
         self._done = True
-        level = self._level
-        if level is None:
+        level, mode = self._level, self._mode
+        if mode is None:
             return None
         seconds = game.elapsed(now)
         generated = game.generated
@@ -478,7 +528,7 @@ class StatsRecorder:
             )
             moves = game.moves
         record = GameRecord.new(
-            mode=Mode.of_level(level),
+            mode=mode,
             level=level,
             outcome=outcome,
             seconds=seconds,
@@ -490,6 +540,17 @@ class StatsRecorder:
         self.history.append(record)
         for listener in self.listeners:
             listener(record)
+        if level is None:
+            won = outcome is Outcome.WON
+            comparison = self.last_comparison
+            return Recorded(
+                mode,
+                None,
+                outcome,
+                self.assisted,
+                seconds if won else None,
+                comparison is not None and comparison.new_best,
+            )
         result = self.stats.record(
             level,
             outcome,

@@ -61,9 +61,12 @@ class ChartsWindow:
         self.window.title("Charts")
         self.window.configure(bg=theme.background)
         enable_dark_title_bar(self.window)
-        self.choices = mode_choices(records())
+        history = list(records())
+        self.choices = mode_choices(history)
         self.range_labels = [label for label, _ in RANGES]
-        last = self.choices[-1].label if self.choices else ""
+        # Start with the mode of the newest game.
+        newest = history[-1].mode.key if history else None
+        last = next((c.label for c in self.choices if c.key == newest), "")
         self.mode_var = tk.StringVar(value=last)
         self.range_var = tk.StringVar(value=self.range_labels[0])
         self.kind_var = tk.StringVar(value=ChartKind.WIN_RATE.value)

@@ -26,14 +26,11 @@
 - I read the progress files across the worktrees to report status to you. Each progress file is deleted when its phase merges, and its decisions move to `overall_plan.md`.
 
 ## Status (2026-12-16)
-- Waves A and B are done and merged into `feature/practice` (Phases 1, 4, 3a, 2 and 5a); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
-- Notes for later phases:
-  - `StatsRecorder.start` derives only a `level` mode, so Phase 3b must add a way to pass `Mode(drill|rung, name)`. Bests (`BestBook`, keyed by `Mode.key`) and the skill analysis already handle any mode.
-  - `StatsRecorder.listeners` is called with every new `GameRecord`; bests and `SkillTracker.submit` use it.
-  - "Recommended" (3b): `game.skills.totals(records)` adds up the stored reports of unassisted games, and `weakest_rule(report)` picks the rule with the highest miss rate.
-  - Charts (5b): per-rule results are in each record's `analysis` (`report_of(record)`); split times come from `game.bests`.
-  - Goals are owned by `App` (`app.goals`). "Export history…" and "Sitting summary…" are in the Game menu; "Ghost of best run" is in the View menu.
-- Next: Wave C (Phase 3b by the Opus session, Phase 5b by a Sonnet subagent).
+- Waves A, B and C are done and merged into `feature/practice` (Phases 1, 4, 3a, 2, 5a, 3b and 5b); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
+- Notes for Phase 6:
+  - New since v0.1.0: game history, metrics, goals and CSV export; the hint ladder and the safety check; per-rule scoring and drill focus; skill analysis and the sitting summary; personal bests, splits and the ghost; drills, the ladder and "Recommended" (Training menu); charts (Game > Charts…). `overall_plan.md` under Game Features describes each.
+  - Old saves and the old `stats.json` are dropped with no migration (see Decided).
+- Next: Phase 6 (release v0.2.0, by a Sonnet subagent at medium effort), after `feature/practice` is merged into `main` (I'll ask first).
 
 ## Wave A (in parallel)
 - **Phase 1, history, by a Sonnet subagent.**
