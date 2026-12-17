@@ -11,6 +11,9 @@ the session holds.
 Pausing stops the game clock and hides the board; while paused, moves
 and assists are ignored. The session also keeps the game in progress
 autosaved (``game.autosave``) and offers it back on the next start.
+
+With ``no_chord`` set, level games are played without chording and
+recorded under their own mode (``nochord:<level>``).
 """
 
 from __future__ import annotations
@@ -43,8 +46,9 @@ from .autosave import (
 from .bests import Ghost, describe_comparison, ghost_state
 from .custom import VerifiedBoard
 from .game import Game, GameStatus, Hint
-from .history import Mode, describe_efficiency
+from .history import Mode, ModeKind, describe_efficiency
 from .levels import level_for
+from .mode_records import describe_records
 from .overlays import FlagWarnings, flag_warnings
 from .practice import (
     HintLevel,
@@ -84,6 +88,7 @@ NO_RECOMMENDATION = (
 )
 PAUSED = "Paused"
 START_HERE = "A custom board starts at its first click: open the marked cell."
+NO_CHORDING = "Chording is off in this game: open the cells one at a time."
 RESUMED = "Game resumed."
 AUTOSAVE_UNREADABLE = "The autosaved game could not be read, so it was discarded."
 AUTOSAVE_FAILED = "The game could not be autosaved: {error}"
@@ -202,6 +207,8 @@ class Session:
         self._engine = engine or ProbabilityEngine()
         self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
+        # Level games are played without chording, in their own mode.
+        self.no_chord = False
         # What New Game plays besides levels: a drill, the ladder or a
         # custom board from the editor.
         self.training: Drill | Literal["ladder"] | VerifiedBoard | None = None
@@ -300,16 +307,45 @@ class Session:
         """Name the drill, ladder rung or custom board being played, if any.
 
         Returns:
-            For example ``Subset drill`` or ``Custom: Spiral``; None for a
-            level game.
+            For example ``Subset drill``, ``Custom: Spiral`` or
+            ``Beginner, no chording``; None for a level game.
         """
+        mode = self.stats.mode
+        if mode is not None and mode.kind is ModeKind.NOCHORD:
+            return f"{mode.name.title()}, no chording"
         if isinstance(self.training, Drill):
             return self.training.label
         if isinstance(self.training, VerifiedBoard):
             return f"Custom: {self.training.board.name}"
-        mode = self.stats.mode
         index = None if mode is None else rung_of(mode)
         return None if index is None else RUNGS[index].label
+
+    @property
+    def chording(self) -> bool:
+        """Return whether the current game allows chording.
+
+        Returns:
+            False for a level game played without chording.
+        """
+        mode = self.stats.mode
+        return mode is None or mode.kind is not ModeKind.NOCHORD
+
+    def set_no_chord(self, on: bool) -> bool:
+        """Turn chording off or on for level games, and start one.
+
+        Like choosing a level, it leaves training and starts a game at
+        the current level, now with or without chording.
+
+        Args:
+            on: True to play level games without chording.
+
+        Returns:
+            True when a game was started; nothing changes while busy.
+        """
+        if self.busy:
+            return False
+        self.no_chord = on
+        return self.new_game(self.level)
 
     def new_game(self, level: Level | None = None) -> bool:
         """Start a fresh game with a new seed, unless busy.
@@ -476,6 +512,9 @@ class Session:
             self._say(START_HERE)
             return False
         if cell in game.revealed:
+            if not self.chording:
+                self._say(NO_CHORDING)
+                return False
             game.chord(cell, now)
         elif game.status is GameStatus.READY:
             # Errors (generation failing) surface when ``poll`` finishes.
@@ -581,6 +620,9 @@ class Session:
             self.notice += f"; {extra}" if extra else ""
         if record is not None:
             self._announce_climb()
+            beaten = describe_records(self.stats.last_records)
+            if beaten:
+                self._say(beaten)
         self.autosave()
 
     def autosave(self, force: bool = False) -> None:
@@ -705,6 +747,7 @@ class Session:
         level = offer.level
         if level is not None:
             self.level, self.training = level, None
+            self.no_chord = offer.no_chord
         elif offer.drill is not None:
             self.training = offer.drill
         elif game.custom is not None:
@@ -713,7 +756,9 @@ class Session:
             # A rung, or a board that is not recorded, which only a load
             # gives.
             self.training = None if offer.mode is None else LADDER
-        mode = None if level is not None else offer.mode
+        mode = None if level is not None and not offer.no_chord else offer.mode
+        if mode is not None:
+            level = None
         self._install(game, level, mode=mode, assists=offer.assists)
         self._autosaved = (game, len(game.moves))
         self._say(RESUMED)
@@ -831,6 +876,8 @@ class Session:
         if not self.confirm_risky or self.blocked:
             return False
         game = self._game
+        if not self.chording and cell in game.revealed:
+            return False
         targets = open_targets(game, cell)
         if not targets:
             return False
@@ -1013,7 +1060,7 @@ class Session:
         training = self.training
         if training is None:
             game = Game.for_level(self.level, seed=self.seed, generator=self.generator)
-            return game, None
+            return game, self._level_mode(self.level)
         if isinstance(training, VerifiedBoard):
             return Game.for_custom(training), training.board.mode
         target = (
@@ -1021,6 +1068,11 @@ class Session:
         )
         game = Game.for_preset(target.preset, seed=self.seed, generator=self.generator)
         return game, target.mode
+
+    def _level_mode(self, level: Level) -> Mode | None:
+        # The mode a level game is recorded under: its own, or the level
+        # without chording.
+        return Mode.without_chords(level) if self.no_chord else None
 
     def _install(
         self,
@@ -1071,7 +1123,10 @@ class Session:
             level = level_for(game.generated.request)
             self.level = level or self.level
             self.training = None
-            self._install(game, level, loaded=True)
+            no_chord = None if level is None else self._level_mode(level)
+            if no_chord is not None:
+                level = None
+            self._install(game, level, loaded=True, mode=no_chord)
         self._say("Game loaded.")
 
 

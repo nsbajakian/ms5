@@ -380,11 +380,14 @@ def mode_label(record: GameRecord) -> str:
 
     Returns:
         ``Beginner`` for a level, ``Subset drill`` for a drill,
-        ``Rung 3`` for a ladder rung and ``Custom: Spiral`` for a custom
-        board.
+        ``Rung 3`` for a ladder rung, ``Custom: Spiral`` for a custom
+        board and ``Beginner, no chording`` for a level played without
+        chording.
     """
     if record.level is not None:
         return record.level.value.title()
+    if record.mode.kind is ModeKind.NOCHORD:
+        return f"{record.mode.name.title()}, no chording"
     if record.mode.kind is ModeKind.DRILL:
         return f"{record.mode.name} drill"
     if record.mode.kind is ModeKind.CUSTOM:

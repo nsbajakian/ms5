@@ -44,6 +44,7 @@ from .history import (
     mean_efficiencies,
 )
 from .levels import level_for
+from .mode_records import ModeRecords, RecordBook, describe_records
 from .mouse import Click, MouseAction, MouseButton, MouseController, MouseOptions
 from .moves import Move, MoveKind
 from .overlays import FlagWarnings, effective_numbers, flag_warnings
@@ -105,6 +106,7 @@ __all__ = [
     "Mode",
     "ModeChoice",
     "ModeKind",
+    "ModeRecords",
     "MouseAction",
     "MouseButton",
     "MouseController",
@@ -118,6 +120,7 @@ __all__ = [
     "Progress",
     "ProgressCurve",
     "ProofBoard",
+    "RecordBook",
     "Recorded",
     "ReplayAnalyzer",
     "ReplayBoard",
@@ -141,6 +144,7 @@ __all__ = [
     "describe_comparison",
     "describe_difference",
     "describe_efficiency",
+    "describe_records",
     "differences",
     "dumps",
     "effective_numbers",
