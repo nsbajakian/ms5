@@ -43,15 +43,30 @@ class ChartKind(StrEnum):
     STREAKS = "streaks"
     RULES = "rule misses"
     SPLITS = "splits"
+    CALIBRATION = "calibration"
+
+
+# The charts of the game history; calibration is drawn from the practice log.
+HISTORY_CHARTS: Final = (
+    ChartKind.WIN_RATE,
+    ChartKind.TIMES,
+    ChartKind.STREAKS,
+    ChartKind.RULES,
+    ChartKind.SPLITS,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Series:
-    """One line of a chart: points in x order, drawn as steps or not."""
+    """One line of a chart: points in x order, drawn as steps or not.
+
+    ``dots`` marks each point (a step line never has them).
+    """
 
     label: str
     points: tuple[Point, ...]
     step: bool = False
+    dots: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,7 +288,7 @@ def build_chart(
     """Work out one chart.
 
     Args:
-        kind: Which chart.
+        kind: Which chart, one of ``HISTORY_CHARTS``.
         games: Counted games of one mode, oldest first (see ``counted``).
         limit: Show only this many newest games; None for all.
 
@@ -314,7 +329,7 @@ def build_charts(
         limit: Show only this many newest games; None for all.
 
     Returns:
-        One chart per ``ChartKind``, in order.
+        One chart per kind in ``HISTORY_CHARTS``, in order.
     """
     games = counted(records, mode_key)
-    return tuple(build_chart(kind, games, limit) for kind in ChartKind)
+    return tuple(build_chart(kind, games, limit) for kind in HISTORY_CHARTS)

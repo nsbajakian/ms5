@@ -3,7 +3,8 @@
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
 the proof window, save/load including error paths, statistics, undoing a
-loss, the replay analysis window, safe marks (by key and by the
+loss, the replay analysis window, probability training and its
+calibration chart, safe marks (by key and by the
 right-click cycle), effective numbers, the flag check, pause and the
 autosave with its offer to resume. Prints each
 check and exits non-zero if any fails.
@@ -28,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.probability_window import ProbabilityWindow
     from ui.puzzle_window import PuzzleWindow
     from ui.replay_window import ReplayWindow
 
@@ -51,6 +53,7 @@ class Smoke:
         self.wrong_flag = -1
         self.rung = 0
         self.puzzle: PuzzleWindow | None = None
+        self.estimates: ProbabilityWindow | None = None
         self.autosaved = ""
         self.questions: list[str] = []
 
@@ -1123,7 +1126,7 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("closed", not window.window.winfo_exists())
 
     def charts_window() -> None:
-        from game import ChartKind
+        from game.charts import HISTORY_CHARTS
         from ui.app import CHARTS_LABEL, GAME_MENU
         from ui.charts_window import NO_GAMES, TAG, ChartsWindow
 
@@ -1146,7 +1149,7 @@ def build_steps(smoke: Smoke) -> None:
             bool(records) and "line" in kinds and "text" in kinds,
             kinds[:6],
         )
-        for kind in ChartKind:
+        for kind in HISTORY_CHARTS:
             window.kind_var.set(kind.value)
             window.draw()
             smoke.check(
@@ -1284,6 +1287,76 @@ def build_steps(smoke: Smoke) -> None:
             puzzle is not None and puzzle.position.grid.width == 30,
         )
         window.close()
+
+    def probability_training() -> None:
+        from ui.app import ESTIMATE_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers probability training",
+            app.menu_bar.is_enabled(TRAINING_MENU, ESTIMATE_LABEL),
+        )
+        smoke.estimates = app.show_estimates()
+        smoke.steps.insert(0, probability_dealt)
+
+    def probability_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+        from ui.chart_canvas import TAG
+
+        window = smoke.estimates
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, probability_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "probability training deals an undecided cell",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and 0 < puzzle.truth < 1,
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        outline = window.board_view.canvas.find_withtag("estimate")
+        smoke.check("the asked cell is outlined", len(outline) == 1)
+        window.estimate.set(round(100 * float(puzzle.truth)))
+        window.done_button.invoke()
+        result = runner.result
+        smoke.check(
+            "Done grades the slider's estimate",
+            result is not None and result.close and runner.stage is Stage.GRADED,
+            window.text.get()[:60],
+        )
+        smoke.check(
+            "the slider is locked once graded",
+            str(window.slider.cget("state")) == "disabled",
+        )
+        logged = [
+            a for a in app.practice.attempts() if a.kind is PuzzleKind.PROBABILITY
+        ]
+        smoke.check("the estimate is in the practice log", len(logged) == 1)
+        calibration = window.show_calibration()
+        calibration.window.update()
+        kinds = [
+            str(calibration.canvas.type(i))
+            for i in calibration.canvas.find_withtag(TAG)
+        ]
+        smoke.check(
+            "the calibration chart draws the estimate and the diagonal",
+            "oval" in kinds and "line" in kinds,
+            kinds[:6],
+        )
+        smoke.check(
+            "the calibration summary counts it",
+            calibration.summary.get().startswith("1 estimate,"),
+            calibration.summary.get(),
+        )
+        window.close()
+        smoke.check(
+            "closing probability training closes its chart",
+            not window.window.winfo_exists() and not calibration.window.winfo_exists(),
+        )
 
     def puzzle_review() -> None:
         import time
@@ -1900,6 +1973,7 @@ def build_steps(smoke: Smoke) -> None:
         puzzle_find,
         puzzle_quiz,
         puzzle_review,
+        probability_training,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),

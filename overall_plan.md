@@ -681,6 +681,40 @@ Shift+A, so Caps Lock does not start auto-play.
   runner of kind `None`; when nothing is due it says when the next item
   falls due. The menu cannot relabel an entry, so the label stays fixed
   and does not show a due count.
+- **Probability training** (`game/estimation.py`,
+  `ui/probability_window.py`, **Training > Probability training…**). A
+  fresh board of a level (chosen in the window) at a random point of its
+  proof, and one hidden cell the open numbers cannot decide. The player
+  sets an estimate of its mine chance in whole percent with a slider;
+  the answer is the exact probability over every layout that fits the
+  open numbers and the mine count. The probabilities are computed after
+  the Python `Solver` has decided what it can (no oracle), which keeps
+  every enumerated region small even on Expert and Master; the
+  undecided cells' chances are the same either way. The cell is taken
+  from beside the open numbers three times in four when one is there.
+  The score is the error in percentage points; within 10 points counts
+  as correct in the log (`found` 1, else `wrong` 1). Once graded, every
+  hidden cell shows its exact chance, as the overlay does. Attempts are
+  `PuzzleKind.PROBABILITY` with `estimate`, `truth`, `exact` and `error`
+  in their data, and are not reviewed. The window's Calibration button
+  charts every logged estimate: bands of 10 points, each drawn at its
+  mean estimate against its mean true chance, beside the diagonal, with
+  the count, mean error and share within 10 points. The chart is a
+  `game.Chart` (`ChartKind.CALIBRATION`, outside `HISTORY_CHARTS`) drawn
+  by `ui/chart_canvas.py`, which the history's charts window also uses.
+- **Pause and autosave** (`game/autosave.py`, `game.Session`). Pause is
+  F3 (or the Pause key), the status bar's Pause button and Game > Pause.
+  It covers the board and stops the game clock; a click on the cover
+  resumes. Preferences > Pause pauses when the app loses the focus to
+  another app or is minimized; the app's own dialogs do not pause. The
+  autosave, `autosave.json` beside the statistics, wraps the normal save
+  with the record's identity and the assists used. It is written
+  atomically after each move, on pause and on quit, and removed once the
+  game is recorded; practice after an undone loss is not autosaved. On
+  start the app offers to resume: a resumed game is the same game (not
+  loaded, recorded once when it ends), and declining, or a board that no
+  longer verifies, records it as abandoned. It works for levels, drills,
+  rungs and custom games.
 - **Settings** (`game/bindings.py`, `game/mouse.py`,
   `game/settings.py`, `ui/preferences_window.py`). **Game >
   Preferences…** (and the app menu's Preferences on macOS) rebinds every
