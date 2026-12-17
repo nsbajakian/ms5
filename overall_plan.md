@@ -124,7 +124,8 @@ analysis/     Read-only: metrics, proof graph, explanations
 game/         Pure game state: reveal, flag, chord, win/loss, save/load;
               Session, the app's game flow without widgets;
               KeyboardCursor, keyboard play's cursor;
-              Bindings, MouseController and Settings (settings.json)
+              Bindings, MouseController and Settings (settings.json);
+              custom boards (boards.json) and the board editor's logic
 ui/           Tkinter front end (thin; all logic lives in game/)
 analytics/    Benchmarks
 tools/        Docstring audit, benchmark runner
@@ -505,7 +506,12 @@ Shift+A, so Caps Lock does not start auto-play.
 - **Save / load.** JSON holding size, mines, layout, revealed, flags,
   elapsed time, difficulty, seed and a proof hash. Loading checks the
   proof hash against the regenerated proof. Saves also hold the move
-  history (an optional `moves` key, so older saves still load).
+  history (an optional `moves` key, so older saves still load). The
+  request has two kinds: a generated board's holds its seed and
+  difficulty; a board from the editor holds its `layout` and `name` in
+  place of them (no `difficulty`, no `seed`), and loading solves it
+  again and requires it to be no-guess. A request with a `layout` key is
+  a layout request, so existing saves and the golden save are unchanged.
 - **Undo a losing move (practice).** After a loss, go back to just
   before the fatal move: the cells it opened close again, flags stay and
   the time on the loss screen does not count. The loss stays recorded as
@@ -514,24 +520,25 @@ Shift+A, so Caps Lock does not start auto-play.
   a move history cannot be undone.
 - **Game history.** Every counted game (won, lost, abandoned) becomes a
   versioned `GameRecord` in `game/history.py`: id, wall-clock start and
-  end, mode (`level`, `drill` or `rung`, plus a name), level, outcome,
-  seconds, the assists used, the board (size, mines, first click), the
-  timed moves, a derived `summary` and an `analysis` slot that later
-  features fill (per-rule replay results). A record is full (board and
-  moves) or pruned (summary only); everything derived works from a
-  pruned record. The history is the single source of truth: statistics,
-  best times, streaks, goals and later charts are folds of it, and
-  only `level` records enter the statistics, so drills and ladder games
-  can be stored without touching them. Storage is a `history/` directory
-  next to `stats.json` (so `MS5_STATS` moves it too): an append-only
-  `current.jsonl`, rolled into `NNNN.jsonl.xz` (lzma, standard library)
-  every 500 records. At each roll, only the newest 2,000 records and the
-  record holding each mode's best time keep their board and moves; the
-  rest are rewritten, atomically, as summaries. The reader returns all
-  records oldest first, skips a truncated last line and a record that a
-  cut-short roll left in two files. `stats.json` is a cache with a
-  version and a stamp of the history; it is rebuilt when missing or
-  stale. Reset statistics clears the history.
+  end, mode (`level`, `drill`, `rung` or `custom`, plus a name), level,
+  outcome, seconds, the assists used, the board (size, mines, first
+  click), the timed moves, a derived `summary` and an `analysis` slot
+  that later features fill (per-rule replay results). A record is full
+  (board and moves) or pruned (summary only); everything derived works
+  from a pruned record. The history is the single source of truth:
+  statistics, best times, streaks, goals and later charts are folds of
+  it, and only `level` records enter the statistics, so drills, ladder
+  and custom games can be stored without touching them. Storage is a
+  `history/` directory next to `stats.json` (so `MS5_STATS` moves it
+  too): an append-only `current.jsonl`, rolled into `NNNN.jsonl.xz`
+  (lzma, standard library) every 500 records. At each roll, only the
+  newest 2,000 records and the record holding each mode's best time keep
+  their board and moves; the rest are rewritten, atomically, as
+  summaries. The reader returns all records oldest first, skips a
+  truncated last line and a record that a cut-short roll left in two
+  files. `stats.json` is a cache with a version and a stamp of the
+  history; it is rebuilt when missing or stale. Reset statistics clears
+  the history.
 - **Per-game metrics** are computed when the game is recorded and kept in
   `summary`: efficiency (clicks per opened cell, wasted clicks), pace
   (seconds to the first move after the opening click, longest pause,
@@ -610,8 +617,8 @@ Shift+A, so Caps Lock does not start auto-play.
   with your share of safe cells and the best run's share at the same
   game-clock time, and how many seconds ahead or behind you are. It
   reads only the clock and the number of open cells, so it shows
-  nothing about the board and is not an assist. It is hidden on custom
-  boards and when the level has no best. Its decisions are in
+  nothing about the board and is not an assist. It is hidden on boards
+  that are not recorded and when the mode has no best. Its decisions are in
   `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
   checks it.
 - **Charts** (`game/charts.py`, `ui/charts_window.py`). **Game > Charts…**
@@ -781,7 +788,8 @@ Shift+A, so Caps Lock does not start auto-play.
   start the app offers to resume: a resumed game is the same game (not
   loaded, recorded once when it ends), and declining, or a board that no
   longer verifies, records it as abandoned. It works for levels, drills,
-  rungs and custom games.
+  rungs and custom games (a mode of `null` is a loaded board that is
+  not recorded, such as a drill's save).
 - **Settings** (`game/bindings.py`, `game/mouse.py`,
   `game/settings.py`, `ui/preferences_window.py`). **Game >
   Preferences…** (and the app menu's Preferences on macOS) rebinds every
@@ -819,6 +827,34 @@ Shift+A, so Caps Lock does not start auto-play.
   probabilities on Expert and Master positions (720 searches, worst
   0.2 s). Asking during play marks the game assisted (`WHY_NOT`); after
   the game, in replay and in a graded puzzle it is free.
+- **Board editor and custom games** (`game/custom.py`, `game/editor.py`,
+  `ui/editor_window.py`, **Game > Board editor…**). A custom board is a
+  name, a size (2 to 50 cells a side), the mines and a first click that
+  is not a mine. Left click places or removes a mine; right click (or
+  Ctrl-click) chooses the first click. Every change is checked on a
+  background thread, and a verdict for a layout that changed since is
+  dropped: the Python `Solver` runs at every tier from the first click
+  with the board as oracle. When it decides every cell the board is
+  no-guess; its proof passes the `ProofChecker` (under `OPENING` when
+  the first click's clue is 0, `SAFE_CELL` otherwise) and becomes a
+  `GeneratedBoard` with the request's difficulty at T3 and no floor. The
+  editor names the highest rule the proof uses (highest tier, then the
+  later rule in `Rule`), since the solver takes the lowest tier that
+  decides anything. Otherwise it outlines the undecided cells beside
+  the cells the solver opened and shades the safe cells it never
+  reached. Every safe cell is drawn with its number and every mine
+  shown. Proof… lists the solver's steps (all of them, or as far as it
+  got), and choosing one outlines it in the editor. Boards are saved by
+  name in `boards.json` beside the statistics (versioned; a bad file
+  gives no boards); saving a different layout under a taken name asks
+  first. Play saves the board and starts it: a custom game opens only
+  at its first click (outlined green on the board until then; another
+  click is refused with a message), New Game plays it again, and it is
+  recorded under the mode `custom:<name>`, outside the statistics, with
+  its own bests, ghost and charts. Its skill reports count toward the
+  ratings, as every mode's do. Saving a custom game writes a layout
+  request; loading one records it under its mode as assisted, and the
+  autosave resumes it as the same game.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

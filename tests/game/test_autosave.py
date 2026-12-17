@@ -95,6 +95,7 @@ def test_an_unreadable_file_is_an_error(tmp_path: Path) -> None:
         ({"mode": "level:giant"}, "Malformed"),
         ({"mode": "drill:Guess"}, "Malformed"),
         ({"mode": "rung:99"}, "Malformed"),
+        ({"mode": "custom:"}, "Malformed"),
         ({"assists": ["luck"]}, "Malformed"),
         ({"save_elapsed": -1}, "Malformed"),
         ({"save_moves": [["reveal"]]}, "Malformed"),
@@ -128,8 +129,9 @@ def test_a_save_without_moves_gives_a_pruned_record(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     ("mode", "name"),
     [
-        (None, "custom board"),
+        (None, "game that is not recorded"),
         (DRILLS[Rule.SUBSET].mode, "Subset drill game"),
+        (Mode(ModeKind.CUSTOM, "Spiral"), "game of the custom board Spiral"),
         (RUNGS[3].mode, f"ladder game ({RUNGS[3].label})"),
     ],
 )

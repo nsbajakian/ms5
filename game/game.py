@@ -17,6 +17,7 @@ from generator import (
 )
 from solver import KnowledgeState, ProofStep, Solver
 
+from .custom import CustomBoard, VerifiedBoard
 from .moves import Move, MoveKind, marked_cells, noted_cells, opened_cells
 
 BoardFactory = Callable[[int], GeneratedBoard]
@@ -54,7 +55,9 @@ class Game:
     neither chords nor the counter.
 
     The board is generated on the first reveal, so the first click is
-    always safe. Times are supplied by the caller in seconds.
+    always safe. A custom board from the editor has its own first click:
+    until it is opened, reveals of other cells are ignored. Times are
+    supplied by the caller in seconds.
     """
 
     def __init__(
@@ -84,6 +87,8 @@ class Game:
         self._moves: list[Move] = []
         # False once moves were played that the record does not cover.
         self._complete = True
+        # The editor's board this game plays, if it is a custom game.
+        self._custom: VerifiedBoard | None = None
 
     @classmethod
     def for_level(
@@ -133,6 +138,28 @@ class Game:
         return cls(preset.width, preset.height, preset.mines, factory)
 
     @classmethod
+    def for_custom(cls, verified: VerifiedBoard) -> Game:
+        """Create a game of a no-guess board from the editor.
+
+        It starts only at the board's own first click.
+
+        Args:
+            verified: The board and its checked proof.
+
+        Returns:
+            New game.
+        """
+        custom = verified.board
+        generated = verified.generated
+
+        def factory(_click: int) -> GeneratedBoard:
+            return generated
+
+        game = cls(custom.width, custom.height, len(custom.mines), factory)
+        game._custom = verified
+        return game
+
+    @classmethod
     def restore(
         cls,
         generated: GeneratedBoard,
@@ -144,6 +171,7 @@ class Game:
         started_at: float,
         now: float,
         moves: Sequence[Move] = (),
+        custom: CustomBoard | None = None,
     ) -> Game:
         """Rebuild a game in progress from saved state.
 
@@ -156,6 +184,8 @@ class Game:
             started_at: Start time on the caller's clock.
             now: Current time; a finished game ends here.
             moves: Recorded moves; empty for a save without a history.
+            custom: The editor's board, when ``generated`` was built
+                from it.
 
         Returns:
             Restored game.
@@ -192,7 +222,30 @@ class Game:
         game._ended_at = now if game.finished else None
         game._moves = list(moves)
         game._complete = bool(moves)
+        if custom is not None:
+            game._custom = VerifiedBoard(custom, generated)
         return game
+
+    @property
+    def custom(self) -> VerifiedBoard | None:
+        """Return the editor's board this game plays.
+
+        Returns:
+            The board and its proof, or None for a generated board.
+        """
+        return self._custom
+
+    @property
+    def start_cell(self) -> int | None:
+        """Return the cell the game must start from, before it starts.
+
+        Returns:
+            A custom board's first click while the game is ready; None
+            otherwise, when any cell may be opened.
+        """
+        if self._custom is None or self._status is not GameStatus.READY:
+            return None
+        return self._custom.board.first_click
 
     @property
     def grid(self) -> Grid:
@@ -361,6 +414,9 @@ class Game:
             Cells opened by this action.
         """
         if self.finished or cell in self._flags or cell in self._revealed:
+            return frozenset()
+        start = self.start_cell
+        if start is not None and cell != start:
             return frozenset()
         if self._generated is None:
             self._generated = self._factory(cell)

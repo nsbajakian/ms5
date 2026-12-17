@@ -63,9 +63,9 @@ of its phases.
 - Small fixes between phases (such as a control change): medium.
 
 ## Status (2026-12-17)
-- Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9) and Phase 10
-  are merged into `feature/learning`; CI and smoke pass there. Phase 11
-  (board editor) is next.
+- Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9), Phase 10 and
+  Phase 11 are merged into `feature/learning`; CI and smoke pass there.
+  Phase 12 (records and no-chord) is next.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
@@ -126,6 +126,33 @@ of its phases.
     after half of at least 10 recent games won).
   - Training > This week… is the first Training entry; each task's
     button starts it.
+
+- Phase 11 (board editor) is done on `feature/phase-11` and merged into
+  `feature/learning`. Choices made there:
+  - Game > Board editor…: left click toggles a mine, right click (or
+    Ctrl-click) chooses the first click. Sides are 2 to 50 cells. Every
+    change is checked on a background thread with the Python `Solver`
+    at every tier; a no-guess board's proof passes the `ProofChecker`
+    (the first click is an opening when its clue is 0, a plain safe
+    cell otherwise). The highest rule is the highest tier in the proof,
+    then the later rule in `Rule`.
+  - The canvas shows every number and every mine (as a dot). A board
+    that needs a guess outlines the undecided cells beside the solver's
+    opened cells and shades the safe cells it never reached. Proof…
+    lists the steps found, and choosing one outlines it.
+  - Boards are saved by name in `boards.json` beside the statistics;
+    a different layout under a taken name asks first. Play saves the
+    board too, so `custom:<name>` always names one saved layout.
+  - A custom game opens only at its first click (outlined green until
+    then); New Game plays it again. Its saves hold a layout request
+    (`layout` and `name` in place of `seed` and `difficulty`), so
+    existing saves and the golden tests are unchanged. A loaded custom
+    save is recorded under its mode, as assisted.
+  - Custom games count toward the skill ratings, as every mode does.
+  - The smoke test's probability-training step now presses Next when a
+    deal comes back empty (about one Beginner board in ten has no
+    undecided cell at the points tried); that check failed at random
+    before.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
@@ -212,7 +239,7 @@ of its phases.
   - **41:** each week, a plan from your two lowest ratings and your due
     reviews: drills, puzzles and a level goal. Progress is folded from
     the history and the attempts log. Training > This week.
-- **Phase 11, board editor, by a Sonnet subagent (high, medium to large).**
+- **Phase 11, board editor, by a Sonnet subagent (high, medium to large).** Done.
   - **14:** choose the size, place mines and choose the first click. The
     editor checks whether the board is no-guess and the highest rule it
     needs. If it isn't no-guess, it shows where the solver gets stuck.

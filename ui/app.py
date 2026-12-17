@@ -41,6 +41,8 @@ from game import (
     settings_path,
 )
 from game.autosave import autosave_path
+from game.custom import BoardLibrary, VerifiedBoard, boards_path
+from game.editor import BoardEditor
 from game.estimation import EstimateRunner, estimate_dealer
 from game.lessons import LESSONS, Lesson, lesson_dealer, lesson_of
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
@@ -56,6 +58,7 @@ from .assist import Assistant
 from .board_view import CELL, BoardView
 from .charts_window import ChartsWindow
 from .darkmode import enable_dark_title_bar
+from .editor_window import EditorWindow
 from .files import ask_export_path, ask_open_path, ask_save_path
 from .ghost_strip import GhostStrip
 from .lesson_window import LessonWindow
@@ -125,6 +128,7 @@ CONFIRM_LABEL = "Confirm risky clicks"
 FLAG_CHECK_LABEL = "Warn on wrong flags"
 SITTING_LABEL = "Sitting summary…"
 CHARTS_LABEL = "Charts…"
+EDITOR_LABEL = "Board editor…"
 TRAINING_MENU = "Training"
 RECOMMENDED_LABEL = "Recommended drill"
 LADDER_LABEL = "Climb the ladder"
@@ -200,6 +204,9 @@ class App:
         self.practice: PracticeLog = practice_log_beside(
             self.session.stats.history.directory
         )
+        # Custom boards from the editor, by name.
+        self.boards = BoardLibrary(boards_path(self.session.stats.path))
+        self.editors: list[EditorWindow] = []
         self.puzzle_windows: list[PuzzleWindow] = []
         self.probability_windows: list[ProbabilityWindow] = []
         # The game last drawn: a different one resets the view.
@@ -382,6 +389,7 @@ class App:
             for level in Level
         ]
         game += [
+            MenuEntry(EDITOR_LABEL, self.show_editor),
             SEPARATOR,
             MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
             MenuEntry(
@@ -662,6 +670,31 @@ class App:
             The window.
         """
         return ChartsWindow(self.root, self.theme, self.session.stats.history.records)
+
+    def show_editor(self) -> EditorWindow:
+        """Open the board editor.
+
+        Returns:
+            The window.
+        """
+        window = EditorWindow(
+            self.root,
+            self.theme,
+            BoardEditor(self.boards),
+            self.board_view.cell_size,
+            self.start_custom,
+        )
+        self.editors = [w for w in self.editors if w.window.winfo_exists()] + [window]
+        return window
+
+    def start_custom(self, verified: VerifiedBoard) -> None:
+        """Play a no-guess board from the editor as a custom game.
+
+        Args:
+            verified: The board and its proof.
+        """
+        if self.session.start_custom(verified):
+            self.draw()
 
     def _runner(self, level: Level | None) -> PuzzleRunner:
         if level is None:
@@ -1290,6 +1323,7 @@ class App:
             self.keyboard.cell,
             numbers=numbers,
             warnings=self.session.flag_warnings(),
+            start=game.start_cell,
         )
         self.session.update()
         self._show_status()
@@ -1315,6 +1349,9 @@ class App:
             window.runner.close()
         for estimates in self.probability_windows:
             estimates.runner.close()
+        for editor in self.editors:
+            if editor.window.winfo_exists():
+                editor.editor.close()
         self.session.close()
         self.root.destroy()
 

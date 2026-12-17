@@ -62,6 +62,8 @@ class StepExecutor(Executor):
     def run(self) -> None:
         queue, self.queue = self.queue, []
         for future, work in queue:
+            if future.cancelled():
+                continue
             try:
                 future.set_result(work())
             except Exception as error:

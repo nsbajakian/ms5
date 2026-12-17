@@ -28,6 +28,7 @@ CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
 WARNING_TAG = "warning"
 MARK_TAG = "mark"
+START_TAG = "start"
 CURSOR_COLOR = "#8C929A"
 
 # A cell's appearance: fill, text, text color, font.
@@ -144,6 +145,7 @@ class BoardView:
         fills: Mapping[int, str] | None = None,
         numbers: Mapping[int, int] | None = None,
         warnings: FlagWarnings | None = None,
+        start: int | None = None,
     ) -> None:
         """Bring the canvas up to date, then redraw the highlight and cursor.
 
@@ -161,6 +163,8 @@ class BoardView:
             numbers: Numbers to show instead of the clues of some opened
                 cells, such as the effective numbers.
             warnings: Flags and numbers to outline as wrong, if any.
+            start: The cell a custom board must start from, outlined
+                until the game starts.
         """
         if game is not self._game or len(self._items) != game.grid.size:
             self._rebuild(game)
@@ -182,7 +186,30 @@ class BoardView:
         canvas.delete(WARNING_TAG)
         if warnings is not None:
             self.draw_warnings(warnings, game.grid)
+        self.draw_start(start, game.grid)
         self.draw_cursor(cursor, game.grid)
+
+    def draw_start(self, cell: int | None, grid: Grid) -> None:
+        """Outline the cell a custom board starts from, replacing any earlier one.
+
+        Args:
+            cell: The first click, or None to only erase the outline.
+            grid: Board geometry.
+        """
+        self.canvas.delete(START_TAG)
+        if cell is None:
+            return
+        size = self.cell_size
+        x, y = grid.coords(cell)
+        self.canvas.create_rectangle(
+            x * size + 2,
+            y * size + 2,
+            (x + 1) * size - 2,
+            (y + 1) * size - 2,
+            outline=HIGHLIGHT_SAFE[0],
+            width=3,
+            tags=(START_TAG,),
+        )
 
     def cover(self, grid: Grid, text: str) -> None:
         """Hide the board behind a plain cover, as while paused.
