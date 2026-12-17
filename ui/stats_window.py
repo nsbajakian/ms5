@@ -52,7 +52,8 @@ NOTE = (
 RECORDS_NOTE = (
     "Records of every mode, from unassisted games. Fewest clicks and best\n"
     "efficiency are over wins. No-flag wins: the longest run of wins without\n"
-    "placing a flag, and the run you are on."
+    "placing a flag, and the run you are on. Misclicks: losses you said were\n"
+    "a slip of the hand; their losing move is not judged as a missed deduction."
 )
 
 

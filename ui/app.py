@@ -164,6 +164,10 @@ def _ask_resume(question: str) -> bool:
     return bool(messagebox.askyesno("Unfinished game", question))
 
 
+def _ask_misclick(question: str) -> bool:
+    return bool(messagebox.askyesno("Misclick?", question))
+
+
 def _ask_assist(question: str) -> bool:
     return bool(messagebox.askyesno(ASSIST_TITLE, question, icon="warning"))
 
@@ -285,6 +289,10 @@ class App:
         self.ask_risky: Callable[[str], bool] = _ask_risky
         # Asks before an assist first marks the game; replaced in tests.
         self.ask_assist: Callable[[str], bool] = _ask_assist
+        # Asks whether a suspect losing click was a misclick.
+        self.ask_misclick: Callable[[str], bool] = _ask_misclick
+        # The canvas position of the last mouse press or release.
+        self._pointer: tuple[int, int] | None = None
         self.menu_bar = build_menu_bar(
             self.root,
             self.theme,
@@ -1153,6 +1161,7 @@ class App:
             self.toggle_pause()
             return
         self._hide_cursor()
+        self._pointer = (event.x, event.y)
         cell = self.cell_at(event)
         opened = cell is not None and cell in self.game.revealed
         self._perform(self.mouse.press(button, cell, opened))
@@ -1164,6 +1173,7 @@ class App:
             button: The physical button.
             event: Mouse event.
         """
+        self._pointer = (event.x, event.y)
         self._perform(self.mouse.release(button, self.cell_at(event)))
 
     def _perform(self, click: Click | None) -> None:
@@ -1177,7 +1187,11 @@ class App:
             self.mark_cell(click.cell)
         else:
             # Opening a number chords it, so a chord is an open.
-            self.open_cell(click.cell)
+            where = None
+            if self._pointer is not None:
+                x, y = self._pointer
+                where = self.board_view.where_in(x, y, click.cell, self.game.grid)
+            self.open_cell(click.cell, where)
 
     def _on_press(self, button: MouseButton, event: tk.Event[tk.Canvas]) -> None:
         self.press(button, event)
@@ -1250,13 +1264,17 @@ class App:
             self.session.decline_saved()
             self.draw()
 
-    def open_cell(self, cell: int) -> None:
+    def open_cell(self, cell: int, where: tuple[float, float] | None = None) -> None:
         """Reveal a cell, or chord it when it is an opened number.
 
-        Ignored while background work is pending.
+        Ignored while background work is pending. A losing click that
+        looks like a misclick is shown, then the player is asked whether
+        it was one before the loss is recorded.
 
         Args:
             cell: Cell id.
+            where: Where in the cell a mouse click landed (0 to 1 each
+                way); None from the keyboard.
         """
         if self.session.asking:
             self.answer_why_not(cell)
@@ -1264,11 +1282,15 @@ class App:
         self.session.confirm_risky = self.confirm_risky.get()
         if self.session.needs_confirmation(cell) and not self.ask_risky(RISKY_QUESTION):
             return
-        if not self.session.open_cell(cell):
+        if not self.session.open_cell(cell, where):
             return
         if self.session.busy:
             self._watch()
-        else:
+            return
+        self.draw()
+        misclick = self.session.misclick
+        if misclick is not None:
+            self.session.answer_misclick(self.ask_misclick(misclick.question()))
             self.draw()
 
     def flag_cell(self, cell: int) -> None:

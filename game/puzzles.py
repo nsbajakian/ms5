@@ -198,7 +198,8 @@ def find_puzzles(
     """
     for record in reversed(list(records)):
         report = report_of(record)
-        if record.board is None or record.moves is None or report is None:
+        moves = record.judged_moves
+        if record.board is None or moves is None or report is None:
             continue
         if not any(result.missed for result in report.rules.values()):
             continue
@@ -206,12 +207,12 @@ def find_puzzles(
         board = Board(Grid(b.width, b.height), frozenset(b.mines))
         date = time.strftime("%d %b %Y", time.localtime(record.started))
         title = f"Your {mode_label(record)} game of {date}"
-        analyzer = ReplayAnalyzer(board, record.moves)
+        analyzer = ReplayAnalyzer(board, moves)
         for item in analyzer.analyze_all(canceled):
             key = f"find:{record.id}:{item.index}"
             if item.suggestion is None or key in skip:
                 continue
-            position = position_before(board, record.moves, item.index)
+            position = position_before(board, moves, item.index)
             puzzle = find_puzzle(position, key, title)
             # The replay's suggestion came from the same solver and state.
             assert puzzle is not None

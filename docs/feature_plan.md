@@ -70,6 +70,15 @@ of its phases.
   into `feature/learning`: version 0.3.0, the CHANGELOG section, and
   README rows for pause and autosave. Merging into `main` and pushing
   the tag wait for the user's go-ahead.
+- Added before the release, on the user's request: a question before
+  an assist first marks a game as assisted (Preferences > Assists
+  turns it off), and the misclick check. A losing click near the edge
+  of a proven-safe neighbor (within a quarter of the cell) or within
+  0.15 s of the previous move asks whether it was a misclick; the
+  loss is recorded after the answer, with `misclick` on the record
+  when yes. The skill analysis and Find the move then leave out the
+  losing move. It is not an assist, and the Records table counts
+  misclicks per mode.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot

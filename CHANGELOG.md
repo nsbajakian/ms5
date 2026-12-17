@@ -57,6 +57,11 @@ Play and comfort
   outlined at once.
 - Before an assist first marks a game as assisted, a question asks
   whether to use it; Preferences can turn the question off.
+- Misclick check: a losing click near the edge of a proven-safe
+  neighbor, or very soon after the previous move, asks whether it was a
+  misclick. The loss still counts, but a misclick's losing move is not
+  judged as a missed deduction, and Statistics counts misclicks per
+  mode.
 - Game > Board editor...: place mines and the first click, check that
   the board is no-guess and the highest rule it needs, see where the
   solver stops, save it to `boards.json` and play it as a custom game

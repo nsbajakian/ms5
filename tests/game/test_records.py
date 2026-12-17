@@ -120,6 +120,30 @@ def test_record_round_trip_full_and_pruned() -> None:
     assert make(full=False).summary == Summary()
 
 
+def test_a_misclick_is_kept_on_a_loss_and_drops_the_losing_move() -> None:
+    plain = make(outcome=Outcome.LOST)
+    assert not plain.misclick and "misclick" not in plain.to_json()
+    assert plain.judged_moves == MOVES
+    record = replace(plain, misclick=True)
+    assert GameRecord.from_json(record.to_json()) == record
+    assert record.judged_moves == MOVES[:-1]
+    assert record.pruned().judged_moves is None
+    won = GameRecord.new(
+        mode=BEGINNER,
+        level=Level.BEGINNER,
+        outcome=Outcome.WON,
+        seconds=1.0,
+        assists=(),
+        ended=1.0,
+        board=None,
+        moves=None,
+        misclick=True,
+    )
+    assert not won.misclick
+    lost = replace(won, outcome=Outcome.LOST)
+    assert not lost.misclick
+
+
 def test_analysis_is_kept() -> None:
     record = replace(make(), analysis={"rules": {"subset": 2}})
     assert GameRecord.from_json(record.to_json()).analysis == {"rules": {"subset": 2}}
@@ -170,6 +194,7 @@ def _json(**changes: Any) -> dict[str, Any]:
         _json(moves=[["flag"]]),
         _json(board=None),
         _json(level="nope"),
+        _json(misclick=1),
     ],
 )
 def test_malformed_records_are_rejected(data: Any) -> None:

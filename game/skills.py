@@ -365,11 +365,13 @@ def analyze_record(
     Returns:
         The report, or None for a pruned record or when canceled.
     """
-    if record.board is None or record.moves is None:
+    moves = record.judged_moves
+    if record.board is None or moves is None:
         return None
     b = record.board
     board = Board(Grid(b.width, b.height), frozenset(b.mines))
-    return analyze_game(board, record.moves, solver=solver, canceled=canceled)
+    # A misclick's losing move is a slip of the hand, not a missed rule.
+    return analyze_game(board, moves, solver=solver, canceled=canceled)
 
 
 def mode_label(record: GameRecord) -> str:

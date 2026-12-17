@@ -757,7 +757,52 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.click(safe_hidden, RIGHT)
         smoke.wrong_flag = safe_hidden
-        smoke.click(min(board.mines))
+        # Click a mine at its edge toward a cell the view proves safe: the
+        # app asks whether that was a misclick before recording the loss.
+        from game.practice import proven_safe
+
+        game = app.game
+        grid = game.grid
+        safe = proven_safe(game) - game.revealed.keys()
+        edge = next(
+            (
+                (mine, cell)
+                for cell in sorted(safe)
+                for mine in grid.neighbors(cell)
+                if board.is_mine(mine)
+            ),
+            None,
+        )
+        asked: list[str] = []
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return False
+
+        app.ask_misclick = answer
+        if edge is None:
+            smoke.click(min(board.mines))
+        else:
+            mine, cell = edge
+            size = app.board_view.cell_size
+            (mx, my), (cx, cy) = grid.coords(mine), grid.coords(cell)
+            point = SimpleNamespace(
+                x=int((mx + 0.5 + 0.45 * (cx - mx)) * size),
+                y=int((my + 0.5 + 0.45 * (cy - my)) * size),
+            )
+            event = cast("tk.Event[tk.Canvas]", point)
+            app.press(MouseButton.LEFT, event)
+            app.release(MouseButton.LEFT, event)
+            last = app.session.stats.last_record
+            smoke.check(
+                "a click at a mine's edge by a safe cell asks about a misclick",
+                len(asked) == 1
+                and "edge of" in asked[0]
+                and last is not None
+                and not last.misclick,
+                asked,
+            )
+        app.ask_misclick = lambda question: False
         app.root.update_idletasks()
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
         smoke.check(
@@ -2618,6 +2663,8 @@ def main() -> int:
         # Steps that are not about the assist question answer it with yes,
         # so no dialog waits for a person.
         app.ask_assist = lambda question: True
+        # A losing click that looks like a misclick is kept as a plain loss.
+        app.ask_misclick = lambda question: False
         smoke = Smoke(app, Path(tmp))
         build_steps(smoke)
         smoke.run()
