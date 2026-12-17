@@ -337,7 +337,8 @@ def build_steps(smoke: Smoke) -> None:
         ]
         app.ask_why_not()
         smoke.check("Why not? waits for a cell", app.session.asking)
-        cell = undecided[0]
+        # Any hidden cell will do for the ask itself.
+        cell = (undecided or sorted(state.unknown))[0]
         opened = len(app.game.revealed)
         app.open_cell(cell)
         smoke.check(
@@ -348,14 +349,15 @@ def build_steps(smoke: Smoke) -> None:
             "asking during play marks the game assisted",
             AssistKind.WHY_NOT in app.session.stats.assists,
         )
-        app.session.ask_why_not()
-        window = app.answer_why_not(cell)
-        smoke.check(
-            "an undecided cell shows two layouts",
-            window is not None and len(window.views) == 2,
-        )
-        if window is not None:
-            window.close()
+        if undecided:
+            app.session.ask_why_not()
+            window = app.answer_why_not(cell)
+            smoke.check(
+                "an undecided cell shows two layouts",
+                window is not None and len(window.views) == 2,
+            )
+            if window is not None:
+                window.close()
         decided = [
             c
             for c in sorted(state.unknown)
@@ -904,6 +906,27 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("Why not? in replay answers a click", not window.asking)
         answer = window.why_not(hidden)
         smoke.check("its window opens", answer.window.winfo_exists() == 1)
+        answer.close()
+        # Before the first move nothing is decided.
+        window.go(0)
+        from game.whynot import Verdict
+        from game.whynot import why_not as answer_for
+        from solver import KnowledgeState
+
+        board = window.state.board
+        state = KnowledgeState(
+            window.state.grid, board.mine_count, window.state.revealed
+        )
+        undecided = [
+            c
+            for c in sorted(state.unknown)
+            if answer_for(state, c).verdict is Verdict.UNDECIDED
+        ]
+        smoke.check(
+            "the position before the first move has an undecided cell", bool(undecided)
+        )
+        answer = window.why_not(undecided[0])
+        smoke.check("an undecided cell shows two layouts", len(answer.views) == 2)
         answer.close()
         thread = window._thread
         window.window.destroy()
