@@ -21,6 +21,7 @@ from typing import Any, Final, Literal
 from analysis import Explanation, cell_name
 from generator import Generator, Level
 from solver import (
+    KnowledgeState,
     ProbabilityEngine,
     ProbabilityResult,
     ProbabilityStatus,
@@ -45,11 +46,13 @@ from .save import SaveError, dumps, loads
 from .skills import SkillTracker
 from .stats import StatsRecorder
 from .training import DRILLS, RUNGS, Drill, recommended, rung_of
+from .whynot import WhyNot, why_not
 
 GENERATING = "Generating a no-guess board…"
 LOADING = "Loading…"
 NO_BOARD_YET = "Start a game first: the board is generated on the first click."
 NO_HINT = "No hint available."
+ASK_WHY_NOT = "Why not? Click a hidden cell to see why it cannot be decided yet."
 ODDS_UNAVAILABLE = "  (probabilities unavailable)"
 UNDONE = (
     "Move undone. This is practice now: the loss still counts, and nothing "
@@ -166,6 +169,8 @@ class Session:
         self.overlay = False
         # Practice: ask before opening what the view does not prove safe.
         self.confirm_risky = False
+        # "Why not?": the next cell picked is asked about, not opened.
+        self.asking = False
         self._safe: tuple[tuple[Game, int], frozenset[int]] | None = None
         # The hint ladder: the last level shown and where it was shown.
         self._ladder: tuple[tuple[Game, int], HintLevel] | None = None
@@ -293,6 +298,44 @@ class Session:
         if lines:
             self._say("\n".join(lines))
         return True
+
+    def ask_why_not(self) -> bool:
+        """Get ready to answer "why not?" for the next cell picked.
+
+        Returns:
+            True when the next pick will be answered; False when busy or
+            before the first click (the player is told).
+        """
+        if self.busy:
+            return False
+        if self._game.generated is None:
+            self._say(NO_BOARD_YET)
+            return False
+        self.asking = True
+        self._say(ASK_WHY_NOT)
+        return True
+
+    def why_not(self, cell: int) -> tuple[WhyNot, KnowledgeState] | None:
+        """Answer "why not?" for a cell of the player's view.
+
+        Asking while the game is in progress marks it assisted: the
+        answer can say that the cell is decided.
+
+        Args:
+            cell: The cell asked about.
+
+        Returns:
+            The answer and the view it was worked out for; None when
+            busy or before the first click.
+        """
+        self.asking = False
+        game = self._game
+        if self.busy or game.generated is None:
+            return None
+        if game.status is GameStatus.PLAYING:
+            self.stats.mark_assisted(AssistKind.WHY_NOT)
+        state = game.knowledge()
+        return why_not(state, cell), state
 
     def open_cell(self, cell: int) -> bool:
         """Reveal a cell, or chord it when it is an opened number.

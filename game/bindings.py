@@ -58,6 +58,7 @@ class Action(Enum):
     ZOOM_IN = "zoom_in"
     ZOOM_OUT = "zoom_out"
     ZOOM_RESET = "zoom_reset"
+    WHY_NOT = "why_not"
 
 
 ACTION_LABELS: dict[Action, str] = {
@@ -78,6 +79,7 @@ ACTION_LABELS: dict[Action, str] = {
     Action.ZOOM_IN: "Zoom in",
     Action.ZOOM_OUT: "Zoom out",
     Action.ZOOM_RESET: "Actual size",
+    Action.WHY_NOT: "Why not? (then click a cell)",
 }
 
 # How far each cursor action moves the keyboard cursor: (columns, rows).
@@ -107,6 +109,7 @@ DEFAULT_KEYS: dict[Action, tuple[str, ...]] = {
     Action.ZOOM_IN: ("Mod+plus", "Mod+equal"),
     Action.ZOOM_OUT: ("Mod+minus",),
     Action.ZOOM_RESET: ("Mod+0",),
+    Action.WHY_NOT: ("w",),
 }
 
 # Keys the system or the app keeps for itself.

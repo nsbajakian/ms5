@@ -827,3 +827,31 @@ def test_the_ghost_races_the_best_of_a_drill(tmp_path: Path) -> None:
     assert h.session.new_game()
     h.first_click()
     assert h.session.ghost() is not None
+
+
+def test_why_not_needs_a_board_and_marks_a_game_in_progress(tmp_path: Path) -> None:
+    from game.session import ASK_WHY_NOT
+    from game.whynot import Verdict
+
+    h = Harness(tmp_path)
+    session = h.session
+    assert not session.ask_why_not()
+    assert h.said[-1] == NO_BOARD_YET
+    assert session.why_not(0) is None
+    session.open_cell(0)
+    assert not session.ask_why_not()  # busy generating
+    assert session.why_not(0) is None
+    h.executor.run()
+    session.poll()
+    assert session.ask_why_not()
+    assert session.asking and h.said[-1] == ASK_WHY_NOT
+    answer = session.why_not(0)
+    assert answer is not None and answer[0].verdict is Verdict.OPEN
+    assert not session.asking
+    assert AssistKind.WHY_NOT in session.stats.assists
+    h.finish()
+    session.new_game()
+    h.first_click()
+    h.finish()
+    assert session.why_not(0) is not None
+    assert not session.stats.assists  # asked after the game ended
