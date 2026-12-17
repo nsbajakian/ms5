@@ -3,8 +3,8 @@
 ``FastSolver.score`` replays exactly what ``Solver.solve`` does with an
 oracle (lowest tier first, the same rules, the same in-round filtering of
 already-known conclusions and the same region cap) but records only what
-the generator scores: cells decided, steps per tier, Overlap steps and the
-final status of every cell. It builds no proof. The Python ``Solver``
+the generator scores: cells decided, steps per rule and the final status
+of every cell. It builds no proof. The Python ``Solver``
 stays the source of truth: the generator re-solves the chosen layout with
 it and the ``ProofChecker`` verifies the result.
 
@@ -25,7 +25,7 @@ import numpy.typing as npt
 
 from board import Grid
 
-from .proof import Tier
+from .proof import RULE_TIERS, Rule, Tier
 
 IntArray = npt.NDArray[np.int64]
 BoolArray = npt.NDArray[np.bool_]
@@ -232,7 +232,9 @@ def _solve(
     known = np.zeros(size, np.bool_)
     stack = np.zeros(size * 9 + 9, np.int64)
     counters = np.zeros(2, np.int64)  # opened cells, proven mines
-    stats = np.zeros(7, np.int64)  # decided, solved, T0..T3, overlap
+    # decided, solved, then steps per rule in Rule order: Zero, Full,
+    # Subset, Overlap, Region, Global.
+    stats = np.zeros(8, np.int64)
     keep = np.zeros(size, np.int64)
     _open(first_click, revealed, clue, neighbors, ncount, stack, counters)
 
@@ -343,7 +345,7 @@ def _solve(
                     counters,
                     keep,
                 ):
-                    stats[2] += 1
+                    stats[3] += 1
 
         # T1: bound reasoning on every unordered overlapping pair.
         if not found and max_tier >= 1:
@@ -439,9 +441,10 @@ def _solve(
                         counters,
                         keep,
                     ):
-                        stats[3] += 1
                         if lo_n > 0 and ro_n > 0:
-                            stats[6] += 1
+                            stats[5] += 1
+                        else:
+                            stats[4] += 1
 
         # Regions (connected components of the constraints) for T2 and T3.
         regions = 0
@@ -555,7 +558,7 @@ def _solve(
                         found = True
                         # A cascade from an earlier region can decide every
                         # cell of this step; the solver then drops it.
-                        stats[4] += _apply(
+                        stats[6] += _apply(
                             safe,
                             safe_n,
                             mines,
@@ -652,7 +655,7 @@ def _solve(
                     counters,
                     keep,
                 )
-                stats[5] += 1
+                stats[7] += 1
 
         for p in range(reg_start[regions]):
             in_region[reg_cells[p]] = 0
@@ -680,15 +683,38 @@ def _solve(
 class FastScore:
     """What the generator scores a layout by.
 
-    ``status`` holds one of ``INTERIOR``, ``FRONTIER``, ``OPENED`` or
-    ``MINE`` per cell after solving.
+    ``steps_by_rule`` counts the proof's steps per rule, in ``Rule``
+    order. ``status`` holds one of ``INTERIOR``, ``FRONTIER``, ``OPENED``
+    or ``MINE`` per cell after solving.
     """
 
     decided: int
     solved: bool
-    steps_by_tier: tuple[int, int, int, int]
-    overlap_steps: int
+    steps_by_rule: tuple[int, ...]
     status: IntArray = field(repr=False)
+
+    @property
+    def steps_by_tier(self) -> tuple[int, int, int, int]:
+        """Return the step counts per tier.
+
+        Returns:
+            Steps at T0, T1, T2 and T3.
+        """
+        tiers = [0, 0, 0, 0]
+        for rule, count in zip(Rule, self.steps_by_rule, strict=True):
+            tiers[RULE_TIERS[rule]] += count
+        return tiers[0], tiers[1], tiers[2], tiers[3]
+
+    def steps_of(self, rule: Rule) -> int:
+        """Return the number of steps by one rule.
+
+        Args:
+            rule: Deduction rule.
+
+        Returns:
+            Its step count.
+        """
+        return self.steps_by_rule[list(Rule).index(rule)]
 
     @property
     def unknown(self) -> frozenset[int]:
@@ -753,7 +779,6 @@ class FastSolver:
         return FastScore(
             decided=int(stats[0]),
             solved=bool(stats[1]),
-            steps_by_tier=(int(stats[2]), int(stats[3]), int(stats[4]), int(stats[5])),
-            overlap_steps=int(stats[6]),
+            steps_by_rule=tuple(int(n) for n in stats[2:8]),
             status=status,
         )

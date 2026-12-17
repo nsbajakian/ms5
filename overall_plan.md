@@ -359,11 +359,17 @@ identical output.
   board generated with tiers ≤ T is solvable with tiers ≤ T, by
   construction.
 - **Floor:** a solved proof must use its top tier at least
-  `min_top_steps` times (and Overlap `min_overlap` times). A board that
+  `min_top_steps` times (and Overlap `min_overlap` times, and a `focus`
+  rule `min_focus_steps` times, for drills). A board that
   is too easy gets hardening swaps, then a reseed if the budget runs
   out. The hardening swaps are random mine/safe swaps: swaps targeted
   at lower-tier deductions were benchmarked and broke solvability more
   often.
+- **Per-rule counts:** the Numba scorer counts steps per rule
+  (`FastScore.steps_by_rule`, in `Rule` order) and derives the per-tier
+  counts from them, so any rule can carry a floor. Parity tests compare
+  the per-rule counts with the Python `Solver`. A focus rule above the
+  tier ceiling is refused when the `Difficulty` is built.
 
 | Level | Allowed tiers | Floor | Maxima | Typical size / mines |
 |-------|---------------|-------|--------|----------------------|
