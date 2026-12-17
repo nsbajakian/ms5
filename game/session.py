@@ -445,7 +445,7 @@ class Session:
 
     def _install(self, game: Game, level: Level | None, loaded: bool = False) -> None:
         # ``level`` is None for custom-size boards, which are not recorded.
-        self.stats.start(game, level, assisted=loaded)
+        self.stats.start(game, level, assisted=loaded, now=self._clock())
         self.notice = ""
         self._game = game
 
