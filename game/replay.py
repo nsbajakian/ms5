@@ -29,6 +29,7 @@ from .moves import (
     NON_OPENING_KINDS,
     Move,
     MoveKind,
+    marked_cells,
     opened_cells,
 )
 
@@ -68,6 +69,10 @@ class MoveAnalysis:
     ``odds`` is the full probability result for the position before the
     move. ``wrong_flags`` lists flags that were not on mines: the flag
     placed by a flag move, or the flags a chord relied on.
+    A safe mark is judged the other way round: ``risk`` is the chance
+    that the cell is a mine, a mark that the opened cells prove safe is
+    ``FORCED``, and ``wrong_marks`` holds the marked cell when it was a
+    mine.
     """
 
     index: int
@@ -77,6 +82,7 @@ class MoveAnalysis:
     odds: ProbabilityResult | None = None
     suggestion: Suggestion | None = None
     wrong_flags: tuple[int, ...] = ()
+    wrong_marks: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,7 +95,8 @@ class ReplaySummary:
     every guess. ``fatal`` is the move that ended the game and ``undone``
     counts losing moves that were taken back.
     ``flags`` counts flags placed, of which ``assumptions`` could not be
-    proven and ``wrong_flags`` were not on mines.
+    proven and ``wrong_flags`` were not on mines. ``marks``,
+    ``mark_assumptions`` and ``wrong_marks`` say the same of safe marks.
     """
 
     moves: int
@@ -103,6 +110,9 @@ class ReplaySummary:
     assumptions: int = 0
     wrong_flags: int = 0
     undone: int = 0
+    marks: int = 0
+    mark_assumptions: int = 0
+    wrong_marks: int = 0
 
 
 class ReplayAnalyzer:
@@ -150,13 +160,15 @@ class ReplayAnalyzer:
     def _analyze(
         self, index: int, move: Move, revealed: Mapping[int, int]
     ) -> MoveAnalysis:
-        if move.kind in (MoveKind.UNFLAG, MoveKind.UNDO):
+        if move.kind in (MoveKind.UNFLAG, MoveKind.UNMARK, MoveKind.UNDO):
             return MoveAnalysis(index, move, Verdict.RETRACTED)
         flagging = move.kind is MoveKind.FLAG
-        if not revealed and not flagging:
+        marking = move.kind is MoveKind.MARK
+        if not revealed and not (flagging or marking):
             return MoveAnalysis(index, move, Verdict.OPENING)
         grid = self._board.grid
         wrong = self._wrong_flags(move, revealed)
+        wrong_marks = (move.cell,) if marking and self._board.is_mine(move.cell) else ()
         state = KnowledgeState(grid, self._board.mine_count, revealed)
         odds = self._engine.analyze(state)
         if odds.status is ProbabilityStatus.EXACT:
@@ -165,8 +177,12 @@ class ReplayAnalyzer:
             else:
                 risk = max(odds.mine_probability[cell] for cell in move.targets)
             verdict = Verdict.FORCED if risk == 0 else Verdict.GUESS
-            suggestion = None if flagging or not risk else self._suggest(state, move)
-            return MoveAnalysis(index, move, verdict, risk, odds, suggestion, wrong)
+            suggestion = (
+                None if flagging or marking or not risk else self._suggest(state, move)
+            )
+            return MoveAnalysis(
+                index, move, verdict, risk, odds, suggestion, wrong, wrong_marks
+            )
         # Region too large for exact odds: the solver's own proof steps
         # can still show that the move was forced.
         steps = self._solver.solve(state).steps
@@ -174,7 +190,7 @@ class ReplayAnalyzer:
             *(step.mines if flagging else step.safe for step in steps)
         )
         verdict = Verdict.FORCED if proven.issuperset(move.targets) else Verdict.UNKNOWN
-        return MoveAnalysis(index, move, verdict, None, odds, None, wrong)
+        return MoveAnalysis(index, move, verdict, None, odds, None, wrong, wrong_marks)
 
     def _wrong_flags(self, move: Move, revealed: Mapping[int, int]) -> tuple[int, ...]:
         # A chord opens every neighbor that is neither open nor flagged,
@@ -216,6 +232,7 @@ def summarize(analyses: Sequence[MoveAnalysis]) -> ReplaySummary:
         Counts, the survival chance and the index of a fatal move.
     """
     flags = [a for a in analyses if a.move.kind is MoveKind.FLAG]
+    marks = [a for a in analyses if a.move.kind is MoveKind.MARK]
     opens = [a for a in analyses if a.move.kind not in NON_OPENING_KINDS]
     guesses = [a for a in opens if a.verdict is Verdict.GUESS]
     survival = Fraction(1)
@@ -237,6 +254,9 @@ def summarize(analyses: Sequence[MoveAnalysis]) -> ReplaySummary:
         assumptions=sum(a.verdict is Verdict.GUESS for a in flags),
         wrong_flags=sum(bool(a.wrong_flags) for a in flags),
         undone=sum(a.move.kind is MoveKind.UNDO for a in analyses),
+        marks=len(marks),
+        mark_assumptions=sum(a.verdict is Verdict.GUESS for a in marks),
+        wrong_marks=sum(bool(a.wrong_marks) for a in marks),
     )
 
 
@@ -254,6 +274,10 @@ def _action(move: Move, grid: Grid) -> str:
         return f"flagged {name}"
     if move.kind is MoveKind.UNFLAG:
         return f"removed the flag on {name}"
+    if move.kind is MoveKind.MARK:
+        return f"marked {name} as safe"
+    if move.kind is MoveKind.UNMARK:
+        return f"removed the mark on {name}"
     if move.kind is MoveKind.UNDO:
         return "undid the losing move"
     return f"opened {name}"
@@ -292,12 +316,30 @@ def _narrate_flag(item: MoveAnalysis) -> str:
     return f"An assumption: not provable, {chance} chance of a mine. {verdict}"
 
 
+def _narrate_mark(item: MoveAnalysis) -> str:
+    verdict = "The mark was wrong." if item.wrong_marks else "The mark was right."
+    if item.verdict is Verdict.FORCED:
+        return "Provably safe."
+    if item.verdict is Verdict.UNKNOWN:
+        return (
+            "The position is too large to judge exactly, and the solver "
+            f"found no proof that this was safe. {verdict}"
+        )
+    assert item.risk is not None
+    if item.risk == 1:
+        return f"A bad assumption: this cell was provably a mine. {verdict}"
+    chance = _percent(item.risk)
+    return f"An assumption: not provable, {chance} chance of a mine. {verdict}"
+
+
 def _narrate(item: MoveAnalysis, grid: Grid) -> str:
     head = f"Move {item.index + 1}: {_action(item.move, grid)}."
     if item.verdict is Verdict.RETRACTED:
         return head
     if item.move.kind is MoveKind.FLAG:
         return f"{head} {_narrate_flag(item)}"
+    if item.move.kind is MoveKind.MARK:
+        return f"{head} {_narrate_mark(item)}"
     outcome = " It was a mine." if item.move.exploded is not None else ""
     if item.verdict is Verdict.OPENING:
         return f"{head} The first click is always safe."
@@ -337,6 +379,11 @@ def narrate_summary(summary: ReplaySummary) -> str:
         text += (
             f" Flags: {summary.flags} placed, {summary.assumptions} not "
             f"provable, {summary.wrong_flags} wrong."
+        )
+    if summary.marks:
+        text += (
+            f" Safe marks: {summary.marks} placed, {summary.mark_assumptions} "
+            f"not provable, {summary.wrong_marks} wrong."
         )
     if summary.undone:
         text += f" Losing moves undone: {summary.undone}."
@@ -385,6 +432,7 @@ class ReplayBoard:
         self.position = 0
         self._revealed: Mapping[int, int] = MappingProxyType({})
         self._flags: frozenset[int] = frozenset()
+        self._marks: frozenset[int] = frozenset()
 
     @property
     def length(self) -> int:
@@ -422,6 +470,7 @@ class ReplayBoard:
             elif move.kind is MoveKind.UNFLAG:
                 flags.discard(move.cell)
         self._flags = frozenset(flags)
+        self._marks = marked_cells(played)
 
     @property
     def grid(self) -> Grid:
@@ -458,6 +507,15 @@ class ReplayBoard:
             Flagged cells.
         """
         return self._flags
+
+    @property
+    def marks(self) -> frozenset[int]:
+        """Return the player's safe marks at this position.
+
+        Returns:
+            Marked cells.
+        """
+        return self._marks
 
     @property
     def exploded(self) -> int | None:

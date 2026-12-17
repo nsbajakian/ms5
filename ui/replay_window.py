@@ -323,7 +323,7 @@ class ReplayWindow:
             return
         move = self.state.moves[self.state.position]
         color = VERDICT_COLORS[item.verdict] if item is not None else "#8C929A"
-        wrong = item.wrong_flags if item is not None else ()
+        wrong = (*item.wrong_flags, *item.wrong_marks) if item is not None else ()
         for cell in dict.fromkeys((*move.targets, *wrong)):
             x1, y1, x2, y2 = self._cell_box(cell)
             canvas.create_rectangle(

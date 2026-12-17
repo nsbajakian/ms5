@@ -36,6 +36,7 @@ from generator import Level
 from .assists import AssistKind
 from .files import write_atomic
 from .moves import (
+    MARK_KINDS,
     Move,
     MoveKind,
     move_from_json,
@@ -207,6 +208,8 @@ def summarize(
         The summary.
     """
     mine_set = set(mines)
+    # Safe marks are the player's private notes: they change no metric.
+    moves = [m for m in moves if m.kind not in MARK_KINDS]
     clicks = [m for m in moves if m.kind in (MoveKind.REVEAL, MoveKind.CHORD)]
     empty = sum(1 for m in clicks if not m.opened and m.exploded is None)
     opened = len(opened_cells(moves))
