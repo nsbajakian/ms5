@@ -27,6 +27,7 @@ from .replay import (
 )
 from .save import SaveError, dumps, loads
 from .session import Session, describe, status_line
+from .skills import Sitting, SkillReport, SkillTracker
 from .stats import LevelStats, Recorded, Stats, StatsRecorder
 
 __all__ = [
@@ -58,6 +59,9 @@ __all__ = [
     "ReplaySummary",
     "SaveError",
     "Session",
+    "Sitting",
+    "SkillReport",
+    "SkillTracker",
     "Stats",
     "StatsRecorder",
     "Suggestion",

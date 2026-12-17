@@ -772,6 +772,61 @@ def build_steps(smoke: Smoke) -> None:
         graph.zoom(1.5)
         smoke.check("graph zooms", graph.canvas.bbox("all") is not None)
 
+    def sitting_analyzed() -> None:
+        # The analysis runs on a thread of its own; the tick stores it.
+        if app.session.skills.sitting.pending:
+            smoke.steps.insert(0, sitting_analyzed)
+            return
+        sitting = app.session.skills.sitting
+        full = [r for r in app.session.stats.history.records() if r.full]
+        smoke.check(
+            "every recorded game is analyzed and stored",
+            bool(full) and all(r.analysis is not None for r in full),
+            [r.analysis is not None for r in full],
+        )
+        # Reset clears the history, not the sitting, so compare ids.
+        ids = {r.id for r in sitting.records}
+        smoke.check(
+            "the sitting holds the recorded games",
+            {r.id for r in app.session.stats.history.records()} <= ids,
+        )
+
+    def sitting_summary() -> None:
+        from ui.app import GAME_MENU, SITTING_LABEL
+
+        smoke.check(
+            "the Game menu offers the sitting summary",
+            app.menu_bar.is_enabled(GAME_MENU, SITTING_LABEL),
+        )
+        window = app.show_sitting()
+        text = window.text.get()
+        smoke.check(
+            "the sitting summary describes the games and deductions",
+            "games in" in text and "Deductions:" in text,
+            text,
+        )
+        smoke.check("its button closes it", window.button.cget("text") == "Close")
+        window.close()
+        smoke.check("closed", not window.window.winfo_exists())
+
+    def quit_summary() -> None:
+        app.shutdown()
+        shown = app.sitting_window
+        smoke.check(
+            "quitting shows the sitting summary first",
+            shown is not None and not app._closed and shown.window.winfo_exists(),
+        )
+        assert shown is not None
+        smoke.check("its button quits", shown.button.cget("text") == "Quit")
+        # Close it without quitting, so the remaining steps can run.
+        quit_calls: list[bool] = []
+        shown._on_close = lambda: quit_calls.append(True)
+        shown.button.invoke()
+        smoke.check(
+            "closing it finishes quitting",
+            quit_calls == [True] and not shown.window.winfo_exists(),
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -797,6 +852,9 @@ def build_steps(smoke: Smoke) -> None:
         generated(Level.BEGINNER),
         lose,
         replay_checks,
+        sitting_analyzed,
+        sitting_summary,
+        quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,

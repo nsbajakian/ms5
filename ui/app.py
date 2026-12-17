@@ -48,6 +48,7 @@ from .scaling import (
     enable_dpi_awareness,
     fit_cell,
 )
+from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
 from .status_bar import StatusBar
 from .theme import Theme
@@ -61,6 +62,7 @@ UNDO_LABEL = "Undo losing move"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 CONFIRM_LABEL = "Confirm risky clicks"
+SITTING_LABEL = "Sitting summary…"
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
@@ -146,6 +148,8 @@ class App:
         # Cmd+Q / the app menu's Quit, which go through Tcl's exit and
         # would skip run()'s cleanup) closes the worker pool first.
         self._closed = False
+        # The summary shown on quit; set once it has been shown.
+        self.sitting_window: SittingWindow | None = None
         self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.shutdown)
@@ -249,6 +253,7 @@ class App:
             MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
             MenuEntry("Statistics…", self.show_stats),
             MenuEntry("Export history…", self.export_history),
+            MenuEntry(SITTING_LABEL, self.show_sitting),
             SEPARATOR,
             MenuEntry("Quit", self.shutdown),
         ]
@@ -345,6 +350,14 @@ class App:
         path = path or ask_export_path(self.root)
         if path is not None:
             self.say(export_history(self.session.stats.history, path))
+
+    def show_sitting(self) -> SittingWindow:
+        """Open the summary of the games played since the app started.
+
+        Returns:
+            The window.
+        """
+        return SittingWindow(self.root, self.theme, self.session.skills.sitting)
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
@@ -635,6 +648,8 @@ class App:
     # Drawing.
 
     def _tick(self) -> None:
+        # Store the skill analyses finished in the background.
+        self.session.skills.poll()
         self._show_status()
         self.root.after(TICK_MS, self._tick)
 
@@ -664,9 +679,17 @@ class App:
     def shutdown(self) -> None:
         """Stop background work, close the worker pool and the window.
 
-        Safe to call more than once.
+        The first call after a game was recorded shows the sitting's
+        summary instead; closing it calls this again. Safe to call more
+        than once.
         """
         if self._closed:
+            return
+        # The sitting's summary is shown once, before the first way out.
+        if self.sitting_window is None and self.session.skills.sitting.records:
+            self.sitting_window = SittingWindow(
+                self.root, self.theme, self.session.skills.sitting, self.shutdown
+            )
             return
         self._closed = True
         self.session.close()
