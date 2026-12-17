@@ -55,6 +55,8 @@ Play and comfort
 - View > Effective numbers: each number minus its adjacent flags.
 - Assist > Warn on wrong flags: flags the opened numbers contradict are
   outlined at once.
+- Before an assist first marks a game as assisted, a question asks
+  whether to use it; Preferences can turn the question off.
 - Game > Board editor...: place mines and the first click, check that
   the board is no-guess and the highest rule it needs, see where the
   solver stops, save it to `boards.json` and play it as a custom game

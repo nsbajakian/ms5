@@ -34,10 +34,11 @@ MOUSE_OPTIONS = (
     ("cycle_mark", "Right-click cycles through a safe mark"),
 )
 PAUSE_OPTION = "Pause when the window loses focus or is minimized"
+ASSIST_OPTION = "Ask before an assist marks the game as assisted"
 
 
 class PreferencesWindow:
-    """Rebind keys, set the mouse and pause options, and reset the keys."""
+    """Rebind keys, set the mouse, pause and assist options, reset the keys."""
 
     def __init__(
         self,
@@ -70,6 +71,7 @@ class PreferencesWindow:
         self.mouse_checks: dict[str, tk.Checkbutton] = {}
         self._mouse_vars: dict[str, tk.BooleanVar] = {}
         self._pause_var = tk.BooleanVar(self.window)
+        self._assist_var = tk.BooleanVar(self.window)
         self._build(theme)
         self.window.bind("<Key>", self.on_key)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
@@ -107,6 +109,12 @@ class PreferencesWindow:
         )
         self.pause_check = self._check(
             theme, PAUSE_OPTION, self._pause_var, self._pause_changed
+        )
+        self._label(window, theme, text="Assists", font=("TkDefaultFont", 12)).pack(
+            padx=12, pady=(12, 4), anchor="w"
+        )
+        self.assist_check = self._check(
+            theme, ASSIST_OPTION, self._assist_var, self._assist_changed
         )
         self._label(window, theme, textvariable=self.message, wraplength=380).pack(
             padx=12, pady=(12, 4), anchor="w"
@@ -154,6 +162,7 @@ class PreferencesWindow:
         for name, variable in self._mouse_vars.items():
             variable.set(getattr(mouse, name))
         self._pause_var.set(settings.pause_on_focus_loss)
+        self._assist_var.set(settings.confirm_assists)
 
     def capture(self, action: Action) -> None:
         """Wait for the next key press, to bind it to an action.
@@ -217,6 +226,10 @@ class PreferencesWindow:
     def _pause_changed(self) -> None:
         self._apply(replace(self._get(), pause_on_focus_loss=self._pause_var.get()))
         self.message.set("Pause option saved.")
+
+    def _assist_changed(self) -> None:
+        self._apply(replace(self._get(), confirm_assists=self._assist_var.get()))
+        self.message.set("Assist option saved.")
 
     def close(self) -> None:
         """Close the window."""

@@ -143,6 +143,12 @@ SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 RESUME_QUESTION = "{offer}\n\nResume it? If you do not, it is recorded as abandoned."
 PAUSED_COVER = "Paused\n\nClick the board or press {key} to resume."
+ASSIST_TITLE = "Assisted game"
+ASSIST_QUESTION = (
+    "{name} marks this game as assisted. It is counted apart from your "
+    "unassisted games and sets no best time, record or skill rating.\n\n"
+    "Use it anyway? (Game > Preferences… can turn this question off.)"
+)
 POLL_MS = 30
 # How long after losing the focus to look where it went: a dialog of the
 # app's own takes it first, and must not pause the game.
@@ -156,6 +162,10 @@ def _ask_risky(question: str) -> bool:
 
 def _ask_resume(question: str) -> bool:
     return bool(messagebox.askyesno("Unfinished game", question))
+
+
+def _ask_assist(question: str) -> bool:
+    return bool(messagebox.askyesno(ASSIST_TITLE, question, icon="warning"))
 
 
 class App:
@@ -273,6 +283,8 @@ class App:
         # Game > No chording's check mark, kept in step with the session.
         self.no_chord = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
+        # Asks before an assist first marks the game; replaced in tests.
+        self.ask_assist: Callable[[str], bool] = _ask_assist
         self.menu_bar = build_menu_bar(
             self.root,
             self.theme,
@@ -415,12 +427,22 @@ class App:
         assist = [
             MenuEntry(
                 PROBABILITY_LABEL,
-                self.draw,
+                self._probability_changed,
                 self._key(Action.PROBABILITY),
                 variable=self.show_probability,
             ),
-            MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
-            MenuEntry(FLAG_CHECK_LABEL, self.draw, variable=self.warn_flags),
+            MenuEntry(
+                CONFIRM_LABEL,
+                partial(
+                    self._assist_switched, self.confirm_risky, "Confirm risky clicks"
+                ),
+                variable=self.confirm_risky,
+            ),
+            MenuEntry(
+                FLAG_CHECK_LABEL,
+                partial(self._assist_switched, self.warn_flags, "Warn on wrong flags"),
+                variable=self.warn_flags,
+            ),
             SEPARATOR,
             MenuEntry(HINT_LABEL, self.show_hint, self._key(Action.HINT)),
             MenuEntry(WHY_NOT_LABEL, self.ask_why_not, self._key(Action.WHY_NOT)),
@@ -481,7 +503,7 @@ class App:
             Action.HINT: self.show_hint,
             Action.WHY_NOT: self.ask_why_not,
             Action.PAUSE: self.toggle_pause,
-            Action.PROBABILITY: lambda: self._toggle(self.show_probability),
+            Action.PROBABILITY: self.toggle_probability,
             Action.AUTO_STEP: self.auto_step,
             Action.AUTO_PLAY: self.toggle_autoplay,
             Action.OPEN_CELL: self.activate_cursor,
@@ -563,13 +585,51 @@ class App:
         """
         self.assist.say(text)
 
+    def allow_assist(self, name: str, before_start: bool = False) -> bool:
+        """Return whether to go ahead with an assist, asking when it counts.
+
+        The player is asked only when the assist would first mark the game
+        as assisted (``Session.would_mark_assisted``) and Preferences has
+        the question on.
+
+        Args:
+            name: The assist, as the question names it.
+            before_start: The assist keeps working once turned on, so it
+                counts before the first click too.
+
+        Returns:
+            True to use the assist.
+        """
+        if not self.settings.confirm_assists:
+            return True
+        if not self.session.would_mark_assisted(before_start):
+            return True
+        return self.ask_assist(ASSIST_QUESTION.format(name=name))
+
+    def _assist_switched(self, variable: tk.BooleanVar, name: str) -> None:
+        # A check that was just turned on is turned off again if the
+        # player declines; turning one off needs no question.
+        if variable.get() and not self.allow_assist(name, before_start=True):
+            variable.set(False)
+        self.draw()
+
+    def _probability_changed(self) -> None:
+        self._assist_switched(self.show_probability, "The probability overlay")
+
+    def toggle_probability(self) -> None:
+        """Turn the probability overlay on or off."""
+        self.show_probability.set(not self.show_probability.get())
+        self._probability_changed()
+
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
-        self.assist.show_hint()
+        if self.allow_assist("A hint"):
+            self.assist.show_hint()
 
     def ask_why_not(self) -> None:
         """Answer "why not?" for the next cell picked."""
-        self.session.ask_why_not()
+        if self.allow_assist("Why not?"):
+            self.session.ask_why_not()
 
     def answer_why_not(self, cell: int) -> WhyNotWindow | None:
         """Explain why a cell can or cannot be decided.
@@ -600,11 +660,13 @@ class App:
 
     def auto_step(self) -> None:
         """Play the next deduction."""
-        self.assist.auto_step()
+        if self.allow_assist("Auto step"):
+            self.assist.auto_step()
 
     def toggle_autoplay(self) -> None:
         """Start or stop playing deductions automatically."""
-        self.assist.toggle_autoplay()
+        if self.autoplay or self.allow_assist("Auto play"):
+            self.assist.toggle_autoplay()
 
     def show_stats(self, confirm: Callable[[str], bool] | None = None) -> tk.Toplevel:
         """Open the statistics window.
@@ -852,6 +914,8 @@ class App:
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
+        if not self.allow_assist("The proof"):
+            return
         proof = self.session.proof()
         if proof is not None:
             open_proof_window(
@@ -862,8 +926,11 @@ class App:
         """Open a window drawing the published proof as a dependency graph.
 
         Returns:
-            The graph window, or None before the first click.
+            The graph window, or None before the first click or when the
+            player declines.
         """
+        if not self.allow_assist("The proof graph"):
+            return None
         proof = self.session.proof()
         if proof is None:
             return None
@@ -939,10 +1006,6 @@ class App:
         if not self.settings_store.change(effective_numbers=self.show_effective.get()):
             self.say(SAVE_FAILED)
         self.draw(keep_highlight=True)
-
-    def _toggle(self, variable: tk.BooleanVar) -> None:
-        variable.set(not variable.get())
-        self.draw()
 
     # Games and background work.
 

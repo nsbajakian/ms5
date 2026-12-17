@@ -810,6 +810,31 @@ class Session:
 
     # Assists.
 
+    def would_mark_assisted(self, before_start: bool = False) -> bool:
+        """Report whether an assist used now would first mark the game.
+
+        The UI asks before such an assist, unless the player turned the
+        question off. A game already marked (a loaded game, or one that
+        used an assist or an undo) is not asked about again, and nor is
+        a finished game, whose record is already written.
+
+        Args:
+            before_start: The assist keeps working once turned on (the
+                probability overlay and the two checks), so turning it
+                on before the first click also marks the game.
+
+        Returns:
+            True when the game is in progress (or, with
+            ``before_start``, not started yet), not marked assisted yet,
+            and the session is neither busy nor paused.
+        """
+        if self.blocked or self.stats.assisted:
+            return False
+        status = self._game.status
+        return status is GameStatus.PLAYING or (
+            before_start and status is GameStatus.READY
+        )
+
     def hint(self) -> Hint | None:
         """Tell the player about the next deduction, a step at a time.
 

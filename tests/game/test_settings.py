@@ -24,6 +24,7 @@ def custom() -> Settings:
         show_ghost=True,
         effective_numbers=True,
         pause_on_focus_loss=True,
+        confirm_assists=False,
     )
 
 
@@ -36,6 +37,7 @@ def test_defaults() -> None:
         False,
         False,
     )
+    assert settings.confirm_assists
 
 
 def test_settings_sit_next_to_the_statistics() -> None:
@@ -95,11 +97,18 @@ def test_bad_sections_and_values_fall_back_one_by_one(tmp_path: Path) -> None:
         mouse={"open_on_release": True, "swap_buttons": "yes"},
         view=[1, 2],
         pause=7,
+        assist={"confirm": "no"},
     )
     settings = load_settings(path)
     assert settings.mouse == MouseOptions(open_on_release=True)
     assert settings.zoom == 1.0
     assert not settings.show_ghost and not settings.pause_on_focus_loss
+    assert settings.confirm_assists
+
+
+def test_turning_the_assist_question_off_is_kept(tmp_path: Path) -> None:
+    path = write(tmp_path / "s.json", assist={"confirm": False})
+    assert not load_settings(path).confirm_assists
 
 
 @pytest.mark.parametrize(

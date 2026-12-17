@@ -57,6 +57,7 @@ python main.py
 | Change any keyboard shortcut | Game > Preferences… (also the app menu's Preferences on macOS): click an action, press the new key. A key another action uses, or a reserved one (Esc, Ctrl/Cmd+Q, Alt+F4, Alt+Tab), is refused; Reset restores the defaults. The settings file, `settings.json`, is next to `stats.json` and also keeps your zoom and the ghost toggle |
 | Probability overlay | P |
 | Hint (press again for more: region, then rule, then the full explanation; any move starts over) | H |
+| Ask before an assist marks the game as assisted (a hint, Why not?, auto step or play, the proof or proof graph, the probability overlay, or turning on either check below, during a game not yet assisted). Assisted games are counted apart and set no best time, record or skill rating | A Yes/No question before the assist, on by default; Game > Preferences… > Assists turns it off |
 | Warn on wrong flags (a flag the opened numbers prove safe, and a number with more flags around it than its value, are outlined in red) | Assist > Warn on wrong flags (off by default, not saved). The game counts as assisted while it is on |
 | Ask before risky clicks (practice) | Assist > Confirm risky clicks (off by default): a click not proven safe by the opened cells asks first. The game counts as assisted |
 | Auto step / auto play | A / Shift+A |

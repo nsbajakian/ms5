@@ -329,6 +329,48 @@ def build_steps(smoke: Smoke) -> None:
             "proof before start is refused", "Start a game first" in smoke.panel()
         )
 
+    def switch(variable: tk.BooleanVar, name: str) -> None:
+        # Flip an Assist menu check as its menu entry does.
+        variable.set(not variable.get())
+        app._assist_switched(variable, name)
+
+    def assist_question() -> None:
+        asked: list[str] = []
+        answers = [False, False, True]
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return answers.pop(0)
+
+        app.ask_assist = answer
+        app.show_hint()
+        smoke.check(
+            "declining the assist question gives no hint",
+            len(asked) == 1
+            and asked[0].startswith("A hint marks this game as assisted")
+            and app.highlight is None
+            and not app.session.stats.assisted,
+            asked,
+        )
+        app.toggle_probability()
+        smoke.check(
+            "declining turns the overlay back off",
+            len(asked) == 2
+            and not app.show_probability.get()
+            and not app.session.stats.assisted,
+        )
+        app.show_hint()
+        smoke.check(
+            "accepting the assist question gives the hint",
+            len(asked) == 3
+            and app.highlight is not None
+            and app.session.stats.assisted,
+        )
+        app.toggle_probability()
+        app.toggle_probability()
+        smoke.check("an assisted game is not asked about again", len(asked) == 3)
+        app.ask_assist = lambda question: True
+
     def hint() -> None:
         app.show_hint()
         smoke.check(
@@ -405,7 +447,7 @@ def build_steps(smoke: Smoke) -> None:
             "risky-click toggle is in the Assist menu",
             app.menu_bar.is_enabled(ASSIST_MENU, CONFIRM_LABEL),
         )
-        app._toggle(app.confirm_risky)
+        switch(app.confirm_risky, "Confirm risky clicks")
         app.open_cell(mine)
         smoke.check(
             "declining a risky click leaves the cell closed",
@@ -422,17 +464,17 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "the risky move can be undone", app.game.status is GameStatus.PLAYING
         )
-        app._toggle(app.confirm_risky)
+        switch(app.confirm_risky, "Confirm risky clicks")
 
     def overlay() -> None:
-        app._toggle(app.show_probability)
+        app.toggle_probability()
         odds = app.session.probabilities()
         smoke.check(
             "probability overlay shows exact probabilities",
             odds is not None and odds.status is ProbabilityStatus.EXACT,
             None if odds is None else f"{len(odds.mine_probability)} cells",
         )
-        app._toggle(app.show_probability)
+        app.toggle_probability()
         smoke.check(
             "probability overlay turns off", app.session.probabilities() is None
         )
@@ -2135,6 +2177,23 @@ def build_steps(smoke: Smoke) -> None:
         app._has_focus = has_focus  # type: ignore[method-assign]
         app.toggle_pause()
         prefs.pause_check.invoke()
+        # The assist question can be turned off; nothing is asked then.
+        asked: list[str] = []
+
+        def record(question: str) -> bool:
+            asked.append(question)
+            return True
+
+        app.ask_assist = record
+        prefs.assist_check.invoke()
+        smoke.check(
+            "with the assist question off, an assist asks nothing",
+            not app.settings.confirm_assists
+            and app.allow_assist("A hint", before_start=True)
+            and not asked,
+        )
+        prefs.assist_check.invoke()
+        smoke.check("the assist question is on again", app.settings.confirm_assists)
         prefs.close()
         smoke.check(
             "the pause option is off again", not app.settings.pause_on_focus_loss
@@ -2480,6 +2539,7 @@ def build_steps(smoke: Smoke) -> None:
         save_before_start,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
+        assist_question,
         hint,
         why_not_main,
         confirm_risky,
@@ -2555,6 +2615,9 @@ def main() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         # Statistics go to a temporary file, never the user's real one.
         app = App(stats_path=Path(tmp) / "stats.json")
+        # Steps that are not about the assist question answer it with yes,
+        # so no dialog waits for a person.
+        app.ask_assist = lambda question: True
         smoke = Smoke(app, Path(tmp))
         build_steps(smoke)
         smoke.run()
