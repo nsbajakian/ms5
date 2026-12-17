@@ -210,7 +210,7 @@ class Session:
         """
         if self.busy:
             return False
-        self._game.toggle_flag(cell)
+        self._game.toggle_flag(cell, self._clock())
         return True
 
     @property

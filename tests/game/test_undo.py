@@ -47,7 +47,7 @@ def test_undo_takes_back_everything_the_losing_move_did() -> None:
     assert game.exploded is None
     assert set(game.revealed) == {COIN_CLICK}
     assert game.flags == {1}
-    assert game.moves[-1] == Move(MoveKind.UNDO, 0, (0,), ())
+    assert game.moves[-1] == Move(MoveKind.UNDO, 0, (0,), (), None, game.moves[-2].at)
     assert game.moves[-2].exploded == 0  # the record keeps the losing move
     assert game.replayable
     assert opened_cells(game.moves) == [COIN_CLICK]
@@ -138,9 +138,9 @@ def test_a_saved_loss_must_be_undone_or_final() -> None:
 @pytest.mark.parametrize(
     "data",
     [
-        ["undo", 0, [0, 1], [], None],
-        ["undo", 0, [0], [1], None],
-        ["undo", 0, [0], [], 0],
+        ["undo", 0, [0, 1], [], None, 0.0],
+        ["undo", 0, [0], [1], None, 0.0],
+        ["undo", 0, [0], [], 0, 0.0],
     ],
 )
 def test_malformed_undos_are_rejected(data: list[object]) -> None:
@@ -151,7 +151,7 @@ def test_malformed_undos_are_rejected(data: list[object]) -> None:
 def test_replay_shows_the_loss_and_the_undo() -> None:
     game = lost_by_chord()
     game.undo(4.0)
-    game.toggle_flag(1)  # the wrong flag stayed
+    game.toggle_flag(1, 0.0)  # the wrong flag stayed
     game.reveal(1, 5.0)
     game.reveal(2, 5.0)
     assert game.status is GameStatus.WON and game.board is not None

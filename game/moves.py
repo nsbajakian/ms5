@@ -34,6 +34,10 @@ class Move:
     action has the flagged cell as its only target and opens nothing.
     An undo takes back the losing move just before it: its only target is
     the mine that move hit, and it opens nothing.
+
+    ``at`` is when the move was made, in seconds on the game clock
+    (``Game.elapsed``): 0 for the first click, and a move before the first
+    click is at 0. The clock excludes time after a loss that was undone.
     """
 
     kind: MoveKind
@@ -41,6 +45,7 @@ class Move:
     targets: tuple[int, ...]
     opened: tuple[int, ...]
     exploded: int | None = None
+    at: float = 0.0
 
 
 def opened_cells(moves: Sequence[Move]) -> list[int]:
@@ -69,7 +74,7 @@ def move_to_json(move: Move) -> list[Any]:
         move: Move to encode.
 
     Returns:
-        ``[kind, cell, targets, opened, exploded]``.
+        ``[kind, cell, targets, opened, exploded, at]``.
     """
     return [
         move.kind.value,
@@ -77,6 +82,7 @@ def move_to_json(move: Move) -> list[Any]:
         list(move.targets),
         list(move.opened),
         move.exploded,
+        move.at,
     ]
 
 
@@ -94,15 +100,19 @@ def move_from_json(data: Any, size: int) -> Move:
         ValueError: The value is malformed or names a cell outside the
             board.
     """
-    if not isinstance(data, list) or len(data) != 5:
-        raise ValueError("A saved move must be a list of five items")
-    kind, cell, targets, opened, exploded = data
+    if not isinstance(data, list) or len(data) != 6:
+        raise ValueError("A saved move must be a list of six items")
+    kind, cell, targets, opened, exploded, at = data
     cells = [cell, *targets, *opened] + ([] if exploded is None else [exploded])
     if any(type(c) is not int or not 0 <= c < size for c in cells):
         raise ValueError("A saved move names a cell outside the board")
     if not targets or (exploded is not None and exploded not in targets):
         raise ValueError("A saved move has inconsistent targets")
-    move = Move(MoveKind(kind), cell, tuple(targets), tuple(opened), exploded)
+    if type(at) not in (int, float) or at < 0:
+        raise ValueError("A saved move has an invalid time")
+    move = Move(
+        MoveKind(kind), cell, tuple(targets), tuple(opened), exploded, float(at)
+    )
     if move.kind in NON_OPENING_KINDS and (
         len(targets) != 1 or opened or exploded is not None
     ):

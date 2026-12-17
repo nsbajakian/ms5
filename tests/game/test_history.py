@@ -7,6 +7,7 @@ import json
 import pytest
 
 from game import Game, GameStatus, Move, MoveKind, SaveError, dumps, loads
+from game.moves import move_from_json, move_to_json
 from generator import Level
 from tests.fixtures import COIN, COIN_CLICK, ONE_TWO_ONE, ONE_TWO_ONE_CLICK
 from tests.game.test_game import fixed, new_game
@@ -32,21 +33,21 @@ def test_reveal_and_chord_are_recorded() -> None:
     assert first.exploded is None
     assert game.replayable
 
-    game.toggle_flag(0)
+    game.toggle_flag(0, 0.0)
     assert game.chord(3, 2.0) == {1}
     chord = opens(game)[1]
-    assert chord == Move(MoveKind.CHORD, 3, (1,), (1,))
+    assert chord == Move(MoveKind.CHORD, 3, (1,), (1,), None, 1.0)
     assert game.status is GameStatus.WON
 
 
 def test_actions_that_open_nothing_are_not_recorded() -> None:
     game = new_game()
     game.reveal(ONE_TWO_ONE_CLICK, 1.0)
-    game.toggle_flag(1)
+    game.toggle_flag(1, 0.0)
     game.reveal(1, 2.0)  # flagged
     game.reveal(ONE_TWO_ONE_CLICK, 2.0)  # already open
     for cell in (0, 2):
-        game.toggle_flag(cell)
+        game.toggle_flag(cell, 0.0)
     game.chord(4, 3.0)  # three flags for a 2: refused
     assert len(opens(game)) == 1
 
@@ -54,18 +55,18 @@ def test_actions_that_open_nothing_are_not_recorded() -> None:
 def test_chord_without_targets_is_not_recorded() -> None:
     game = new_game()
     game.reveal(ONE_TWO_ONE_CLICK, 1.0)
-    game.toggle_flag(0)
-    game.toggle_flag(1)
+    game.toggle_flag(0, 0.0)
+    game.toggle_flag(1, 0.0)
     assert game.chord(3, 2.0) == frozenset()
     assert len(opens(game)) == 1
 
 
 def test_flags_are_recorded_in_order() -> None:
     game = new_game()
-    game.toggle_flag(0)  # before the first click
+    game.toggle_flag(0, 0.0)  # before the first click
     game.reveal(ONE_TWO_ONE_CLICK, 1.0)
-    game.toggle_flag(0)
-    game.toggle_flag(2)
+    game.toggle_flag(0, 0.0)
+    game.toggle_flag(2, 0.0)
     kinds = [(m.kind, m.cell) for m in game.moves]
     assert kinds == [
         (MoveKind.FLAG, 0),
@@ -80,7 +81,7 @@ def test_flags_that_do_nothing_are_not_recorded() -> None:
     game = new_game()
     game.reveal(ONE_TWO_ONE_CLICK, 1.0)
     count = len(game.moves)
-    game.toggle_flag(ONE_TWO_ONE_CLICK)  # an open cell
+    game.toggle_flag(ONE_TWO_ONE_CLICK, 0.0)  # an open cell
     assert len(game.moves) == count
 
 
@@ -102,7 +103,7 @@ def test_a_mine_ends_the_move_and_is_recorded() -> None:
     game.reveal(COIN_CLICK, 1.0)
     game.reveal(0, 2.0)
     assert game.status is GameStatus.LOST
-    assert game.moves[-1] == Move(MoveKind.REVEAL, 0, (0,), (), exploded=0)
+    assert game.moves[-1] == Move(MoveKind.REVEAL, 0, (0,), (), 0, 1.0)
 
 
 def test_history_survives_a_save() -> None:
@@ -156,7 +157,9 @@ def test_inconsistent_histories_are_rejected() -> None:
     with pytest.raises(SaveError, match="opened cells"):
         loads(_tampered(moves=[*moves, moves[0]]), now=0.0)
     with pytest.raises(SaveError, match="loss"):
-        loads(_tampered(moves=[[*moves[0][:4], moves[0][2][0]], *moves[1:]]), now=0.0)
+        loads(
+            _tampered(moves=[[*moves[0][:4], moves[0][2][0], 0.0], *moves[1:]]), now=0.0
+        )
     with pytest.raises(SaveError, match="Malformed"):
         loads(_tampered(moves=["nonsense"]), now=0.0)
     with pytest.raises(SaveError, match="Malformed"):
@@ -175,3 +178,16 @@ def test_lost_game_history_round_trips() -> None:
 
 def test_fixture_board_is_unchanged() -> None:
     assert ONE_TWO_ONE.mines == {0, 2}
+
+
+def test_every_move_records_its_time_on_the_game_clock() -> None:
+    game = new_game()
+    game.toggle_flag(0, 50.0)  # before the first click the clock reads 0
+    game.reveal(ONE_TWO_ONE_CLICK, 100.0)
+    game.toggle_flag(0, 103.5)
+    game.toggle_flag(0, 104.0)
+    while not game.finished:
+        game.auto_step(110.0)
+    assert [m.at for m in game.moves[:4]] == [0.0, 0.0, 3.5, 4.0]
+    assert all(m.at == 10.0 for m in game.moves[4:])
+    assert [move_from_json(move_to_json(m), 9) for m in game.moves] == list(game.moves)
