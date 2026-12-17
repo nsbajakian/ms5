@@ -22,7 +22,6 @@ from game import (
     status_line,
 )
 from game.assists import AssistKind
-from game.skills import SkillTracker
 from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
@@ -33,6 +32,7 @@ from game.session import (
     REPLAY_NO_MOVES,
     REPLAY_TOO_EARLY,
 )
+from game.skills import SkillTracker
 from generator import Generator, Level
 from solver import ProbabilityEngine, ProbabilityStatus
 

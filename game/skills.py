@@ -9,7 +9,8 @@ per proof rule:
   proves them (see ``proving_rule``); a move with several targets (a
   chord) is credited to the hardest of their rules.
 - ``missed``: guesses made while a safe cell was provable, charged to
-  the rule of the easiest such deduction (the replay's suggestion).
+  the rule that proves the replay's suggestion (the safe cell of the
+  easiest deduction nearest the guess), found the same way.
 - ``seconds``: thinking time before the found moves, the gap on the
   game clock since the previous move.
 
@@ -33,7 +34,14 @@ from types import MappingProxyType
 from typing import Any, Final
 
 from board import Board, Grid
-from solver import RULE_TIERS, KnowledgeState, Rule, Solver, SourceKind
+from solver import (
+    RULE_TIERS,
+    KnowledgeState,
+    ProbabilityEngine,
+    Rule,
+    Solver,
+    SourceKind,
+)
 
 from .history import GameRecord, HistoryStore, Outcome
 from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells
@@ -289,6 +297,7 @@ def analyze_game(
     moves: Sequence[Move],
     *,
     solver: Solver | None = None,
+    engine: ProbabilityEngine | None = None,
     canceled: Callable[[], bool] = lambda: False,
 ) -> SkillReport | None:
     """Judge a game's moves rule by rule.
@@ -297,13 +306,15 @@ def analyze_game(
         board: The game's board.
         moves: Its timed moves, oldest first.
         solver: Solver for proofs; a default one if omitted.
+        engine: Probability engine for the replay analysis; a default
+            one if omitted.
         canceled: Checked before each move.
 
     Returns:
         The report, or None if canceled.
     """
     solver = solver if solver is not None else Solver()
-    analyzer = ReplayAnalyzer(board, moves, solver=solver)
+    analyzer = ReplayAnalyzer(board, moves, engine, solver)
     rules: dict[Rule, RuleResult] = {}
     guesses = blind = unknown = judged = 0
     for item in analyzer.analyze_all(canceled):
@@ -313,22 +324,26 @@ def analyze_game(
             continue
         if item.verdict is Verdict.UNKNOWN:
             unknown += 1
-        elif item.verdict is Verdict.GUESS:
+            continue
+        if item.verdict is Verdict.OPENING:
+            continue
+        revealed = {
+            cell: board.clue(cell) for cell in opened_cells(moves[: item.index])
+        }
+        state = KnowledgeState(board.grid, board.mine_count, revealed)
+        if item.verdict is Verdict.GUESS:
             guesses += 1
             if item.suggestion is None:
                 blind += 1
-            else:
-                rule = item.suggestion.step.rule
-                rules[rule] = rules.get(rule, RuleResult()) + RuleResult(missed=1)
-        elif item.verdict is Verdict.FORCED:
-            before = moves[: item.index]
-            revealed = {cell: board.clue(cell) for cell in opened_cells(before)}
-            state = KnowledgeState(board.grid, board.mine_count, revealed)
-            found = proving_rule(state, move.targets, solver)
-            if found is not None:
-                gap = move.at - moves[item.index - 1].at
-                result = RuleResult(found=1, seconds=gap)
-                rules[found] = rules.get(found, RuleResult()) + result
+                continue
+            cells: Sequence[int] = (item.suggestion.cell,)
+            result = RuleResult(missed=1)
+        else:
+            cells = move.targets
+            result = RuleResult(found=1, seconds=move.at - moves[item.index - 1].at)
+        rule = proving_rule(state, cells, solver)
+        if rule is not None:
+            rules[rule] = rules.get(rule, RuleResult()) + result
     if judged < len(moves):
         return None
     ordered = dict(sorted(rules.items(), key=_rule_key))
@@ -469,8 +484,7 @@ def _skill_lines(report: SkillReport) -> list[str]:
         lines.append(f"  {rule.value}: {', '.join(parts)}")
     if report.guesses:
         lines.append(
-            f"Guesses: {report.guesses}, {report.blind} with no provable "
-            "alternative."
+            f"Guesses: {report.guesses}, {report.blind} with no provable alternative."
         )
     weakest = weakest_rule(report)
     if weakest is not None:
@@ -518,6 +532,8 @@ class SkillTracker:
         self._jobs: queue.Queue[object] = queue.Queue()
         self._results: queue.Queue[tuple[str, SkillReport | None]] = queue.Queue()
         self._stop = threading.Event()
+        # Games of this sitting; the backlog leaves them to ``submit``.
+        self._submitted: set[str] = set()
         self._thread: threading.Thread | None = None
         if background:
             self._thread = threading.Thread(
@@ -540,6 +556,7 @@ class SkillTracker:
             record: The new record.
         """
         self.sitting.records.append(record)
+        self._submitted.add(record.id)
         if record.full:
             self._jobs.put(record)
 
@@ -556,10 +573,13 @@ class SkillTracker:
             except queue.Empty:
                 return count
             count += 1
-            if report is None:
-                self.sitting.failed.add(record_id)
+            if record_id in self._submitted:
+                if report is None:
+                    self.sitting.failed.add(record_id)
+                    continue
+                self.sitting.reports[record_id] = report
+            elif report is None:
                 continue
-            self.sitting.reports[record_id] = report
             # A lost write costs only this game's analysis.
             try:
                 self.store.set_analysis(record_id, report.to_json())
@@ -595,7 +615,11 @@ class SkillTracker:
         self._analyze(job)
 
     def _unanalyzed(self) -> list[GameRecord]:
-        found = [r for r in self.store.records() if r.full and r.analysis is None]
+        found = [
+            r
+            for r in self.store.records()
+            if r.full and r.analysis is None and r.id not in self._submitted
+        ]
         return found[max(len(found) - self._backlog, 0) :]
 
     def _analyze(self, record: GameRecord) -> None:
