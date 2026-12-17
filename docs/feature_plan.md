@@ -26,12 +26,14 @@
 - I read the progress files across the worktrees to report status to you. Each progress file is deleted when its phase merges, and its decisions move to `overall_plan.md`.
 
 ## Status (2026-12-16)
-- Wave A is done and merged into `feature/practice` (Phases 1, 4 and 3a); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
+- Waves A and B are done and merged into `feature/practice` (Phases 1, 4, 3a, 2 and 5a); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
 - Notes for later phases:
-  - `GameRecord.analysis` (game/history.py) is the slot Phase 2 fills.
-  - `StatsRecorder.start` derives only a `level` mode, so Phase 3b must add a way to pass `Mode(drill|rung, name)`.
-  - Goals are owned by `App` (`app.goals`). "Export history…" is in the Game menu.
-- Next: Wave B (Phase 2 by the Opus session, Phase 5a by a Sonnet subagent).
+  - `StatsRecorder.start` derives only a `level` mode, so Phase 3b must add a way to pass `Mode(drill|rung, name)`. Bests (`BestBook`, keyed by `Mode.key`) and the skill analysis already handle any mode.
+  - `StatsRecorder.listeners` is called with every new `GameRecord`; bests and `SkillTracker.submit` use it.
+  - "Recommended" (3b): `game.skills.totals(records)` adds up the stored reports of unassisted games, and `weakest_rule(report)` picks the rule with the highest miss rate.
+  - Charts (5b): per-rule results are in each record's `analysis` (`report_of(record)`); split times come from `game.bests`.
+  - Goals are owned by `App` (`app.goals`). "Export history…" and "Sitting summary…" are in the Game menu; "Ghost of best run" is in the View menu.
+- Next: Wave C (Phase 3b by the Opus session, Phase 5b by a Sonnet subagent).
 
 ## Wave A (in parallel)
 - **Phase 1, history, by a Sonnet subagent.**

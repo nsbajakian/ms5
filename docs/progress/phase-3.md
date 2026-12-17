@@ -1,6 +1,6 @@
 # Phase 3: training (3a scorer, 3b drills and ladder)
 
-Status: 3a ready for review; 3b not started (Wave C)
+Status: 3a merged into feature/practice; 3b not started (Wave C)
 Updated: 2026-12-16
 Branch / worktree: feature/scorer at .claude/worktrees/scorer
 
@@ -12,7 +12,9 @@ Branch / worktree: feature/scorer at .claude/worktrees/scorer
 None.
 
 ## Next
-1. 3b (after Phase 2): drill mode, progression ladder, "Recommended" drill.
+1. 3b: drill mode, progression ladder, "Recommended" drill (use
+   `game.skills.totals` and `weakest_rule`; pass `Mode` through
+   `StatsRecorder.start`).
 
 ## Decisions
 - `deficit_from_counts` takes per-rule counts in `Rule` order; per-tier counts
