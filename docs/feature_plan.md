@@ -65,7 +65,11 @@ of its phases.
 ## Status (2026-12-17)
 - Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9) and Wave D
   (Phases 10 to 12) are merged into `feature/learning`; CI and smoke
-  pass there. Phase 13 (release v0.3.0) is next.
+  pass there.
+- Phase 13 (release v0.3.0) is done on `feature/phase-13` and merged
+  into `feature/learning`: version 0.3.0, the CHANGELOG section, and
+  README rows for pause and autosave. Merging into `main` and pushing
+  the tag wait for the user's go-ahead.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
