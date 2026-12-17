@@ -10,6 +10,14 @@ from .bests import (
     progress_curve,
     split_times,
 )
+from .charts import (
+    Chart,
+    ChartKind,
+    ModeChoice,
+    Series,
+    build_charts,
+    mode_choices,
+)
 from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
 from .export import export_history, write_csv
 from .game import BoardFactory, Game, GameStatus, Hint
@@ -49,6 +57,8 @@ __all__ = [
     "BestComparison",
     "BoardFactory",
     "BoardRecord",
+    "Chart",
+    "ChartKind",
     "Game",
     "GameRecord",
     "GameStatus",
@@ -61,6 +71,7 @@ __all__ = [
     "KeyboardCursor",
     "LevelStats",
     "Mode",
+    "ModeChoice",
     "ModeKind",
     "Move",
     "MoveAnalysis",
@@ -74,6 +85,7 @@ __all__ = [
     "ReplayBoard",
     "ReplaySummary",
     "SaveError",
+    "Series",
     "Session",
     "Sitting",
     "SkillReport",
@@ -84,6 +96,7 @@ __all__ = [
     "Summary",
     "Verdict",
     "a_key_action",
+    "build_charts",
     "describe",
     "describe_comparison",
     "dumps",
@@ -92,6 +105,7 @@ __all__ = [
     "goals_path",
     "level_for",
     "loads",
+    "mode_choices",
     "narrate",
     "narrate_summary",
     "parse_goal",
