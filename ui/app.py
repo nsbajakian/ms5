@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import os
 import sys
+import time
 import tkinter as tk
 from collections.abc import Callable
 from functools import partial
@@ -41,11 +42,13 @@ from game import (
 )
 from game.autosave import autosave_path
 from game.estimation import EstimateRunner, estimate_dealer
-from game.lessons import Lesson, lesson_dealer
+from game.lessons import LESSONS, Lesson, lesson_dealer, lesson_of
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
+from game.rating import rate
 from game.review import review_runner
 from game.training import DRILLS
+from game.weekly import Task, TaskKind, WeekPlan, weekly_plan
 from generator import Generator, Level
 from solver import Rule
 
@@ -62,6 +65,7 @@ from .probability_window import ProbabilityWindow
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
 from .puzzle_window import PuzzleWindow
+from .rating_window import RatingWindow
 from .replay_window import ReplayWindow
 from .scaling import (
     DEFAULT_ZOOM,
@@ -76,6 +80,7 @@ from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
 from .status_bar import StatusBar
 from .theme import Theme
+from .week_window import WeekWindow
 from .whynot_window import WhyNotWindow
 
 __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
@@ -128,6 +133,7 @@ QUIZ_LABEL = "Flash quiz…"
 REVIEW_LABEL = "Review due puzzles…"
 ESTIMATE_LABEL = "Probability training…"
 LESSONS_LABEL = "Lessons…"
+WEEK_LABEL = "This week…"
 SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 RESUME_QUESTION = "{offer}\n\nResume it? If you do not, it is recorded as abandoned."
@@ -426,6 +432,7 @@ class App:
             ),
         ]
         training = [
+            MenuEntry(WEEK_LABEL, self.show_week),
             MenuEntry(LESSONS_LABEL, self.show_lessons),
             SEPARATOR,
             MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
@@ -606,6 +613,8 @@ class App:
                 stats.reset,
                 bests=lambda: stats.bests.bests(),
                 efficiencies=lambda: mean_efficiencies(stats.history.records()),
+                ratings=lambda: rate(stats.history.records()),
+                rating_chart=self.show_ratings,
             )
         return open_stats_window(
             self.root,
@@ -616,7 +625,17 @@ class App:
             confirm,
             lambda: stats.bests.bests(),
             lambda: mean_efficiencies(stats.history.records()),
+            lambda: rate(stats.history.records()),
+            self.show_ratings,
         )
+
+    def show_ratings(self) -> RatingWindow:
+        """Open the chart of each rule's skill rating.
+
+        Returns:
+            The window.
+        """
+        return RatingWindow(self.root, self.theme, self.session.stats.history.records)
 
     def export_history(self, path: Path | None = None) -> None:
         """Write the game history to a CSV file and say how it went.
@@ -709,6 +728,51 @@ class App:
             lambda lesson: self.start_drill(lesson.rule),
             self.board_view.cell_size,
         )
+
+    def week_plan(self) -> WeekPlan:
+        """Build this week's plan from the history and the practice log.
+
+        Returns:
+            The plan, with its progress so far.
+        """
+        return weekly_plan(
+            self.session.stats.history.records(), self.practice.attempts(), time.time()
+        )
+
+    def show_week(self) -> WeekWindow:
+        """Open this week's plan.
+
+        Returns:
+            The window.
+        """
+        return WeekWindow(self.root, self.theme, self.week_plan, self.start_task)
+
+    def start_task(self, task: Task) -> object:
+        """Start one of the week's tasks.
+
+        Args:
+            task: The task.
+
+        Returns:
+            The window it opened, or None when it started a game.
+        """
+        match task.kind:
+            case TaskKind.DRILL:
+                assert task.rule is not None
+                self.start_drill(task.rule)
+            case TaskKind.LESSON:
+                assert task.rule is not None
+                window = self.show_lessons()
+                window.choose(LESSONS.index(lesson_of(task.rule)))
+                return window
+            case TaskKind.PUZZLES:
+                assert task.rule is not None
+                return self.show_lesson_puzzles(lesson_of(task.rule))
+            case TaskKind.REVIEW:
+                return self.show_review()
+            case TaskKind.LEVEL:
+                self.new_game(task.level)
+        return None
 
     def show_lesson_puzzles(self, lesson: Lesson) -> PuzzleWindow:
         """Open a lesson's puzzles.

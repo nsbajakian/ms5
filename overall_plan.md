@@ -733,6 +733,42 @@ Shift+A, so Caps Lock does not start auto-play.
   practice log: different lesson puzzles solved, passed at 5. Lesson
   attempts are not reviewed. The window opens at the first lesson not
   passed and reads the progress again when it gets the focus.
+- **Skill ratings** (`game/rating.py`, `ui/rating_window.py`, the
+  Statistics window). A rating per rule, folded from the history with no
+  state of its own, like a chess rating with each game a match against
+  the rule. Unassisted games of every mode with a skill report count, in
+  the history's order; a game counts for a rule when its report gives
+  the rule a chance (a deduction found or missed), and those chances are
+  what the board needed of it. The score is the share found; the
+  expected score is `1 / (1 + 10 ** ((1500 - rating) / 400))`, so 1500
+  expects half, 1882 nine in ten and 2104 97%; the rating moves by
+  `80 * chances / (chances + 10) * (score - expected)`, so a board that
+  needed the rule many times counts almost fully and one chance counts
+  little. Every rule starts at 1500; a rule with no chance has no
+  rating, and one with fewer than 5 games is marked new. Statistics
+  lists each rule's rating, its change over its last 10 games, its games
+  and the share found, and its Rating chart… button opens the chart
+  (`ChartKind.RATINGS`, outside `HISTORY_CHARTS` since it spans every
+  mode): one line per rated rule over the counted games, with the
+  history's ranges, drawn by `ui/chart_canvas.py`.
+- **The weekly plan** (`game/weekly.py`, `ui/week_window.py`,
+  **Training > This week…**). A week starts on Monday at midnight, local
+  time, and the plan is built from what was known then, so it stays the
+  same all week. The focus is two rules: those rated below 2100 (about
+  97% found), lowest first, then rules not met yet, easiest first, then
+  the rest (`Ratings.weakest`). Per focus rule: win 2 of its drills, and
+  pass its lesson, or, if it was passed before the week, solve 3 more of
+  its lesson puzzles. Then review the puzzles due when the week started
+  (up to 10; no task when none were), and a level goal: the hardest
+  level won unassisted before the week (Beginner before any win), 3 wins
+  there, or 1 win at the next level once at least 10 of its last 20
+  games were played and half of them won. Progress is folded from this
+  week's unassisted wins, correct lesson attempts (a lesson counts all
+  its puzzles, since passing it is not a weekly matter) and review
+  attempts. Each task has a button that starts it: the drill, the
+  lesson, its puzzles, the review or a game at the level. The window
+  reads the plan again when it gets the focus, updating its rows in
+  place so a click that focuses it is not lost.
 - **Pause and autosave** (`game/autosave.py`, `game.Session`). Pause is
   F3 (or the Pause key), the status bar's Pause button and Game > Pause.
   It covers the board and stops the game clock; a click on the cover
