@@ -41,3 +41,23 @@ def test_round_trip() -> None:
 def test_malformed_moves_are_rejected(data: Any) -> None:
     with pytest.raises(ValueError):
         move_from_json(data, 9)
+
+
+def test_marked_cells_fold() -> None:
+    from game.moves import marked_cells
+
+    moves = [
+        Move(MoveKind.MARK, 1, (1,), ()),
+        Move(MoveKind.MARK, 2, (2,), ()),
+        Move(MoveKind.UNMARK, 2, (2,), ()),
+        Move(MoveKind.MARK, 3, (3,), ()),
+        Move(MoveKind.REVEAL, 3, (3,), (3, 4)),
+    ]
+    assert marked_cells(moves) == {1}
+
+
+def test_mark_moves_round_trip_and_open_nothing() -> None:
+    mark = Move(MoveKind.MARK, 2, (2,), (), None, 3.0)
+    assert move_from_json(move_to_json(mark), 9) == mark
+    with pytest.raises(ValueError):
+        move_from_json(["mark", 0, [0], [3], None, 0.0], 9)

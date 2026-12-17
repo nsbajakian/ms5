@@ -17,7 +17,7 @@ from generator import (
 )
 from solver import KnowledgeState, ProofStep, Solver
 
-from .moves import Move, MoveKind, opened_cells
+from .moves import Move, MoveKind, marked_cells, opened_cells
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -45,7 +45,11 @@ class Hint:
 
 
 class Game:
-    """Pure game rules: reveal, flag, chord, win and loss.
+    """Pure game rules: reveal, flag, mark, chord, win and loss.
+
+    A mark is the player's "I think this is safe", the third state of a
+    hidden cell. A cell is never flagged and marked at once, opening it
+    clears its mark, and marks change neither chords nor the counter.
 
     The board is generated on the first reveal, so the first click is
     always safe. Times are supplied by the caller in seconds.
@@ -68,6 +72,7 @@ class Game:
         self._generated: GeneratedBoard | None = None
         self._revealed: dict[int, int] = {}
         self._flags: set[int] = set()
+        self._marks: set[int] = set()
         self._status = GameStatus.READY
         self._exploded: int | None = None
         self._started_at: float | None = None
@@ -176,6 +181,7 @@ class Game:
         game._generated = generated
         game._revealed = {cell: board.clue(cell) for cell in revealed}
         game._flags = set(flags)
+        game._marks = set(marked_cells(moves)) - game._flags - set(revealed)
         game._status = status
         game._exploded = exploded
         game._started_at = started_at
@@ -237,6 +243,15 @@ class Game:
             Flagged cells.
         """
         return frozenset(self._flags)
+
+    @property
+    def marks(self) -> frozenset[int]:
+        """Return cells marked as safe.
+
+        Returns:
+            Marked cells.
+        """
+        return frozenset(self._marks)
 
     @property
     def exploded(self) -> int | None:
@@ -363,6 +378,8 @@ class Game:
     def toggle_flag(self, cell: int, now: float) -> bool:
         """Flag or unflag an unopened cell.
 
+        Flagging a marked cell takes its mark away first.
+
         Args:
             cell: Cell to toggle.
             now: Current time in seconds.
@@ -372,14 +389,62 @@ class Game:
         """
         if self.finished or cell in self._revealed:
             return False
-        at = self.elapsed(now)
         if cell in self._flags:
-            self._flags.remove(cell)
-            self._moves.append(Move(MoveKind.UNFLAG, cell, (cell,), (), None, at))
+            self._record(MoveKind.UNFLAG, cell, now)
             return False
-        self._flags.add(cell)
-        self._moves.append(Move(MoveKind.FLAG, cell, (cell,), (), None, at))
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+        self._record(MoveKind.FLAG, cell, now)
         return True
+
+    def toggle_mark(self, cell: int, now: float) -> bool:
+        """Mark or unmark an unopened cell as safe.
+
+        Marking a flagged cell takes its flag away first.
+
+        Args:
+            cell: Cell to toggle.
+            now: Current time in seconds.
+
+        Returns:
+            True when the cell is now marked.
+        """
+        if self.finished or cell in self._revealed:
+            return False
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+            return False
+        if cell in self._flags:
+            self._record(MoveKind.UNFLAG, cell, now)
+        self._record(MoveKind.MARK, cell, now)
+        return True
+
+    def cycle(self, cell: int, now: float) -> None:
+        """Step an unopened cell through hidden, flag, mark, hidden.
+
+        Args:
+            cell: Cell to change.
+            now: Current time in seconds.
+        """
+        if cell in self._flags or cell in self._marks:
+            self.toggle_mark(cell, now)
+        else:
+            self.toggle_flag(cell, now)
+
+    def _record(self, kind: MoveKind, cell: int, now: float) -> None:
+        # Flags and marks change one cell's state and open nothing.
+        states = {
+            MoveKind.FLAG: (self._flags, True),
+            MoveKind.UNFLAG: (self._flags, False),
+            MoveKind.MARK: (self._marks, True),
+            MoveKind.UNMARK: (self._marks, False),
+        }
+        cells, add = states[kind]
+        if add:
+            cells.add(cell)
+        else:
+            cells.remove(cell)
+        self._moves.append(Move(kind, cell, (cell,), (), None, self.elapsed(now)))
 
     def hint(self) -> Hint:
         """Find the simplest useful deduction from what the player has seen.
@@ -497,6 +562,7 @@ class Game:
                 break
             clue = board.clue(current)
             self._revealed[current] = clue
+            self._marks.discard(current)
             opened.append(current)
             if clue == 0:
                 stack.extend(self._grid.neighbors(current))
