@@ -366,6 +366,7 @@ class StatsRecorder:
         self.bests = BestBook(self.history.records)
         # How the game recorded last compares with the best, if it won.
         self.last_comparison: BestComparison | None = None
+        self.last_record: GameRecord | None = None
         self.listeners.append(self._note_best)
         # The ladder position, read from the history when first needed.
         self.ladder = Ladder(self.history.records)
@@ -475,6 +476,7 @@ class StatsRecorder:
         self.history.clear()
         self.bests = BestBook(self.history.records)
         self.last_comparison = None
+        self.last_record = None
         self.ladder = Ladder(self.history.records)
         self.last_climb = None
         self.stats.reset()
@@ -538,6 +540,7 @@ class StatsRecorder:
             moves=moves,
         )
         self.history.append(record)
+        self.last_record = record
         for listener in self.listeners:
             listener(record)
         if level is None:

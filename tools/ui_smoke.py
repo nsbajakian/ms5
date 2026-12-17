@@ -718,6 +718,11 @@ def build_steps(smoke: Smoke) -> None:
             app.session.stats.stats.level(Level.BEGINNER).lost == 1,
         )
 
+    def fill_of(canvas: tk.Canvas, item: int) -> str:
+        config = canvas.itemconfigure(item)
+        assert config is not None
+        return str(config["fill"][-1])
+
     def replay_checks() -> None:
         window = smoke.replay
         assert window is not None
@@ -767,6 +772,58 @@ def build_steps(smoke: Smoke) -> None:
             and "Losing moves undone: 1." in text
             and "ended on move" in text,
             text.strip(),
+        )
+        smoke.check("replay gives the clicks against the minimum", "Clicks: " in text)
+        canvas = window.board_view.canvas
+        # The lost game opened nothing after its first click, so give the
+        # heatmap synthetic pauses to draw.
+        from game import heat
+
+        window.go(window.state.length - 1)
+        opened = list(window.state.revealed)
+        window._heat = heat({cell: float(i) for i, cell in enumerate(opened)})
+        rect = window.board_view._items[opened[-1]][0]
+        window.show_heat.set(True)
+        window.refresh()
+        window.window.update_idletasks()
+        from ui.theme import HEAT_COLORS
+
+        shaded = fill_of(canvas, rect)
+        smoke.check(
+            "the thinking-time heatmap shades opened cells and shows its legend",
+            shaded in HEAT_COLORS and window.legend.winfo_manager() == "pack",
+            shaded,
+        )
+        window.show_heat.set(False)
+        window.refresh()
+        smoke.check(
+            "turning the heatmap off restores the cells and hides the legend",
+            fill_of(canvas, rect) == window.theme.opened
+            and window.legend.winfo_manager() == "",
+        )
+        window.go(window.state.length // 2)
+        window.show_proof.set(True)
+        window.refresh()
+        window.window.update_idletasks()
+        smoke.check(
+            "the proof's run stays level with the player's open cells",
+            window.proof_column.winfo_manager() == "pack"
+            and len(window._proof.revealed) == len(window.state.revealed)
+            and int(window.proof_view.canvas.cget("width")) < int(canvas.cget("width"))
+            and window.proof_list.get("1.0", "end").strip() != "",
+            (len(window._proof.revealed), len(window.state.revealed)),
+        )
+        window.go(window.state.length)
+        window.refresh()
+        smoke.check(
+            "at the end the proof's run has opened as many cells as the player",
+            len(window._proof.revealed) == len(window.state.revealed),
+        )
+        window.show_proof.set(False)
+        window.refresh()
+        smoke.check(
+            "turning the proof's run off hides its board",
+            window.proof_column.winfo_manager() == "",
         )
         window.go(0)
         window.show_probability.set(True)

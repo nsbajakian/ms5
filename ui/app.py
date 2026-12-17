@@ -29,6 +29,7 @@ from game import (
     a_key_action,
     export_history,
     goals_path,
+    mean_efficiencies,
 )
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
@@ -384,6 +385,7 @@ class App:
                 self.goals,
                 stats.reset,
                 bests=lambda: stats.bests.bests(),
+                efficiencies=lambda: mean_efficiencies(stats.history.records()),
             )
         return open_stats_window(
             self.root,
@@ -393,6 +395,7 @@ class App:
             stats.reset,
             confirm,
             lambda: stats.bests.bests(),
+            lambda: mean_efficiencies(stats.history.records()),
         )
 
     def export_history(self, path: Path | None = None) -> None:

@@ -29,6 +29,8 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from analysis import efficiency, minimum_clicks
+from board import Board, Grid
 from generator import Level
 
 from .assists import AssistKind
@@ -46,6 +48,8 @@ ROLL_SIZE = 500
 KEEP_FULL = 2000
 CURRENT = "current.jsonl"
 SEGMENT = re.compile(r"\d{4}\.jsonl\.xz")
+# Summary fields that older records lack; they are read as unknown.
+LATER_FIELDS = frozenset({"min_clicks", "efficiency"})
 
 
 class Outcome(StrEnum):
@@ -117,7 +121,11 @@ class Summary:
         opened nothing and did not hit a mine, plus flag clicks that
         were reverted later (the flag and its removal each count).
         A chord that has nothing to open is not a move, so it is not
-        counted.
+        counted. ``min_clicks`` is the fewest clicks that open every safe
+        cell of the board, and ``efficiency`` that minimum over
+        ``clicks`` for a won game (above 1 when chords saved clicks).
+        Both are None when unknown, as in records from before they
+        existed.
 
     Pace, in seconds on the game clock:
         ``first_move_seconds`` from the opening click to the next move,
@@ -143,6 +151,8 @@ class Summary:
     flag_precision: float | None = None
     undos: int = 0
     lost: bool = False
+    min_clicks: int | None = None
+    efficiency: float | None = None
 
     @classmethod
     def from_json(cls, data: Any) -> Summary:
@@ -158,7 +168,9 @@ class Summary:
             ValueError: A field is missing, unknown or has the wrong type.
         """
         defaults = {f.name: f.default for f in fields(cls)}
-        if not isinstance(data, dict) or set(data) != set(defaults):
+        if not isinstance(data, dict) or not (
+            set(defaults) - LATER_FIELDS <= set(data) <= set(defaults)
+        ):
             raise ValueError("A summary must have exactly the summary fields")
         for name, value in data.items():
             default = defaults[name]
@@ -166,6 +178,8 @@ class Summary:
                 valid = isinstance(value, bool)
             elif isinstance(default, int):
                 valid = type(value) is int and value >= 0
+            elif name == "min_clicks":
+                valid = value is None or (type(value) is int and value >= 0)
             else:
                 valid = value is None or (
                     isinstance(value, int | float) and not isinstance(value, bool)
@@ -175,13 +189,19 @@ class Summary:
         return cls(**data)
 
 
-def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> Summary:
+def summarize(
+    moves: Sequence[Move],
+    mines: Iterable[int],
+    outcome: Outcome,
+    min_clicks: int | None = None,
+) -> Summary:
     """Work out the metrics of a game.
 
     Args:
         moves: The game's timed moves.
         mines: Mine cells.
         outcome: How the game ended.
+        min_clicks: The board's minimum number of clicks, if known.
 
     Returns:
         The summary.
@@ -202,6 +222,9 @@ def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> 
     correct = len(flags & mine_set)
     times = [m.at for m in moves]
     gaps = [b - a for a, b in pairwise(times)]
+    ratio = None
+    if outcome is Outcome.WON and min_clicks is not None:
+        ratio = efficiency(min_clicks, len(clicks))
     return Summary(
         moves=len(moves),
         clicks=len(clicks),
@@ -217,7 +240,23 @@ def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> 
         flag_precision=correct / len(flags) if flags else None,
         undos=sum(1 for m in moves if m.kind is MoveKind.UNDO),
         lost=outcome is Outcome.LOST,
+        min_clicks=min_clicks,
+        efficiency=ratio,
     )
+
+
+def describe_efficiency(summary: Summary) -> str:
+    """Write the minimum clicks and the efficiency of a game.
+
+    Args:
+        summary: The game's summary.
+
+    Returns:
+        For example ``"min 38 clicks, 82%"``; empty when either is unknown.
+    """
+    if summary.min_clicks is None or summary.efficiency is None:
+        return ""
+    return f"min {summary.min_clicks} clicks, {summary.efficiency:.0%}"
 
 
 def _first_move(moves: Sequence[Move]) -> float | None:
@@ -299,6 +338,10 @@ class GameRecord:
             The record, with a new id and its summary.
         """
         mines = () if board is None else board.mines
+        minimum = None
+        if board is not None:
+            grid = Grid(board.width, board.height)
+            minimum = minimum_clicks(Board(grid, frozenset(board.mines)))
         return cls(
             id=uuid.uuid4().hex,
             started=ended - seconds,
@@ -310,7 +353,9 @@ class GameRecord:
             assists=tuple(sorted(set(assists))),
             board=board,
             moves=None if moves is None else tuple(moves),
-            summary=Summary() if moves is None else summarize(moves, mines, outcome),
+            summary=Summary()
+            if moves is None
+            else summarize(moves, mines, outcome, minimum),
         )
 
     @property
@@ -460,6 +505,24 @@ def best_holders(records: Iterable[GameRecord]) -> set[str]:
         if held is None or record.seconds < held.seconds:
             best[record.mode.key] = record
     return {record.id for record in best.values()}
+
+
+def mean_efficiencies(records: Iterable[GameRecord]) -> dict[str, float]:
+    """Average the efficiency of the unassisted wins in each mode.
+
+    Args:
+        records: Records in any order.
+
+    Returns:
+        Mean efficiency by mode key; a mode with no known value is left
+        out.
+    """
+    found: dict[str, list[float]] = {}
+    for record in records:
+        value = record.summary.efficiency
+        if record.outcome is Outcome.WON and not record.assisted and value is not None:
+            found.setdefault(record.mode.key, []).append(value)
+    return {key: sum(values) / len(values) for key, values in found.items()}
 
 
 def _parse(text: str) -> Iterator[GameRecord]:

@@ -121,6 +121,7 @@ class BoardView:
         odds: ProbabilityResult | None,
         highlight: Explanation | None,
         cursor: int | None = None,
+        fills: Mapping[int, str] | None = None,
     ) -> None:
         """Bring the canvas up to date, then redraw the highlight and cursor.
 
@@ -133,11 +134,13 @@ class BoardView:
             odds: Probabilities to overlay on hidden cells, if any.
             highlight: Deduction to outline, if any.
             cursor: Keyboard cursor's cell, or None while hidden.
+            fills: Fill colors that replace the opened color for some
+                opened cells, such as a replay's heatmap.
         """
         if game is not self._game or len(self._items) != game.grid.size:
             self._rebuild(game)
         canvas = self.canvas
-        for cell, look in enumerate(self._looks(game, odds)):
+        for cell, look in enumerate(self._looks(game, odds, fills or {})):
             if look == self._shown[cell]:
                 continue
             fill, text, color, font = look
@@ -167,7 +170,12 @@ class BoardView:
             self._items.append((rect, label))
         self._shown = [_BLANK] * game.grid.size
 
-    def _looks(self, game: BoardState, odds: ProbabilityResult | None) -> list[_Look]:
+    def _looks(
+        self,
+        game: BoardState,
+        odds: ProbabilityResult | None,
+        fills: Mapping[int, str],
+    ) -> list[_Look]:
         theme, size = self.theme, self.cell_size
         clue_font, odds_font, symbol = (
             number_font(size),
@@ -181,7 +189,7 @@ class BoardView:
         looks: list[_Look] = []
         for cell in game.grid.cells():
             opened = cell in revealed
-            fill = theme.opened if opened else theme.hidden
+            fill = fills.get(cell, theme.opened) if opened else theme.hidden
             if cell == exploded:
                 fill = theme.mine
             text, color = "", theme.text

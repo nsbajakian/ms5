@@ -34,11 +34,15 @@ COLUMNS = (
     "Best streak",
     "Best time",
     "Best splits 25/50/75%",
+    "Efficiency",
     "Assisted (won/played)",
 )
 
 NOTE = (
     "Abandoned: replaced by a new game after at least one cell was opened.\n"
+    "Efficiency: the fewest clicks that open every safe cell, over the clicks\n"
+    "you made, averaged over your unassisted wins (above 100% when chords\n"
+    "saved clicks).\n"
     "Assisted: loaded from a save, or used a hint, auto step/play, the\n"
     "probability overlay or the proof view. Assisted games never set records."
 )
@@ -71,7 +75,10 @@ def splits_text(best: PersonalBest | None) -> str:
 
 
 def row_values(
-    level: Level, entry: LevelStats, run: PersonalBest | None = None
+    level: Level,
+    entry: LevelStats,
+    run: PersonalBest | None = None,
+    efficiency: float | None = None,
 ) -> tuple[str, ...]:
     """Format one level's statistics for the table.
 
@@ -79,6 +86,7 @@ def row_values(
         level: Difficulty level.
         entry: Its statistics.
         run: The level's personal best run, for its split times.
+        efficiency: Mean efficiency of its unassisted wins, if known.
 
     Returns:
         One string per column.
@@ -96,6 +104,7 @@ def row_values(
         str(entry.best_streak),
         "-" if best is None else f"{best:.1f} s",
         splits_text(run),
+        "-" if efficiency is None else f"{efficiency * 100:.0f}%",
         f"{entry.assisted_won}/{entry.assisted_played}",
     )
 
@@ -108,6 +117,7 @@ def open_stats_window(
     on_reset: Callable[[], None],
     confirm: Callable[[str], bool] = _confirm,
     bests: Callable[[], Mapping[str, PersonalBest]] = dict,
+    efficiencies: Callable[[], Mapping[str, float]] = dict,
 ) -> tk.Toplevel:
     """Open the statistics table.
 
@@ -120,6 +130,8 @@ def open_stats_window(
         confirm: Asks a yes/no question; a dialog by default.
         bests: Gives the personal bests by mode key, read again each time
             the table is filled; none by default.
+        efficiencies: Gives the mean efficiency by mode key, read the
+            same way; none by default.
 
     Returns:
         The new window.
@@ -135,10 +147,16 @@ def open_stats_window(
         for child in table.winfo_children():
             child.destroy()
         held = bests()
+        means = efficiencies()
         rows = [
             COLUMNS,
             *(
-                row_values(lv, stats.level(lv), held.get(Mode.of_level(lv).key))
+                row_values(
+                    lv,
+                    stats.level(lv),
+                    held.get(Mode.of_level(lv).key),
+                    means.get(Mode.of_level(lv).key),
+                )
                 for lv in Level
             ),
         ]

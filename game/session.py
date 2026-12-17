@@ -31,7 +31,7 @@ from solver import (
 from .assists import AssistKind
 from .bests import Ghost, describe_comparison, ghost_state
 from .game import Game, GameStatus, Hint
-from .history import Mode
+from .history import Mode, describe_efficiency
 from .levels import level_for
 from .practice import (
     HintLevel,
@@ -380,7 +380,11 @@ class Session:
         record = self.stats.update(self._clock())
         comparison = self.stats.last_comparison
         if record is not None and comparison is not None:
+            last = self.stats.last_record
+            assert last is not None  # a record was just made
+            extra = describe_efficiency(last.summary)
             self.notice = f"  {describe_comparison(comparison)}"
+            self.notice += f"; {extra}" if extra else ""
         if record is not None:
             self._announce_climb()
 

@@ -16,16 +16,25 @@ from typing import Final
 from game import (
     Game,
     MoveAnalysis,
+    ProofBoard,
     ReplayAnalyzer,
     ReplayBoard,
     Verdict,
+    describe_clicks,
+    describe_difference,
+    differences,
+    heat,
     narrate,
     narrate_summary,
+    pauses,
+    player_stages,
+    proof_stages,
     summarize,
 )
 
 from .board_view import BoardView
 from .theme import (
+    HEAT_COLORS,
     REPLAY_ARROW,
     REPLAY_FATAL,
     REPLAY_FORCED,
@@ -34,6 +43,8 @@ from .theme import (
     Theme,
 )
 
+NO_DIFFERENCE: Final = "The proof's order and yours do not differ much."
+PROOF_CELL_MIN: Final = 8
 POLL_MS: Final = 50
 PLAY_MS: Final = 700
 MARK_TAG: Final = "replay"
@@ -78,14 +89,28 @@ class ReplayWindow:
         self._playing = False
         self._shown: tuple[int, bool] = (-1, False)
         self._analyzer = ReplayAnalyzer(board, game.moves)
+        self._clicks = describe_clicks(board, game.moves)
 
         self.window = tk.Toplevel(root)
         self.window.title("Replay analysis")
         self.window.configure(bg=theme.background)
         self.show_probability = tk.BooleanVar(value=False, master=self.window)
+        self.show_heat = tk.BooleanVar(value=False, master=self.window)
+        self.show_proof = tk.BooleanVar(value=False, master=self.window)
+        self._heat = heat(pauses(game.moves))
+        generated = game.generated
+        assert generated is not None  # a replayable game has started
+        stages = proof_stages(board, generated.proof)
+        self._proof = ProofBoard(board, stages)
+        self._differences = differences(board.grid, player_stages(game.moves), stages)
         self._build_controls()
-        self.board_view = BoardView(self.window, theme, cell_size)
+        self.body = tk.Frame(self.window, bg=theme.background)
+        self.body.pack()
+        self.board_view = BoardView(self.body, theme, cell_size)
+        self.board_view.canvas.pack_configure(side="left", anchor="n")
         self.board_view.resize(self.state.grid)
+        self._build_proof_column(max(PROOF_CELL_MIN, cell_size // 2))
+        self.legend = self._build_legend()
         self.panel = tk.Text(
             self.window,
             height=5,
@@ -151,10 +176,62 @@ class ReplayWindow:
             activebackground=theme.background,
             activeforeground=theme.text,
         ).pack(side="left")
+        for label, variable in (
+            ("Thinking time", self.show_heat),
+            ("Proof's run", self.show_proof),
+        ):
+            tk.Checkbutton(
+                bar,
+                text=label,
+                variable=variable,
+                command=self.refresh,
+                bg=theme.background,
+                fg=theme.text,
+                selectcolor=theme.hidden,
+                activebackground=theme.background,
+                activeforeground=theme.text,
+            ).pack(side="left")
         self.status = tk.Label(
             bar, text="", bg=theme.background, fg=theme.text, anchor="e"
         )
         self.status.pack(side="right")
+
+    def _build_proof_column(self, cell_size: int) -> None:
+        # The proof's run: a small board and the list of differences,
+        # packed beside the main board only while the toggle is on.
+        theme = self.theme
+        self.proof_column = tk.Frame(self.body, bg=theme.background)
+        self.proof_label = tk.Label(
+            self.proof_column, text="", bg=theme.background, fg=theme.text
+        )
+        self.proof_label.pack(anchor="w")
+        self.proof_view = BoardView(self.proof_column, theme, cell_size)
+        self.proof_view.resize(self._proof.grid)
+        self.proof_list = tk.Text(
+            self.proof_column,
+            height=6,
+            width=34,
+            wrap="word",
+            bg=theme.hidden,
+            fg=theme.text,
+            relief="flat",
+            padx=6,
+            pady=4,
+        )
+        self.proof_list.pack(fill="x", padx=8, pady=(0, 4))
+        lines = [describe_difference(d, self._proof.grid) for d in self._differences]
+        self.proof_list.insert("1.0", "\n".join(lines) or NO_DIFFERENCE)
+        self.proof_list.configure(state="disabled")
+
+    def _build_legend(self) -> tk.Frame:
+        # One swatch per level of the heatmap, quick to slow.
+        theme = self.theme
+        legend = tk.Frame(self.window, bg=theme.background)
+        for color, text in zip(HEAT_COLORS, self._heat.legend, strict=True):
+            tk.Label(legend, text=text, bg=color, fg="#D0D4DA", padx=4).pack(
+                side="left"
+            )
+        return legend
 
     # Navigation.
 
@@ -210,10 +287,34 @@ class ReplayWindow:
         item = self.current()
         odds = item.odds if item is not None and self.show_probability.get() else None
         highlight = item.suggestion.explanation if item and item.suggestion else None
-        self.board_view.draw(self.state, odds, highlight)
+        fills = None
+        if self.show_heat.get():
+            fills = {
+                cell: HEAT_COLORS[level]
+                for cell, level in self._heat.levels.items()
+                if cell in self.state.revealed
+            }
+        self.board_view.draw(self.state, odds, highlight, fills=fills)
+        self._sync_extras(len(self.state.revealed))
         self._draw_marks(item)
         self._say(self._text(item))
         self._shown = (len(self.analyses), self.done)
+
+    def _sync_extras(self, opened: int) -> None:
+        # Show or hide the legend and the proof's column, and bring the
+        # proof's board level with the player's share of open cells.
+        if self.show_heat.get():
+            self.legend.pack(before=self.panel, pady=(0, 4))
+        else:
+            self.legend.pack_forget()
+        if not self.show_proof.get():
+            self.proof_column.pack_forget()
+            return
+        self.proof_column.pack(side="left", anchor="n", padx=(0, 8))
+        self._proof.show(opened)
+        safe = self.state.grid.size - self.state.board.mine_count
+        self.proof_label.configure(text=f"The proof's run: {opened} of {safe} cells")
+        self.proof_view.draw(self._proof, None, None)
 
     def _draw_marks(self, item: MoveAnalysis | None) -> None:
         canvas = self.board_view.canvas
@@ -269,7 +370,8 @@ class ReplayWindow:
             return narrate(item, self.state.grid)
         if not self.done:
             return "End of the game. Analyzing the remaining moves…"
-        return "End of the game. " + narrate_summary(summarize(self.analyses))
+        text = narrate_summary(summarize(self.analyses))
+        return f"End of the game. {text} {self._clicks}".rstrip()
 
     def _say(self, text: str) -> None:
         self.panel.configure(state="normal")

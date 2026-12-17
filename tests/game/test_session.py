@@ -676,7 +676,8 @@ def test_a_win_notice_gives_splits_then_the_gap_to_the_best(tmp_path: Path) -> N
     h.clock.now += 50.0
     h.finish()
     h.session.update()
-    assert h.session.notice.endswith(" s on your best")
+    assert " s on your best; min " in h.session.notice
+    assert h.session.notice.endswith("%")
     assert "New best" not in h.session.notice
 
 
