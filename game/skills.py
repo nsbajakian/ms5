@@ -44,7 +44,7 @@ from solver import (
 )
 
 from .history import GameRecord, HistoryStore, ModeKind, Outcome
-from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells
+from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells, without_marks
 from .replay import ReplayAnalyzer, Verdict
 
 SKILLS_VERSION: Final = 1
@@ -314,6 +314,9 @@ def analyze_game(
         The report, or None if canceled.
     """
     solver = solver if solver is not None else Solver()
+    # Marks and notes are a scratchpad; the analyzer leaves them out too,
+    # so its indexes count the same moves.
+    moves = without_marks(moves)
     analyzer = ReplayAnalyzer(board, moves, engine, solver)
     rules: dict[Rule, RuleResult] = {}
     guesses = blind = unknown = judged = 0

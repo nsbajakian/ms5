@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -27,6 +27,22 @@ FLAG_KINDS = frozenset({MoveKind.FLAG, MoveKind.UNFLAG})
 # Safe marks and notes: the player's own markings, which open nothing.
 MARK_KINDS = frozenset({MoveKind.MARK, MoveKind.UNMARK, MoveKind.NOTE, MoveKind.UNNOTE})
 NON_OPENING_KINDS = FLAG_KINDS | MARK_KINDS | {MoveKind.UNDO}
+
+
+def without_marks(moves: Iterable[Move]) -> tuple[Move, ...]:
+    """Drop the safe marks and notes from a game's moves.
+
+    Marks and notes are a scratchpad for working out a position: the
+    game keeps them (a save restores them), but replay and its analysis
+    leave them out.
+
+    Args:
+        moves: Moves, oldest first.
+
+    Returns:
+        The other moves, in order.
+    """
+    return tuple(move for move in moves if move.kind not in MARK_KINDS)
 
 
 @dataclass(frozen=True, slots=True)

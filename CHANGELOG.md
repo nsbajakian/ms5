@@ -51,7 +51,7 @@ Play and comfort
   cycle). Bindings, zoom, the View toggles and the pause option are kept
   in `settings.json`.
 - Safe marks and notes: middle click or M cycles a cell through a safe
-  mark and a note; replay judges a mark like a flag.
+  mark and a note. They are a scratchpad: replay leaves them out.
 - View > Effective numbers: each number minus its adjacent flags.
 - Assist > Warn on wrong flags: flags the opened numbers contradict are
   outlined at once.

@@ -44,6 +44,7 @@ from generator import (
 from solver import RULE_TIERS, Rule, Solver, Tier
 
 from .history import GameRecord
+from .moves import without_marks
 from .positions import (
     Deductions,
     Position,
@@ -198,9 +199,11 @@ def find_puzzles(
     """
     for record in reversed(list(records)):
         report = report_of(record)
-        moves = record.judged_moves
-        if record.board is None or moves is None or report is None:
+        judged = record.judged_moves
+        if record.board is None or judged is None or report is None:
             continue
+        # The analyzer leaves out marks and notes; so must the positions.
+        moves = without_marks(judged)
         if not any(result.missed for result in report.rules.values()):
             continue
         b = record.board
