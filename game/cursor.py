@@ -1,45 +1,15 @@
 """Keyboard play's decisions, kept apart from any widgets so they can be tested.
 
-The keyboard cursor is a cell the arrow keys move and Space, Enter and F
-act on. It is hidden until the first arrow press, which shows it under
-the mouse pointer (or in the middle of the board) without moving it, and
-mouse use or a new game hides it again. The UI draws the cursor and
-passes key presses on.
+The keyboard cursor is a cell the cursor keys (the arrows by default)
+move and the open and flag keys act on. It is hidden until the first
+cursor key press, which shows it under the mouse pointer (or in the
+middle of the board) without moving it, and mouse use or a new game
+hides it again. The UI draws the cursor and passes key presses on.
 """
 
 from __future__ import annotations
 
-from enum import Enum
-
 from board import Grid
-
-SHIFT_MASK = 0x1  # Shift bit of a Tk key event's state.
-
-# Arrow keys move the keyboard cursor; WASD and HJKL would clash with the
-# A (auto step) and H (hint) shortcuts.
-CURSOR_KEYS = {"Left": (-1, 0), "Right": (1, 0), "Up": (0, -1), "Down": (0, 1)}
-
-
-class AKey(Enum):
-    """What the A key does."""
-
-    STEP = "step"
-    AUTOPLAY = "autoplay"
-
-
-def a_key_action(state: int) -> AKey:
-    """Decide between one auto step (A) and toggling auto-play (Shift+A).
-
-    Caps Lock also turns A into the ``A`` keysym, so the Shift bit of the
-    key event's state decides, not the keysym.
-
-    Args:
-        state: The key event's modifier state.
-
-    Returns:
-        ``AKey.AUTOPLAY`` when Shift is held, else ``AKey.STEP``.
-    """
-    return AKey.AUTOPLAY if state & SHIFT_MASK else AKey.STEP
 
 
 class KeyboardCursor:

@@ -10,6 +10,16 @@ from .bests import (
     progress_curve,
     split_times,
 )
+from .bindings import (
+    ACTION_LABELS,
+    CURSOR_STEPS,
+    Action,
+    BindingError,
+    Bindings,
+    key_from_event,
+    key_label,
+    normalize_key,
+)
 from .charts import (
     Chart,
     ChartKind,
@@ -18,7 +28,7 @@ from .charts import (
     build_charts,
     mode_choices,
 )
-from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
+from .cursor import KeyboardCursor
 from .export import export_history, write_csv
 from .game import BoardFactory, Game, GameStatus, Hint
 from .goals import Goal, GoalKind, GoalStore, Progress, goals_path, parse_goal, progress
@@ -32,6 +42,7 @@ from .history import (
     Summary,
 )
 from .levels import level_for
+from .mouse import Click, MouseAction, MouseButton, MouseController, MouseOptions
 from .moves import Move, MoveKind
 from .replay import (
     MoveAnalysis,
@@ -46,19 +57,24 @@ from .replay import (
 )
 from .save import SaveError, dumps, loads
 from .session import Session, describe, status_line
+from .settings import Settings, SettingsStore, settings_path
 from .skills import Sitting, SkillReport, SkillTracker
 from .stats import LevelStats, Recorded, Stats, StatsRecorder
 
 __all__ = [
-    "CURSOR_KEYS",
-    "AKey",
+    "ACTION_LABELS",
+    "CURSOR_STEPS",
+    "Action",
     "AssistKind",
     "BestBook",
     "BestComparison",
+    "BindingError",
+    "Bindings",
     "BoardFactory",
     "BoardRecord",
     "Chart",
     "ChartKind",
+    "Click",
     "Game",
     "GameRecord",
     "GameStatus",
@@ -73,6 +89,10 @@ __all__ = [
     "Mode",
     "ModeChoice",
     "ModeKind",
+    "MouseAction",
+    "MouseButton",
+    "MouseController",
+    "MouseOptions",
     "Move",
     "MoveAnalysis",
     "MoveKind",
@@ -87,6 +107,8 @@ __all__ = [
     "SaveError",
     "Series",
     "Session",
+    "Settings",
+    "SettingsStore",
     "Sitting",
     "SkillReport",
     "SkillTracker",
@@ -95,7 +117,6 @@ __all__ = [
     "Suggestion",
     "Summary",
     "Verdict",
-    "a_key_action",
     "build_charts",
     "describe",
     "describe_comparison",
@@ -103,14 +124,18 @@ __all__ = [
     "export_history",
     "ghost_state",
     "goals_path",
+    "key_from_event",
+    "key_label",
     "level_for",
     "loads",
     "mode_choices",
     "narrate",
     "narrate_summary",
+    "normalize_key",
     "parse_goal",
     "progress",
     "progress_curve",
+    "settings_path",
     "split_times",
     "status_line",
     "summarize",
