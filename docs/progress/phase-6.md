@@ -7,7 +7,7 @@ Branch / worktree: feature/release at /Users/nsbajakian/Developer/ms5/.claude/wo
 ## Done
 
 ## Current step
-1. Set version 0.2.0.
+2. CHANGELOG written; running CI.
 
 ## Next
 2. CHANGELOG section. 3. Grep other 0.1.0 mentions (only CHANGELOG/CLAUDE/plans: leave). 4. CI and smoke.
