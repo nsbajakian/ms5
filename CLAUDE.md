@@ -52,16 +52,21 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 ## State (2026-12-17)
 
 v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
-features in four waves). Waves A, B and C (Phases 1 to 9) and Phase 10
-(skill rating and weekly plan) are merged into the integration branch
-`feature/learning`; the rest of Wave D is next, one phase at a time,
-starting with Phase 11 (board editor). The release steps are in the
-`release` skill (`.claude/skills/release/SKILL.md`).
+features in four waves). Waves A, B and C (Phases 1 to 9), Phase 10
+(skill rating and weekly plan) and Phase 11 (board editor and custom
+games) are merged into the integration branch `feature/learning`;
+Phase 12 (records and no-chord) is next, then the release (Phase 13).
+The release steps are in the `release` skill
+(`.claude/skills/release/SKILL.md`).
 
 ## Facts the code does not explain
 
 - Personal project: saves use `.ms5.json`, the statistics override is
   `MS5_STATS`, and old formats are dropped with no migration code.
+- A game save's request is either seeded (`seed`, `difficulty`) or a
+  layout from the board editor (`layout`, `name`); a `layout` key makes
+  it a layout request. Custom boards live in `boards.json`, and their
+  games are the mode `custom:<name>`.
 - Replay is refused until the game is over, so it cannot act as a hint,
   and it does not mark a game as assisted.
 - Replay analysis takes probabilities from `ProbabilityEngine` and

@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.editor_window import EditorWindow
     from ui.lesson_window import LessonWindow
     from ui.probability_window import ProbabilityWindow
     from ui.puzzle_window import PuzzleWindow
@@ -58,6 +59,8 @@ class Smoke:
         self.lessons: LessonWindow | None = None
         self.autosaved = ""
         self.questions: list[str] = []
+        self.editor: EditorWindow | None = None
+        self.waits = 0
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -1423,6 +1426,14 @@ def build_steps(smoke: Smoke) -> None:
         if runner.stage is Stage.LOADING:
             smoke.steps.insert(0, probability_dealt)
             return
+        # About one Beginner board in ten has no undecided cell at the
+        # points tried; the player then presses Next, and so does this.
+        if runner.stage is Stage.EMPTY and smoke.waits < 5:
+            smoke.waits += 1
+            window.next()
+            smoke.steps.insert(0, probability_dealt)
+            return
+        smoke.waits = 0
         puzzle = runner.puzzle
         smoke.check(
             "probability training deals an undecided cell",
@@ -2179,6 +2190,217 @@ def build_steps(smoke: Smoke) -> None:
             outcomes[-3:],
         )
 
+    def editor_event(cell: int) -> tk.Event[tk.Canvas]:
+        editor = smoke.editor
+        assert editor is not None
+        size = editor.board_view.cell_size
+        x, y = editor.editor.grid.coords(cell)
+        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        return cast("tk.Event[tk.Canvas]", fake)
+
+    def wait_for_check(then: Callable[[], None]) -> Callable[[], None]:
+        # Run ``then`` once the editor's background check has finished.
+        def waiting() -> None:
+            editor = smoke.editor
+            assert editor is not None
+            editor.window.update()
+            if editor.editor.checking and smoke.waits < 300:
+                smoke.waits += 1
+                time.sleep(0.02)
+                smoke.steps.insert(0, waiting)
+                return
+            smoke.waits = 0
+            then()
+
+        waiting.__name__ = then.__name__
+        return waiting
+
+    def editor_window() -> None:
+        from ui.app import EDITOR_LABEL, GAME_MENU
+
+        smoke.check(
+            "the Game menu offers the board editor",
+            app.menu_bar.is_enabled(GAME_MENU, EDITOR_LABEL),
+        )
+        window = app.show_editor()
+        smoke.editor = window
+        window.window.update()
+        canvas = window.board_view.canvas
+        size = window.board_view.cell_size
+        smoke.check(
+            "the editor opens on an empty 9 by 9 board",
+            int(canvas.cget("width")) == 9 * size
+            and window.text.get().startswith("9 by 9, 0 mines. Right-click")
+            and window.saved.get() == "No saved boards"
+            and str(window.open_button.cget("state")) == "disabled"
+            and str(window.play_button.cget("state")) == "disabled"
+            and str(window.proof_button.cget("state")) == "disabled",
+            window.text.get(),
+        )
+        window.width.set("5")
+        window.height.set("5")
+        window.resize()
+        # A layout the solver cannot finish (see tests/game/test_custom.py).
+        for cell in (2, 10, 12, 14, 19, 22, 24):
+            window._left(editor_event(cell))
+        window._right(editor_event(4))
+        smoke.check(
+            "the editor resizes, takes mines and the first click, and checks",
+            int(canvas.cget("width")) == 5 * size
+            and window.editor.mines == {2, 10, 12, 14, 19, 22, 24}
+            and window.editor.first_click == 4
+            and window.text.get().startswith("5 by 5, 7 mines."),
+            window.text.get(),
+        )
+        smoke.steps.insert(0, wait_for_check(editor_stuck))
+
+    def editor_stuck() -> None:
+        window = smoke.editor
+        assert window is not None
+        verdict = window.editor.verdict
+        canvas = window.board_view.canvas
+        # Each stuck cell and the first click is outlined; each mine is a dot.
+        outlines = canvas.find_withtag("editor")
+        shaded = window.editor.picture().shaded
+        rect = window.board_view._items[min(shaded)][0] if shaded else 0
+        fill = str(canvas.itemcget(rect, "fill"))  # type: ignore[no-untyped-call]
+        smoke.check(
+            "a board that needs a guess shows where the solver stops",
+            verdict is not None
+            and not verdict.no_guess
+            and "Not no-guess" in window.text.get()
+            and len(outlines) == len(verdict.stuck) + 1 + 7
+            and bool(shaded)
+            and fill == app.theme.hidden
+            and str(window.play_button.cget("state")) == "disabled"
+            and str(window.proof_button.cget("state")) == "normal",
+            window.text.get(),
+        )
+        window.play()
+        smoke.check(
+            "Play is refused for it",
+            "Only a no-guess board can be played." in window.text.get(),
+        )
+        window.clear()
+        window.width.set("6")
+        window.height.set("4")
+        window.resize()
+        window.toggle_mine(13)
+        window.set_first_click(18)
+        smoke.steps.insert(0, wait_for_check(editor_no_guess))
+
+    def editor_no_guess() -> None:
+        window = smoke.editor
+        assert window is not None
+        smoke.check(
+            "a no-guess board names its highest rule",
+            "No-guess. The highest rule it needs is Global (tier 3)"
+            in window.text.get()
+            and str(window.play_button.cget("state")) == "normal",
+            window.text.get(),
+        )
+        verdict = window.editor.verdict
+        proof = window.show_proof()
+        assert proof is not None and verdict is not None
+        listbox = next(w for w in _walk(proof) if isinstance(w, tk.Listbox))
+        listbox.selection_set(0)
+        listbox.event_generate("<<ListboxSelect>>")
+        proof.update()
+        canvas = window.board_view.canvas
+        smoke.check(
+            "choosing a proof step outlines it in the editor",
+            listbox.size() == len(verdict.proof.steps)
+            and bool(canvas.find_withtag("highlight")),
+            listbox.get(0),
+        )
+        proof.destroy()
+        window.name.set("Smoke board")
+        saved = window.save()
+        smoke.check(
+            "the board is saved in the library",
+            saved
+            and app.boards.names == ["Smoke board"]
+            and window.saved.get() == "Smoke board"
+            and (smoke.workdir / "boards.json").exists(),
+            app.boards.names,
+        )
+        window.play()
+        game = app.game
+        start = game.start_cell
+        smoke.check(
+            "Play starts a custom game that marks its first click",
+            game.custom is not None
+            and start == 18
+            and app.root.title().endswith(": Custom: Smoke board")
+            and len(app.canvas.find_withtag("start")) == 1
+            and app.session.stats.mode is not None
+            and app.session.stats.mode.key == "custom:Smoke board",
+            app.root.title(),
+        )
+        smoke.click(0)
+        smoke.check(
+            "another cell cannot start it",
+            app.game.generated is None and "starts at its first click" in smoke.panel(),
+            smoke.panel()[-80:],
+        )
+        smoke.click(18)
+
+    def custom_recorded() -> None:
+        from game import mode_choices
+
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        choices = [c.label for c in mode_choices(app.session.stats.history.records())]
+        smoke.check(
+            "a custom game is recorded under its own mode, with its own charts",
+            app.game.status is GameStatus.WON
+            and record.mode.key == "custom:Smoke board"
+            and record.level is None
+            and not app.canvas.find_withtag("start")
+            and "Custom: Smoke board" in choices,
+            choices,
+        )
+        app.new_game()
+        smoke.check(
+            "New Game plays the custom board again",
+            app.game.custom is not None and app.game.start_cell == 18,
+        )
+        window = smoke.editor
+        assert window is not None
+        window.clear()
+        window.saved.set("Smoke board")
+        window.open_saved()
+        smoke.check(
+            "a saved board opens in the editor",
+            window.width.get() == "6"
+            and window.height.get() == "4"
+            and window.name.get() == "Smoke board"
+            and window.editor.mines == {13},
+            window.text.get(),
+        )
+        window.toggle_mine(0)
+        asked: list[str] = []
+
+        def refuse(question: str) -> bool:
+            asked.append(question)
+            return False
+
+        window._confirm = refuse
+        refused = not window.save()
+        kept = app.boards.get("Smoke board")
+        smoke.check(
+            "saving a different board under a taken name asks first",
+            refused
+            and asked == ["A different board is saved as Smoke board. Replace it?"]
+            and kept is not None
+            and kept.mines == frozenset({13}),
+            asked,
+        )
+        window.delete()
+        smoke.check("Delete removes it from the library", app.boards.names == [])
+        window.close()
+        app.new_game(Level.BEGINNER)
+
     smoke.steps = [
         workers,
         menus,
@@ -2237,6 +2459,8 @@ def build_steps(smoke: Smoke) -> None:
         generated(Level.BEGINNER),
         pause_checks,
         resumed,
+        editor_window,
+        custom_recorded,
     ]
 
 

@@ -41,6 +41,7 @@ from .autosave import (
     write_autosave,
 )
 from .bests import Ghost, describe_comparison, ghost_state
+from .custom import VerifiedBoard
 from .game import Game, GameStatus, Hint
 from .history import Mode, describe_efficiency
 from .levels import level_for
@@ -82,6 +83,7 @@ NO_RECOMMENDATION = (
     "once the analysis of your games has found a missed deduction."
 )
 PAUSED = "Paused"
+START_HERE = "A custom board starts at its first click: open the marked cell."
 RESUMED = "Game resumed."
 AUTOSAVE_UNREADABLE = "The autosaved game could not be read, so it was discarded."
 AUTOSAVE_FAILED = "The game could not be autosaved: {error}"
@@ -200,8 +202,9 @@ class Session:
         self._engine = engine or ProbabilityEngine()
         self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
-        # What New Game plays besides levels: a drill or the ladder.
-        self.training: Drill | Literal["ladder"] | None = None
+        # What New Game plays besides levels: a drill, the ladder or a
+        # custom board from the editor.
+        self.training: Drill | Literal["ladder"] | VerifiedBoard | None = None
         # When the game clock was paused, while it is.
         self._paused_at: float | None = None
         self._autosave = autosave
@@ -294,13 +297,16 @@ class Session:
 
     @property
     def course(self) -> str | None:
-        """Name the drill or ladder rung being played, if any.
+        """Name the drill, ladder rung or custom board being played, if any.
 
         Returns:
-            For example ``Subset drill``; None for a level game.
+            For example ``Subset drill`` or ``Custom: Spiral``; None for a
+            level game.
         """
         if isinstance(self.training, Drill):
             return self.training.label
+        if isinstance(self.training, VerifiedBoard):
+            return f"Custom: {self.training.board.name}"
         mode = self.stats.mode
         index = None if mode is None else rung_of(mode)
         return None if index is None else RUNGS[index].label
@@ -309,8 +315,8 @@ class Session:
         """Start a fresh game with a new seed, unless busy.
 
         With no level it plays what the last game was: the same level,
-        the same drill, or the ladder's current rung. A level leaves
-        training.
+        the same drill, the ladder's current rung or the same custom
+        board. A level leaves training.
 
         Args:
             level: Difficulty level; the current game's kind if omitted.
@@ -352,6 +358,29 @@ class Session:
         self.training = drill
         intro = f"Recommended for you: the rule you miss most is {drill.rule.value}.\n"
         return self._begin(intro + _drill_intro(drill))
+
+    def start_custom(self, verified: VerifiedBoard) -> bool:
+        """Play a no-guess board from the editor as a custom game.
+
+        Its games are recorded under ``custom:<name>``, outside the
+        statistics. New Game plays it again.
+
+        Args:
+            verified: The board and its checked proof.
+
+        Returns:
+            True when a game was started.
+        """
+        if self.busy:
+            return False
+        self.training = verified
+        board = verified.board
+        count = len(board.mines)
+        mines = f"{count} mine" if count == 1 else f"{count} mines"
+        return self._begin(
+            f"Custom board {board.name}: {board.width} by {board.height} with "
+            f"{mines}. {START_HERE} New Game plays it again."
+        )
 
     def start_ladder(self) -> bool:
         """Climb the ladder from the rung you are on.
@@ -442,6 +471,10 @@ class Session:
             return False
         now = self._clock()
         game = self._game
+        start = game.start_cell
+        if start is not None and cell != start:
+            self._say(START_HERE)
+            return False
         if cell in game.revealed:
             game.chord(cell, now)
         elif game.status is GameStatus.READY:
@@ -674,8 +707,11 @@ class Session:
             self.level, self.training = level, None
         elif offer.drill is not None:
             self.training = offer.drill
+        elif game.custom is not None:
+            self.training = game.custom
         else:
-            # A rung, or a custom board, which only a load gives.
+            # A rung, or a board that is not recorded, which only a load
+            # gives.
             self.training = None if offer.mode is None else LADDER
         mode = None if level is not None else offer.mode
         self._install(game, level, mode=mode, assists=offer.assists)
@@ -695,7 +731,7 @@ class Session:
 
         Returns:
             Both shares of safe cells and the text for the strip; None
-            when the game is not in progress, is a custom board or has no
+            when the game is not in progress, is not recorded or has no
             best to race.
         """
         game = self._game
@@ -978,6 +1014,8 @@ class Session:
         if training is None:
             game = Game.for_level(self.level, seed=self.seed, generator=self.generator)
             return game, None
+        if isinstance(training, VerifiedBoard):
+            return Game.for_custom(training), training.board.mode
         target = (
             training if isinstance(training, Drill) else self.stats.ladder.state.current
         )
@@ -992,8 +1030,8 @@ class Session:
         mode: Mode | None = None,
         assists: frozenset[AssistKind] = frozenset(),
     ) -> None:
-        # ``level`` and ``mode`` are both None for custom-size boards,
-        # which are not recorded. The game being left was recorded (or
+        # ``level`` and ``mode`` are both None for boards that are not
+        # recorded (a loaded drill or rung). The game being left was recorded (or
         # was not worth recording), so its autosave goes.
         now = self._now()
         self._paused_at = None
@@ -1024,10 +1062,16 @@ class Session:
         assert isinstance(game, Game) and game.generated is not None
         # Regenerating the board took time; it does not count as play.
         game.resume_clock(started, self._clock())
-        level = level_for(game.generated.request)
-        self.level = level or self.level
-        self.training = None
-        self._install(game, level, loaded=True)
+        if game.custom is not None:
+            # A custom board's game is recorded under its own mode.
+            self.training = game.custom
+            mode = game.custom.board.mode
+            self._install(game, None, loaded=True, mode=mode)
+        else:
+            level = level_for(game.generated.request)
+            self.level = level or self.level
+            self.training = None
+            self._install(game, level, loaded=True)
         self._say("Game loaded.")
 
 

@@ -64,13 +64,14 @@ class Outcome(StrEnum):
 class ModeKind(StrEnum):
     """What kind of game was played.
 
-    Only ``LEVEL`` games count in the statistics; drills and ladder
-    rungs are stored, and left out of them.
+    Only ``LEVEL`` games count in the statistics; drills, ladder rungs
+    and custom boards from the editor are stored, and left out of them.
     """
 
     LEVEL = "level"
     DRILL = "drill"
     RUNG = "rung"
+    CUSTOM = "custom"
 
 
 @dataclass(frozen=True, slots=True)

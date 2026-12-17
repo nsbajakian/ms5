@@ -24,6 +24,7 @@ from generator import Level
 from solver import Rule
 
 from .assists import AssistKind
+from .custom import check_name
 from .files import write_atomic
 from .game import Game
 from .history import BoardRecord, Mode, ModeKind
@@ -49,8 +50,8 @@ class Autosave:
 
     Attributes:
         save: The normal save's JSON text, for ``game.save.loads``.
-        mode: The mode it is recorded under; None for a custom board,
-            which is not recorded.
+        mode: The mode it is recorded under; None for a board that is
+            not recorded (a loaded save of a drill or rung).
         assists: The assists it has had.
         seconds: Time played.
         opened: How many cells are open.
@@ -72,7 +73,7 @@ class Autosave:
         """Return the preset level of a level game.
 
         Returns:
-            The level, or None for a drill, a rung or a custom board.
+            The level, or None for any other game.
         """
         mode = self.mode
         if mode is None or mode.kind is not ModeKind.LEVEL:
@@ -100,11 +101,13 @@ class Autosave:
         """
         mode = self.mode
         if mode is None:
-            name = "custom board"
+            name = "game that is not recorded"
         elif mode.kind is ModeKind.LEVEL:
             name = f"{mode.name.title()} game"
         elif mode.kind is ModeKind.DRILL:
             name = f"{mode.name} drill game"
+        elif mode.kind is ModeKind.CUSTOM:
+            name = f"game of the custom board {mode.name}"
         else:
             index = rung_of(mode)
             assert index is not None  # checked when read
@@ -140,7 +143,8 @@ def write_autosave(
         path: The autosave file.
         game: A started game.
         now: Current time on the game clock's scale.
-        mode: The mode it is recorded under, None for a custom board.
+        mode: The mode it is recorded under, None for a board that is
+            not recorded.
         assists: The assists it has had.
 
     Raises:
@@ -219,7 +223,8 @@ def _parse(data: dict[str, Any]) -> Autosave:
 
 
 def _mode(key: object) -> Mode | None:
-    # A mode this version can play again: a level, a drill or a rung.
+    # A mode this version can play again: a level, a drill, a rung or a
+    # custom board (whose layout is in the save).
     if key is None:
         return None
     if not isinstance(key, str):
@@ -231,6 +236,8 @@ def _mode(key: object) -> Mode | None:
         Level(name)
     elif mode.kind is ModeKind.DRILL:
         DRILLS[Rule(name)]
+    elif mode.kind is ModeKind.CUSTOM:
+        check_name(name)
     elif rung_of(mode) is None:
         raise ValueError(f"No ladder rung {name}")
     return mode

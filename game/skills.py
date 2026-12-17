@@ -379,13 +379,16 @@ def mode_label(record: GameRecord) -> str:
         record: A history record.
 
     Returns:
-        ``Beginner`` for a level, ``Subset drill`` for a drill and
-        ``Rung 3`` for a ladder rung.
+        ``Beginner`` for a level, ``Subset drill`` for a drill,
+        ``Rung 3`` for a ladder rung and ``Custom: Spiral`` for a custom
+        board.
     """
     if record.level is not None:
         return record.level.value.title()
     if record.mode.kind is ModeKind.DRILL:
         return f"{record.mode.name} drill"
+    if record.mode.kind is ModeKind.CUSTOM:
+        return f"Custom: {record.mode.name}"
     return f"Rung {record.mode.name}"
 
 

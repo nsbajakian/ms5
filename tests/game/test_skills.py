@@ -232,6 +232,8 @@ def test_mode_labels() -> None:
     assert mode_label(drill) == "Subset drill"
     rung = record_of(game, mode=Mode(ModeKind.RUNG, "3"))
     assert mode_label(rung) == "Rung 3"
+    custom = record_of(game, mode=Mode(ModeKind.CUSTOM, "Spiral"))
+    assert mode_label(custom) == "Custom: Spiral"
 
 
 def test_an_empty_sitting() -> None:

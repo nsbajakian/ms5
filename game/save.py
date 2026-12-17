@@ -1,4 +1,11 @@
-"""Save and load games as JSON."""
+"""Save and load games as JSON.
+
+The request says how to rebuild the board. A generated board's request
+holds its seed and difficulty, and is generated again. A board from the
+editor holds its layout (and name) in place of the seed; it is solved
+again and must still be no-guess. Either way the layout and the proof
+must match what was saved.
+"""
 
 from __future__ import annotations
 
@@ -10,6 +17,7 @@ from generator import Difficulty, GenerationRequest, Generator
 from proof import proof_digest
 from solver import Rule, Tier
 
+from .custom import CustomBoard, NotNoGuessError, verify
 from .game import Game, GameStatus
 from .moves import move_from_json, move_to_json
 
@@ -36,7 +44,41 @@ def dumps(game: Game, now: float) -> str:
     generated = game.generated
     if generated is None:
         raise SaveError("Nothing to save before the first click")
+    data = {
+        "version": FORMAT_VERSION,
+        "request": _request(game),
+        "layout": sorted(generated.board.mines),
+        "proof": proof_digest(generated.proof),
+        "revealed": sorted(game.revealed),
+        "flags": sorted(game.flags),
+        "status": game.status.value,
+        "exploded": game.exploded,
+        "elapsed": game.elapsed(now),
+    }
+    # Written only with a complete history, so older saves still load
+    # and a game continued from one never saves a partial record.
+    if game.replayable:
+        data["moves"] = [move_to_json(move) for move in game.moves]
+    return json.dumps(data, indent=1)
+
+
+def _request(game: Game) -> dict[str, Any]:
+    # A generated board is saved as its seeded request; a board from the
+    # editor as its layout, in place of the seed and the difficulty.
+    generated = game.generated
+    assert generated is not None  # checked by ``dumps``
     request = generated.request
+    custom = game.custom
+    if custom is not None:
+        return {
+            "width": request.width,
+            "height": request.height,
+            "mines": request.mines,
+            "first_click": request.first_click,
+            "policy": request.policy.value,
+            "name": custom.board.name,
+            "layout": sorted(custom.board.mines),
+        }
     difficulty: dict[str, int | str] = {
         "max_tier": int(request.difficulty.max_tier),
         "min_top_steps": request.difficulty.min_top_steps,
@@ -51,30 +93,15 @@ def dumps(game: Game, now: float) -> str:
     if request.difficulty.focus is not None:
         difficulty["focus"] = request.difficulty.focus.value
         difficulty["min_focus_steps"] = request.difficulty.min_focus_steps
-    data = {
-        "version": FORMAT_VERSION,
-        "request": {
-            "width": request.width,
-            "height": request.height,
-            "mines": request.mines,
-            "first_click": request.first_click,
-            "policy": request.policy.value,
-            "seed": request.seed,
-            "difficulty": difficulty,
-        },
-        "layout": sorted(generated.board.mines),
-        "proof": proof_digest(generated.proof),
-        "revealed": sorted(game.revealed),
-        "flags": sorted(game.flags),
-        "status": game.status.value,
-        "exploded": game.exploded,
-        "elapsed": game.elapsed(now),
+    return {
+        "width": request.width,
+        "height": request.height,
+        "mines": request.mines,
+        "first_click": request.first_click,
+        "policy": request.policy.value,
+        "seed": request.seed,
+        "difficulty": difficulty,
     }
-    # Written only with a complete history, so older saves still load
-    # and a game continued from one never saves a partial record.
-    if game.replayable:
-        data["moves"] = [move_to_json(move) for move in game.moves]
-    return json.dumps(data, indent=1)
 
 
 def loads(text: str, now: float, generator: Generator | None = None) -> Game:
@@ -97,25 +124,12 @@ def loads(text: str, now: float, generator: Generator | None = None) -> Game:
         if data["version"] != FORMAT_VERSION:
             raise SaveError(f"Unsupported save version {data['version']}")
         r = data["request"]
-        d = r["difficulty"]
-        request = GenerationRequest(
-            r["width"],
-            r["height"],
-            r["mines"],
-            r["first_click"],
-            Difficulty(
-                Tier(d["max_tier"]),
-                d["min_top_steps"],
-                d["min_overlap"],
-                d.get("max_top_steps"),
-                d.get("max_overlap"),
-                None if d.get("focus") is None else Rule(d["focus"]),
-                d.get("min_focus_steps", 0),
-            ),
-            policy=OpeningPolicy(r["policy"]),
-            seed=r["seed"],
-        )
-        generated = (generator or Generator()).generate(request)
+        custom = None
+        if "layout" in r:
+            custom = _custom_board(r)
+            generated = verify(custom).generated
+        else:
+            generated = (generator or Generator()).generate(_seeded(r))
         if sorted(generated.board.mines) != data["layout"]:
             raise SaveError("Saved layout does not match the regenerated board")
         if proof_digest(generated.proof) != data["proof"]:
@@ -132,8 +146,48 @@ def loads(text: str, now: float, generator: Generator | None = None) -> Game:
                 move_from_json(m, generated.board.grid.size)
                 for m in data.get("moves", [])
             ],
+            custom=custom,
         )
+    except NotNoGuessError as error:
+        raise SaveError(f"Saved board is not no-guess: {error}") from error
     except (KeyError, TypeError, ValueError) as error:
         if isinstance(error, SaveError):
             raise
         raise SaveError(f"Malformed save: {error}") from error
+
+
+def _seeded(r: dict[str, Any]) -> GenerationRequest:
+    d = r["difficulty"]
+    return GenerationRequest(
+        r["width"],
+        r["height"],
+        r["mines"],
+        r["first_click"],
+        Difficulty(
+            Tier(d["max_tier"]),
+            d["min_top_steps"],
+            d["min_overlap"],
+            d.get("max_top_steps"),
+            d.get("max_overlap"),
+            None if d.get("focus") is None else Rule(d["focus"]),
+            d.get("min_focus_steps", 0),
+        ),
+        policy=OpeningPolicy(r["policy"]),
+        seed=r["seed"],
+    )
+
+
+def _custom_board(r: dict[str, Any]) -> CustomBoard:
+    # The request of a board from the editor: its layout, not a seed.
+    board = CustomBoard.from_json(
+        {
+            "name": r["name"],
+            "width": r["width"],
+            "height": r["height"],
+            "mines": r["layout"],
+            "first_click": r["first_click"],
+        }
+    )
+    if r["mines"] != len(board.mines) or r["policy"] != board.policy.value:
+        raise SaveError("Saved request does not match its layout")
+    return board
