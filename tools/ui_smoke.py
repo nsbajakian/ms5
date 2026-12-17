@@ -12,6 +12,7 @@ Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
@@ -1776,6 +1777,10 @@ def app_mod_state() -> int:
 def main() -> int:
     from ui import App
 
+    # A Windows console may not encode every symbol a check prints (such
+    # as the safe mark); escape those rather than fail the run.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     with tempfile.TemporaryDirectory() as tmp:
         # Statistics go to a temporary file, never the user's real one.
         app = App(stats_path=Path(tmp) / "stats.json")

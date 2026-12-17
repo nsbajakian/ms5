@@ -48,6 +48,8 @@ decisions are in `overall_plan.md`.
 ## Status (2026-12-17)
 - Waves A and B (Phases 1 to 6) are merged into `feature/learning`; CI
   and smoke pass there. Wave C is next.
+- No subagents for now (usage limit): this session does Waves C and D
+  directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
   relabel entries), so it shows no due count.
 

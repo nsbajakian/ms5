@@ -35,8 +35,9 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 ## How the user wants work done
 
 - Ask before every merge into `main`. Pushing is at your discretion.
-- Subagents: only for the Sonnet phases of `docs/feature_plan.md`, as the
-  user asked; otherwise do work directly.
+- No subagents for now (the user is near the usage limit): do every
+  phase of `docs/feature_plan.md` directly, Sonnet phases included,
+  until the user says otherwise.
 - Verify claims yourself (run CI and the smoke test) before reporting
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees (`claude/*`) alone.
