@@ -2,6 +2,18 @@
 
 The version is set in `game/version.py`.
 
+## Unreleased
+
+- Game history: every counted game is stored with its timed moves in a
+  compressed, self-pruning history. Statistics, best times and streaks
+  are now derived from it. Saves made before this change, and the old
+  statistics file, no longer load.
+- Per-game metrics (efficiency, pace, accuracy) are stored with each
+  game.
+- Goals (win streak, best time under N seconds, N wins) with progress in
+  the Statistics window.
+- Game menu: Export history as CSV.
+
 ## 0.1.0 (2026-12-16)
 
 First tagged build.
