@@ -51,6 +51,8 @@ class Settings:
         effective_numbers: View > Effective numbers.
         pause_on_focus_loss: Pause when the window loses focus or is
             minimized.
+        confirm_assists: Ask before an assist marks the game in
+            progress as assisted.
     """
 
     bindings: Bindings = field(default_factory=Bindings)
@@ -59,6 +61,7 @@ class Settings:
     show_ghost: bool = False
     effective_numbers: bool = False
     pause_on_focus_loss: bool = False
+    confirm_assists: bool = True
 
     def to_json(self) -> dict[str, Any]:
         """Write the settings as the file's content.
@@ -83,6 +86,7 @@ class Settings:
                 "effective_numbers": self.effective_numbers,
             },
             "pause": {"on_focus_loss": self.pause_on_focus_loss},
+            "assist": {"confirm": self.confirm_assists},
         }
 
     @classmethod
@@ -98,6 +102,7 @@ class Settings:
         mouse = _section(data, "mouse")
         view = _section(data, "view")
         pause = _section(data, "pause")
+        assist = _section(data, "assist")
         defaults = cls()
         return cls(
             bindings=_bindings(data.get("bindings")),
@@ -111,6 +116,7 @@ class Settings:
             show_ghost=_flag(view, "show_ghost"),
             effective_numbers=_flag(view, "effective_numbers"),
             pause_on_focus_loss=_flag(pause, "on_focus_loss"),
+            confirm_assists=_flag(assist, "confirm", defaults.confirm_assists),
         )
 
 
@@ -119,9 +125,9 @@ def _section(data: dict[str, Any], name: str) -> dict[str, Any]:
     return section if isinstance(section, dict) else {}
 
 
-def _flag(section: dict[str, Any], name: str) -> bool:
+def _flag(section: dict[str, Any], name: str, default: bool = False) -> bool:
     value = section.get(name)
-    return value if isinstance(value, bool) else False
+    return value if isinstance(value, bool) else default
 
 
 def _zoom(value: object, default: float) -> float:

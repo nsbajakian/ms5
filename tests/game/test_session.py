@@ -353,6 +353,27 @@ def test_assists_are_ignored_while_busy(tmp_path: Path) -> None:
     assert not session.stats.assisted
 
 
+def test_which_assists_would_first_mark_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    # Before the first click only an assist that keeps working counts.
+    assert not session.would_mark_assisted()
+    assert session.would_mark_assisted(before_start=True)
+    assert session.open_cell(0)
+    assert not session.would_mark_assisted(before_start=True)
+    h.executor.run()
+    assert session.poll()
+    assert session.would_mark_assisted()
+    session.hint()
+    assert not session.would_mark_assisted(before_start=True)
+
+
+def test_a_finished_game_would_not_be_marked(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    assert not h.session.would_mark_assisted(before_start=True)
+
+
 def test_a_hint_marks_the_game_and_explains_itself(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     h.first_click()
