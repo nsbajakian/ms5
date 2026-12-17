@@ -43,7 +43,7 @@ from solver import (
     SourceKind,
 )
 
-from .history import GameRecord, HistoryStore, Outcome
+from .history import GameRecord, HistoryStore, ModeKind, Outcome
 from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells
 from .replay import ReplayAnalyzer, Verdict
 
@@ -379,11 +379,14 @@ def mode_label(record: GameRecord) -> str:
         record: A history record.
 
     Returns:
-        ``Beginner`` for a level, ``Drill zero`` for others.
+        ``Beginner`` for a level, ``Subset drill`` for a drill and
+        ``Rung 3`` for a ladder rung.
     """
     if record.level is not None:
         return record.level.value.title()
-    return f"{record.mode.kind.value.title()} {record.mode.name}"
+    if record.mode.kind is ModeKind.DRILL:
+        return f"{record.mode.name} drill"
+    return f"Rung {record.mode.name}"
 
 
 def _duration(seconds: float) -> str:

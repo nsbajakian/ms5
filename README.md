@@ -46,7 +46,7 @@ python main.py
 | Open a cell | Left click |
 | Flag a cell | Right click, or Ctrl-click |
 | Open a number's unflagged neighbors (chord) | Left click the number |
-| New game (same level) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
+| New game (same level, drill or rung) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
 | Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |
 | Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Probability overlay | P |
@@ -63,6 +63,9 @@ python main.py
 | Race your best run (a progress strip with a ghost marker for the best run at the same time) | View > Ghost of best run (off by default; not an assist) |
 | Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits |
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
+| Drills: small boards that need one deduction rule | Training > Zero drill … Global drill; F2 deals another |
+| The drill for the rule you miss most | Training > Recommended drill |
+| The ladder (nine graded rungs from Beginner to Master: a win moves you up, two losses in a row move you down) | Training > Climb the ladder; F2 plays your current rung |
 
 On Windows the menu bar and title bars are dark to match the board;
 macOS and Linux use the native menus.

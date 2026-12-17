@@ -1,6 +1,6 @@
 # Phase 3: training (3a scorer, 3b drills and ladder)
 
-Status: 3b in progress
+Status: ready for review (3b)
 Updated: 2026-12-16
 Branch / worktree: feature/training at .claude/worktrees/training
 
@@ -9,17 +9,11 @@ Branch / worktree: feature/training at .claude/worktrees/training
   `Difficulty.focus` and `min_focus_steps`, focus kept in saves (merged)
 
 ## Current step
-1. Benchmark drill and rung boards (sizes, focus counts) for generation time.
+None. 3b done: `game/training.py`, session and recorder modes, Training
+menu, smoke steps, docs (commits a1f8725, 800bb42 and the last one).
 
 ## Next
-2. `game/training.py`: `Drill` per rule, ladder `RUNGS`, `Ladder` derived
-   from the history, `recommended(records)`.
-3. `StatsRecorder.start(..., mode=)`; `Recorded` carries the mode; ghost by
-   mode.
-4. `Session`: `start_drill`, `start_ladder`, New Game repeats the mode;
-   `Game.for_preset`.
-5. UI: Training menu, smoke checks.
-6. Docs: overall_plan.md, README.md; CI and smoke.
+1. Merge into feature/practice (the integrator).
 
 ## Decisions
 - `deficit_from_counts` takes per-rule counts in `Rule` order; per-tier counts
@@ -27,8 +21,12 @@ Branch / worktree: feature/training at .claude/worktrees/training
   (golden boards unchanged).
 - A focus rule above the tier ceiling raises `ValueError` when built.
 
+- Drills are 9x9 with measured focus counts; the ladder has 9 rungs (the
+  presets plus four between). An abandoned or assisted loss counts toward
+  moving down; an assisted win changes nothing (see overall_plan.md).
+
 ## Open questions
 - None.
 
 ## Last CI
-`tools/ci.py`: passed (lint, types, tests, kernel), 2026-12-16 (3a).
+`tools/ci.py` and `tools/ci.py smoke`: passed, 2026-12-16 (3b).

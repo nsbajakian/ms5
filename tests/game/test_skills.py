@@ -228,8 +228,10 @@ def test_records_are_judged_from_their_board() -> None:
 def test_mode_labels() -> None:
     game = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1)
     assert mode_label(record_of(game)) == "Beginner"
-    drill = record_of(game, mode=Mode(ModeKind.DRILL, "subset"))
-    assert mode_label(drill) == "Drill subset"
+    drill = record_of(game, mode=Mode(ModeKind.DRILL, "Subset"))
+    assert mode_label(drill) == "Subset drill"
+    rung = record_of(game, mode=Mode(ModeKind.RUNG, "3"))
+    assert mode_label(rung) == "Rung 3"
 
 
 def test_an_empty_sitting() -> None:
@@ -243,7 +245,7 @@ def test_the_sitting_summary() -> None:
     faster = record_of(game, seconds=8.25, n=1)
     lost = record_of(game, outcome=Outcome.LOST, seconds=30.0, n=2)
     helped = record_of(game, assists=(AssistKind.HINT_CELL,), seconds=5.0, n=3)
-    drill = record_of(game, mode=Mode(ModeKind.DRILL, "subset"), n=4)
+    drill = record_of(game, mode=Mode(ModeKind.DRILL, "Subset"), n=4)
     pending = record_of(game, outcome=Outcome.ABANDONED, seconds=4.0, n=5)
     pruned = record_of(game, n=6).pruned()
     sitting = Sitting([won, faster, lost, helped, drill, pending, pruned])
@@ -260,7 +262,7 @@ def test_the_sitting_summary() -> None:
         [
             "7 games in 1 min 19 s of play.",
             "Beginner: 4 won, 1 lost, 1 abandoned; best 8.2 s",
-            "Drill subset: 1 won, 0 lost; best 10.0 s",
+            "Subset drill: 1 won, 0 lost; best 10.0 s",
             "Assisted: 1 (left out of the skills below).",
             "Deductions:",
             "  Zero: 4 found, 1.5 s each",

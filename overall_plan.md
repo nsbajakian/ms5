@@ -560,6 +560,30 @@ decides, so Caps Lock does not start auto-play).
   boards and when the level has no best. Its decisions are in
   `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
   checks it.
+- **Training: drills, the ladder and Recommended** (`game/training.py`,
+  the **Training** menu). A *drill* is a 9×9 board that needs one focus
+  rule (`Difficulty.focus`): Zero and Full 12 times, Subset 6 times with
+  no Overlap, Overlap 4 times, Region and Global once (larger counts for
+  those two often find no board this small). Each was measured to
+  generate in well under a second from any first click. The *ladder* has
+  nine rungs: the five presets with steps between them (9×9 with one
+  pair deduction, 12×12 with two, 20×16 needing Region, and 30×16
+  needing three Region steps before Master). An unassisted win moves you
+  up a rung; two losses in a row move you down one, where an abandoned
+  game counts as a loss and an assisted loss still counts; an assisted
+  win changes nothing. The position is folded from the rung records of
+  the history (`Ladder`, read once like `BestBook` and kept current by
+  a `StatsRecorder` listener), so it needs no state of its own.
+  *Recommended* is the drill for `weakest_rule` over the newest 100
+  unassisted games with a skill report. Drill and rung games are
+  recorded with `StatsRecorder.start(..., mode=Mode(DRILL|RUNG, name))`:
+  they have their own bests, ghost and skill reports and never touch the
+  statistics. New Game (F2) repeats what was played (the same drill, or
+  the current rung); choosing a level or loading a save leaves training.
+  The window title names the drill or rung, and the panel says each
+  ladder move. A game left for another is recorded as abandoned before
+  the next is chosen (`StatsRecorder.abandon`), so the next rung
+  reflects it.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
