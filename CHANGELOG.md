@@ -2,6 +2,11 @@
 
 The version is set in `game/version.py`.
 
+## Unreleased
+
+- Difficulty can require a number of steps by one rule (a focus rule),
+  the basis for drills; saves keep the focus rule.
+
 ## 0.1.0 (2026-12-16)
 
 First tagged build.

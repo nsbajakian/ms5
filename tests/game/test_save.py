@@ -5,7 +5,8 @@ import json
 import pytest
 
 from game import Game, GameStatus, SaveError, dumps, loads
-from generator import Level
+from generator import Difficulty, GeneratedBoard, GenerationRequest, Generator, Level
+from solver import Rule, Tier
 
 
 def _started(level: Level = Level.BEGINNER, seed: int = 4) -> Game:
@@ -95,6 +96,21 @@ def test_round_trip_keeps_difficulty_maxima() -> None:
     original, generated = game.generated, restored.generated
     assert original is not None and generated is not None
     assert generated.request.difficulty == original.request.difficulty
+
+
+def test_round_trip_keeps_the_focus_rule() -> None:
+    difficulty = Difficulty(Tier.T0, focus=Rule.ZERO, min_focus_steps=1)
+
+    def factory(click: int) -> GeneratedBoard:
+        return Generator().generate(GenerationRequest(9, 9, 10, click, difficulty))
+
+    game = Game(9, 9, 10, factory)
+    game.reveal(40, 100.0)
+    data = json.loads(dumps(game, 101.0))
+    assert data["request"]["difficulty"]["focus"] == "Zero"
+    assert data["request"]["difficulty"]["min_focus_steps"] == 1
+    generated = loads(json.dumps(data), now=0.0).generated
+    assert generated is not None and generated.request.difficulty == difficulty
 
 
 def test_saves_without_maxima_omit_them() -> None:

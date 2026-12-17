@@ -17,22 +17,18 @@ from solver import Oracle, Rule, Solver, Tier
 from solver.fast import FastSolver
 from tests.strategies import boards
 
-Summary = tuple[int, bool, tuple[int, ...], int, frozenset[int], frozenset[int]]
+Summary = tuple[int, bool, tuple[int, ...], frozenset[int], frozenset[int]]
 
 
 def python_summary(board: Board, click: int, tier: Tier, cap: int) -> Summary:
     oracle = Oracle(board)
     result = Solver(tier, region_cap=cap).solve(oracle.start(click), oracle)
-    by_tier = [0, 0, 0, 0]
-    for step in result.steps:
-        by_tier[step.tier] += 1
-    overlap = sum(1 for step in result.steps if step.rule is Rule.OVERLAP)
+    by_rule = tuple(sum(1 for step in result.steps if step.rule is r) for r in Rule)
     state = result.state
     return (
         len(state.revealed) + len(state.mines),
         result.solved,
-        tuple(by_tier),
-        overlap,
+        by_rule,
         state.unknown,
         state.frontier(),
     )
@@ -43,8 +39,7 @@ def fast_summary(board: Board, click: int, tier: Tier, cap: int) -> Summary:
     return (
         score.decided,
         score.solved,
-        score.steps_by_tier,
-        score.overlap_steps,
+        score.steps_by_rule,
         score.unknown,
         score.frontier,
     )
@@ -116,3 +111,12 @@ def test_score_views() -> None:
     assert score.unknown == {0, 1, 2}
     assert score.frontier == {0, 1, 2}
     assert score.steps_by_tier == (0, 0, 0, 0)
+    assert score.steps_of(Rule.GLOBAL) == 0
+
+
+def test_score_counts_steps_per_rule_and_tier() -> None:
+    board = Board(Grid(5, 1), frozenset({1, 2, 3, 4}))
+    score = FastSolver(board.grid, Tier.T3).score(board.mines, 0)
+    # Full flags cell 1, then the mine count fills cells 2-4.
+    assert score.steps_by_rule == (0, 1, 0, 0, 0, 1)
+    assert score.steps_by_tier == (1, 0, 0, 1)

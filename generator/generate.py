@@ -158,9 +158,7 @@ class _Scorer:
         """
         self.solves += 1
         result = self.fast.score(layout, self.request.first_click)
-        deficit = self.request.difficulty.deficit_from_counts(
-            result.steps_by_tier, result.overlap_steps
-        )
+        deficit = self.request.difficulty.deficit_from_counts(result.steps_by_rule)
         return result, (result.decided, -deficit)
 
 
