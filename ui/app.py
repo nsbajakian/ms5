@@ -40,6 +40,7 @@ from game import (
 )
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
+from game.review import review_runner
 from game.training import DRILLS
 from generator import Generator, Level
 from solver import Rule
@@ -111,6 +112,7 @@ RECOMMENDED_LABEL = "Recommended drill"
 LADDER_LABEL = "Climb the ladder"
 FIND_LABEL = "Find the move…"
 QUIZ_LABEL = "Flash quiz…"
+REVIEW_LABEL = "Review due puzzles…"
 SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
@@ -374,6 +376,7 @@ class App:
             SEPARATOR,
             MenuEntry(FIND_LABEL, self.show_find),
             MenuEntry(QUIZ_LABEL, self.show_quiz),
+            MenuEntry(REVIEW_LABEL, self.show_review),
         ]
         return [
             Menu(GAME_MENU, game),
@@ -550,9 +553,20 @@ class App:
             return PuzzleRunner(PuzzleKind.FIND, deal, self.practice)
         return PuzzleRunner(PuzzleKind.QUIZ, quiz_dealer(level), self.practice)
 
-    def _open_puzzles(self, level: Level | None) -> PuzzleWindow:
+    def _review_runner(self, _level: Level | None) -> PuzzleRunner:
+        return review_runner(self.practice)
+
+    def _open_puzzles(
+        self,
+        level: Level | None,
+        make: Callable[[Level | None], PuzzleRunner] | None = None,
+    ) -> PuzzleWindow:
         window = PuzzleWindow(
-            self.root, self.theme, self._runner, self.board_view.cell_size, level
+            self.root,
+            self.theme,
+            make or self._runner,
+            self.board_view.cell_size,
+            level,
         )
         self.puzzle_windows = [
             w for w in self.puzzle_windows if w.window.winfo_exists()
@@ -574,6 +588,14 @@ class App:
             The window.
         """
         return self._open_puzzles(self.session.level)
+
+    def show_review(self) -> PuzzleWindow:
+        """Open the puzzles that are due for review.
+
+        Returns:
+            The window.
+        """
+        return self._open_puzzles(None, self._review_runner)
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""

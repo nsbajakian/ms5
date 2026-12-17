@@ -6,6 +6,7 @@ Picked cells get a dot. Once a puzzle is graded the mines are shown,
 found cells are outlined green, missed ones yellow and wrong ones red,
 and the deduction that explains the answer is outlined as a hint is.
 The quiz window has a level menu; choosing a level starts a new runner.
+A review window deals both kinds, so it has the Done button but no menu.
 """
 
 from __future__ import annotations
@@ -26,7 +27,11 @@ from .theme import HIGHLIGHT_MINE, HIGHLIGHT_PREMISE, HIGHLIGHT_SAFE, Theme
 
 POLL_MS: Final = 100
 MARK_TAG: Final = "puzzle"
-TITLES: Final = {PuzzleKind.FIND: "Find the move", PuzzleKind.QUIZ: "Flash quiz"}
+TITLES: Final[dict[PuzzleKind | None, str]] = {
+    None: "Review",
+    PuzzleKind.FIND: "Find the move",
+    PuzzleKind.QUIZ: "Flash quiz",
+}
 PICK_COLOR: Final = "#6CA6FF"
 
 
@@ -59,9 +64,10 @@ class PuzzleWindow:
             root: Main window.
             theme: Colors.
             make: Makes a runner; given the level for a quiz, None for
-                find the move.
+                find the move or a review.
             cell_size: Cell edge in pixels.
-            level: The quiz's first level; None for find the move.
+            level: The quiz's first level; None for find the move and
+                for a review.
         """
         self.theme = theme
         self._make = make
@@ -73,7 +79,7 @@ class PuzzleWindow:
         self.level = tk.StringVar(
             master=self.window, value="" if level is None else level.value
         )
-        self._build_controls(level is not None)
+        self._build_controls(self.runner.kind)
         self.board_view = BoardView(self.window, theme, cell_size)
         self.board_view.canvas.bind("<Button-1>", self._clicked)
         self.text = tk.StringVar(master=self.window)
@@ -92,15 +98,16 @@ class PuzzleWindow:
         self.draw()
         self._after = self.window.after(POLL_MS, self._poll)
 
-    def _build_controls(self, quiz: bool) -> None:
+    def _build_controls(self, kind: PuzzleKind | None) -> None:
         theme = self.theme
         bar = tk.Frame(self.window, bg=theme.background)
         bar.pack(fill="x", padx=8, pady=8)
         self.next_button = tk.Button(bar, text="Next", command=self.next)
         self.next_button.pack(side="left")
         self.done_button = tk.Button(bar, text="Done", command=self.done)
-        if quiz:
+        if kind is not PuzzleKind.FIND:
             self.done_button.pack(side="left", padx=(6, 0))
+        if kind is PuzzleKind.QUIZ:
             values = [level.value for level in Level]
             menu = tk.OptionMenu(bar, self.level, *values, command=self._relevel)
             menu.pack(side="left", padx=(12, 0))
@@ -158,10 +165,12 @@ class PuzzleWindow:
         runner = self.runner
         self.text.set(runner.text())
         self._draw_timer()
-        self.done_button.configure(
-            state="normal" if runner.stage is Stage.SHOWING else "disabled"
-        )
         puzzle = runner.puzzle
+        # Find the move is graded at the first pick, so only a quiz is "done".
+        quiz = puzzle is not None and puzzle.kind is PuzzleKind.QUIZ
+        self.done_button.configure(
+            state="normal" if runner.stage is Stage.SHOWING and quiz else "disabled"
+        )
         canvas = self.board_view.canvas
         canvas.delete(MARK_TAG)
         if puzzle is None:
