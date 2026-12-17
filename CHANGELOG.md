@@ -69,6 +69,15 @@ Play and comfort
 - Game > No chording: level games without chords, recorded as their own
   mode.
 
+Known issue, to be fixed in the next version
+
+- On macOS, the UI smoke test (`python tools/ci.py smoke`) fails the
+  check "right click and Ctrl-click flag and unflag". The test sends
+  button 3 as the right click, but since the middle-button mark Tk on
+  macOS maps button 3 to the middle click and button 2 to the right
+  click. The app is not affected; the test must pick the button by
+  platform. Linux CI passes.
+
 ## 0.2.0 (2026-12-16)
 
 Practice and progress features. Saves made with 0.1.0 and its
