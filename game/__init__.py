@@ -46,7 +46,7 @@ from .history import (
 from .levels import level_for
 from .mode_records import ModeRecords, RecordBook, describe_records
 from .mouse import Click, MouseAction, MouseButton, MouseController, MouseOptions
-from .moves import Move, MoveKind
+from .moves import Move, MoveKind, without_marks
 from .overlays import FlagWarnings, effective_numbers, flag_warnings
 from .proof_run import (
     OrderDifference,
@@ -173,5 +173,6 @@ __all__ = [
     "split_times",
     "status_line",
     "summarize",
+    "without_marks",
     "write_csv",
 ]

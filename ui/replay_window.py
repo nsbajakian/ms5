@@ -30,6 +30,7 @@ from game import (
     player_stages,
     proof_stages,
     summarize,
+    without_marks,
 )
 from game.whynot import why_not
 from solver import KnowledgeState
@@ -83,7 +84,9 @@ class ReplayWindow:
         if board is None or not game.finished or not game.replayable:
             raise ValueError("Only a finished game with a move record can be replayed")
         self.theme = theme
-        self.state = ReplayBoard(board, game.moves)
+        # Safe marks and notes are a scratchpad: replay leaves them out.
+        moves = without_marks(game.moves)
+        self.state = ReplayBoard(board, moves)
         # Appended to by the worker thread, read by the UI thread.
         self.analyses: list[MoveAnalysis] = []
         self.failure: str | None = None
@@ -91,8 +94,8 @@ class ReplayWindow:
         self._canceled = False
         self._playing = False
         self._shown: tuple[int, bool] = (-1, False)
-        self._analyzer = ReplayAnalyzer(board, game.moves)
-        self._clicks = describe_clicks(board, game.moves)
+        self._analyzer = ReplayAnalyzer(board, moves)
+        self._clicks = describe_clicks(board, moves)
 
         self.window = tk.Toplevel(root)
         self.window.title("Replay analysis")
@@ -100,12 +103,12 @@ class ReplayWindow:
         self.show_probability = tk.BooleanVar(value=False, master=self.window)
         self.show_heat = tk.BooleanVar(value=False, master=self.window)
         self.show_proof = tk.BooleanVar(value=False, master=self.window)
-        self._heat = heat(pauses(game.moves))
+        self._heat = heat(pauses(moves))
         generated = game.generated
         assert generated is not None  # a replayable game has started
         stages = proof_stages(board, generated.proof)
         self._proof = ProofBoard(board, stages)
-        self._differences = differences(board.grid, player_stages(game.moves), stages)
+        self._differences = differences(board.grid, player_stages(moves), stages)
         self._build_controls()
         self.body = tk.Frame(self.window, bg=theme.background)
         self.body.pack()
@@ -358,7 +361,7 @@ class ReplayWindow:
             return
         move = self.state.moves[self.state.position]
         color = VERDICT_COLORS[item.verdict] if item is not None else "#8C929A"
-        wrong = (*item.wrong_flags, *item.wrong_marks) if item is not None else ()
+        wrong = item.wrong_flags if item is not None else ()
         for cell in dict.fromkeys((*move.targets, *wrong)):
             x1, y1, x2, y2 = self._cell_box(cell)
             canvas.create_rectangle(

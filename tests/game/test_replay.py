@@ -383,104 +383,18 @@ def marked(board: Board, click: int, *cells: int) -> Game:
     return game
 
 
-def test_marking_a_provably_safe_cell_is_forced() -> None:
-    item = analyses(marked(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1))[1]
-    assert (item.verdict, item.risk, item.wrong_marks) == (Verdict.FORCED, 0, ())
-    text = narrate(item, ONE_TWO_ONE.grid)
-    assert "marked (2, 1) as safe" in text and text.endswith("Provably safe.")
-
-
-def test_marking_a_provable_mine_is_a_bad_assumption() -> None:
-    item = analyses(marked(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0))[1]
-    assert (item.verdict, item.risk, item.wrong_marks) == (Verdict.GUESS, 1, (0,))
-    assert item.suggestion is None
-    text = narrate(item, ONE_TWO_ONE.grid)
-    assert (
-        "A bad assumption: this cell was provably a mine. The mark was wrong." in text
-    )
-
-
-def test_an_unprovable_mark_is_an_assumption() -> None:
-    right, wrong = (analyses(marked(COIN, COIN_CLICK, cell))[1] for cell in (1, 0))
-    assert (right.verdict, right.risk, right.wrong_marks) == (
-        Verdict.GUESS,
-        Fraction(1, 3),
-        (),
-    )
-    assert wrong.wrong_marks == (0,)
-    assert (
-        "An assumption: not provable, 33% chance of a mine. The mark was right."
-        in narrate(right, COIN.grid)
-    )
-    assert "The mark was wrong." in narrate(wrong, COIN.grid)
-
-
-def test_removing_a_mark_is_not_judged() -> None:
-    item = analyses(marked(COIN, COIN_CLICK, 1, 1))[2]
-    assert item.verdict is Verdict.RETRACTED
-    assert narrate(item, COIN.grid) == "Move 3: removed the mark on (2, 1)."
-
-
-def test_marks_in_the_fallback_use_the_solver() -> None:
-    engine = ProbabilityEngine(region_cap=1)
-    safe = marked(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1)
-    mine = marked(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0)
-    assert safe.board is not None
-    proven = list(ReplayAnalyzer(safe.board, safe.moves, engine).analyze_all())[1]
-    unproven = list(ReplayAnalyzer(safe.board, mine.moves, engine).analyze_all())[1]
-    assert (proven.verdict, proven.risk) == (Verdict.FORCED, None)
-    assert unproven.verdict is Verdict.UNKNOWN
-    assert "found no proof that this was safe. The mark was wrong." in narrate(
-        unproven, ONE_TWO_ONE.grid
-    )
-
-
-def test_a_mark_before_the_first_click_is_judged_on_the_mine_density() -> None:
-    game = Game(2, 2, 1, lambda _click: fixed(COIN, COIN_CLICK))
-    game.toggle_mark(0, 0.0)
-    game.reveal(COIN_CLICK, 1.0)
-    first = analyses(game)[0]
-    assert (first.verdict, first.risk) == (Verdict.GUESS, Fraction(1, 4))
-
-
-def test_marks_have_their_own_summary_and_no_effect_on_the_move_counts() -> None:
+def test_marks_and_notes_are_left_out_of_the_replay() -> None:
     game = marked(COIN, COIN_CLICK, 0, 1)
-    summary = summarize(analyses(game))
-    assert (summary.marks, summary.mark_assumptions, summary.wrong_marks) == (2, 2, 1)
+    game.cycle_mark(2, 0.0)
+    game.cycle_mark(2, 0.0)
+    assert game.board is not None
+    plain = play(COIN, COIN_CLICK)
+    items = analyses(game)
+    assert [item.move for item in items] == list(plain.moves)
+    summary = summarize(items)
     assert (summary.moves, summary.guesses, summary.flags) == (1, 0, 0)
-    assert "Safe marks: 2 placed, 2 not provable, 1 wrong." in narrate_summary(summary)
-
-
-def test_replay_board_shows_the_players_marks() -> None:
-    game = marked(COIN, COIN_CLICK, 1, 1, 2)
-    assert game.board is not None
     board = ReplayBoard(game.board, game.moves)
-    seen = []
+    assert board.length == len(plain.moves)
     for position in range(board.length + 1):
         board.show(position)
-        seen.append(board.marks)
-    assert seen == [
-        frozenset(),
-        frozenset(),
-        frozenset({1}),
-        frozenset(),
-        frozenset({2}),
-    ]
-
-
-def test_notes_are_shown_and_not_judged() -> None:
-    game = play(COIN, COIN_CLICK)
-    game.cycle_mark(1, 0.0)
-    game.cycle_mark(1, 0.0)
-    game.cycle_mark(1, 0.0)
-    assert game.board is not None
-    items = list(ReplayAnalyzer(game.board, game.moves).analyze_all())
-    assert [item.verdict for item in items[3:]] == [Verdict.RETRACTED] * 2
-    assert narrate(items[3], COIN.grid) == "Move 4: put a note on (2, 1)."
-    assert narrate(items[4], COIN.grid) == "Move 5: removed the note on (2, 1)."
-    board = ReplayBoard(game.board, game.moves)
-    seen = []
-    for position in range(board.length + 1):
-        board.show(position)
-        seen.append(board.notes)
-    assert seen == [frozenset()] * 4 + [frozenset({1}), frozenset()]
+        assert board.marks == board.notes == frozenset()
