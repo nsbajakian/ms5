@@ -576,11 +576,8 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "the ghost strip is mapped and has text",
             app.ghost_strip.canvas.winfo_ismapped()
-            and any(
-                "Ghost" in str(app.ghost_strip.canvas.itemcget(i, "text"))
-                for i in app.ghost_strip.canvas.find_all()
-                if app.ghost_strip.canvas.type(i) == "text"
-            ),
+            and app.ghost_strip.ghost is not None
+            and "Ghost" in app.ghost_strip.ghost.text,
         )
         smoke.check("watching the ghost is no assist", not session.stats.assisted)
         smoke.check(

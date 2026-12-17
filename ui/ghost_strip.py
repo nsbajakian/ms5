@@ -35,6 +35,8 @@ class GhostStrip:
             parent, height=HEIGHT, bg=theme.background, highlightthickness=0
         )
         self.shown = False
+        # What was drawn last; None while hidden.
+        self.ghost: Ghost | None = None
         self._width = 0
 
     def set_width(self, width: int) -> None:
@@ -52,6 +54,7 @@ class GhostStrip:
         Args:
             ghost: What to draw; None hides the strip.
         """
+        self.ghost = ghost
         if ghost is None:
             if self.shown:
                 self.canvas.pack_forget()
