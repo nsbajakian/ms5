@@ -871,6 +871,64 @@ def build_steps(smoke: Smoke) -> None:
         window.close()
         smoke.check("closed", not window.window.winfo_exists())
 
+    def charts_window() -> None:
+        from game import ChartKind
+        from ui.app import CHARTS_LABEL, GAME_MENU
+        from ui.charts_window import NO_GAMES, TAG, ChartsWindow
+
+        smoke.check(
+            "the Game menu offers the charts",
+            app.menu_bar.is_enabled(GAME_MENU, CHARTS_LABEL),
+        )
+
+        def drawn(w: ChartsWindow) -> list[str]:
+            w.window.update_idletasks()
+            items = w.canvas.find_withtag(TAG)
+            return [str(w.canvas.type(i)) for i in items]
+
+        records = list(app.session.stats.history.records())
+        window = app.show_charts()
+        window.window.update()
+        kinds = drawn(window)
+        smoke.check(
+            "the charts window draws lines and points for the history",
+            bool(records) and "line" in kinds and "text" in kinds,
+            kinds[:6],
+        )
+        for kind in ChartKind:
+            window.kind_var.set(kind.value)
+            window.draw()
+            smoke.check(
+                f"the {kind.value} chart draws something",
+                bool(window.canvas.find_withtag(TAG)),
+            )
+        window.range_var.set(window.range_labels[-1])
+        window.refresh()
+        smoke.check("a range change redraws", bool(window.canvas.find_withtag(TAG)))
+        if window.choices:
+            window.mode_var.set(window.choices[0].label)
+            window.refresh()
+            smoke.check("switching mode redraws", bool(drawn(window)))
+        window.close()
+        smoke.check("the charts window closes", not window.window.winfo_exists())
+
+        empty = ChartsWindow(app.root, app.theme, lambda: [])
+        empty.window.update()
+        texts = [
+            str(empty.canvas.itemcget(i, "text"))
+            for i in empty.canvas.find_withtag(TAG)
+        ]
+        smoke.check(
+            "an empty history shows a message instead of charts",
+            texts == [NO_GAMES],
+            texts,
+        )
+        empty.close()
+        single = ChartsWindow(app.root, app.theme, lambda: records[:1])
+        single.window.update()
+        smoke.check("one game still draws", bool(drawn(single)))
+        single.close()
+
     def quit_summary() -> None:
         app.shutdown()
         shown = app.sitting_window
@@ -920,6 +978,7 @@ def build_steps(smoke: Smoke) -> None:
         replay_checks,
         sitting_analyzed,
         sitting_summary,
+        charts_window,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
