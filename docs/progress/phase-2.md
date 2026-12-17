@@ -5,10 +5,11 @@ Updated: 2026-12-17
 Branch / worktree: phase-2-settings at /home/user/ms5-wt/phase-2
 
 ## Done
+- UI: app dispatch via Bindings, MouseController, menus set_accelerator, Preferences window, zoom/ghost persistence, smoke step `preferences` passing
 - game layer: game/bindings.py, game/mouse.py, game/settings.py with tests, 100% covered; removed CURSOR_KEYS and a_key_action (superseded by bindings) (see git log)
 
 ## Current step
-UI integration: ui/app.py dispatches `<Key>` through game.Bindings, mouse press/release through game.MouseController, menus get set_accelerator, ui/preferences_window.py.
+Docs.
 
 ## Next
 1. App integration: load settings, bindings, mouse options, zoom/View persistence
