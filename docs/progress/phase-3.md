@@ -1,20 +1,25 @@
 # Phase 3: training (3a scorer, 3b drills and ladder)
 
-Status: 3a merged into feature/practice; 3b not started (Wave C)
+Status: 3b in progress
 Updated: 2026-12-16
-Branch / worktree: feature/scorer at .claude/worktrees/scorer
+Branch / worktree: feature/training at .claude/worktrees/training
 
 ## Done
 - 3a: per-rule step counts in the Numba scorer (`FastScore.steps_by_rule`),
-  `Difficulty.focus` and `min_focus_steps`, focus kept in saves (this commit)
+  `Difficulty.focus` and `min_focus_steps`, focus kept in saves (merged)
 
 ## Current step
-None.
+1. Benchmark drill and rung boards (sizes, focus counts) for generation time.
 
 ## Next
-1. 3b: drill mode, progression ladder, "Recommended" drill (use
-   `game.skills.totals` and `weakest_rule`; pass `Mode` through
-   `StatsRecorder.start`).
+2. `game/training.py`: `Drill` per rule, ladder `RUNGS`, `Ladder` derived
+   from the history, `recommended(records)`.
+3. `StatsRecorder.start(..., mode=)`; `Recorded` carries the mode; ghost by
+   mode.
+4. `Session`: `start_drill`, `start_ladder`, New Game repeats the mode;
+   `Game.for_preset`.
+5. UI: Training menu, smoke checks.
+6. Docs: overall_plan.md, README.md; CI and smoke.
 
 ## Decisions
 - `deficit_from_counts` takes per-rule counts in `Rule` order; per-tier counts
@@ -26,4 +31,4 @@ None.
 - None.
 
 ## Last CI
-`tools/ci.py`: passed (lint, types, tests, kernel), 2026-12-16.
+`tools/ci.py`: passed (lint, types, tests, kernel), 2026-12-16 (3a).
