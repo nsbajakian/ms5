@@ -14,7 +14,7 @@ from enum import StrEnum
 from fractions import Fraction
 from types import MappingProxyType
 
-from analysis import Explanation, cell_name, explain
+from analysis import Explanation, cell_name, efficiency, explain, minimum_clicks
 from board import Board, Grid
 from solver import (
     KnowledgeState,
@@ -343,6 +343,26 @@ def narrate_summary(summary: ReplaySummary) -> str:
     if summary.fatal is not None:
         text += f" The game ended on move {summary.fatal + 1}."
     return text
+
+
+def describe_clicks(board: Board, moves: Sequence[Move]) -> str:
+    """Compare a game's clicks with the fewest that would have sufficed.
+
+    Args:
+        board: The game's board.
+        moves: The game's moves, oldest first.
+
+    Returns:
+        A sentence for the end of the replay; empty when no click was made.
+    """
+    clicks = sum(m.kind in (MoveKind.REVEAL, MoveKind.CHORD) for m in moves)
+    minimum = minimum_clicks(board)
+    ratio = efficiency(minimum, clicks)
+    if ratio is None:
+        return ""
+    if moves and moves[-1].exploded is not None:
+        return f"Clicks: {clicks}; opening every safe cell takes at least {minimum}."
+    return f"Clicks: {clicks} against a minimum of {minimum} ({ratio:.0%} efficient)."
 
 
 class ReplayBoard:

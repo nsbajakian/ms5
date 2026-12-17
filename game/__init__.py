@@ -30,6 +30,8 @@ from .history import (
     ModeKind,
     Outcome,
     Summary,
+    describe_efficiency,
+    mean_efficiencies,
 )
 from .levels import level_for
 from .moves import Move, MoveKind
@@ -40,6 +42,7 @@ from .replay import (
     ReplaySummary,
     Suggestion,
     Verdict,
+    describe_clicks,
     narrate,
     narrate_summary,
     summarize,
@@ -98,13 +101,16 @@ __all__ = [
     "a_key_action",
     "build_charts",
     "describe",
+    "describe_clicks",
     "describe_comparison",
+    "describe_efficiency",
     "dumps",
     "export_history",
     "ghost_state",
     "goals_path",
     "level_for",
     "loads",
+    "mean_efficiencies",
     "mode_choices",
     "narrate",
     "narrate_summary",

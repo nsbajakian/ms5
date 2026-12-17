@@ -19,6 +19,7 @@ from game import (
     ReplayAnalyzer,
     ReplayBoard,
     Verdict,
+    describe_clicks,
     narrate,
     narrate_summary,
     summarize,
@@ -78,6 +79,7 @@ class ReplayWindow:
         self._playing = False
         self._shown: tuple[int, bool] = (-1, False)
         self._analyzer = ReplayAnalyzer(board, game.moves)
+        self._clicks = describe_clicks(board, game.moves)
 
         self.window = tk.Toplevel(root)
         self.window.title("Replay analysis")
@@ -269,7 +271,8 @@ class ReplayWindow:
             return narrate(item, self.state.grid)
         if not self.done:
             return "End of the game. Analyzing the remaining moves…"
-        return "End of the game. " + narrate_summary(summarize(self.analyses))
+        text = narrate_summary(summarize(self.analyses))
+        return f"End of the game. {text} {self._clicks}".rstrip()
 
     def _say(self, text: str) -> None:
         self.panel.configure(state="normal")

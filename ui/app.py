@@ -29,6 +29,7 @@ from game import (
     a_key_action,
     export_history,
     goals_path,
+    mean_efficiencies,
 )
 from game.training import DRILLS
 from generator import Generator, Level
@@ -371,6 +372,7 @@ class App:
                 self.goals,
                 stats.reset,
                 bests=lambda: stats.bests.bests(),
+                efficiencies=lambda: mean_efficiencies(stats.history.records()),
             )
         return open_stats_window(
             self.root,
@@ -380,6 +382,7 @@ class App:
             stats.reset,
             confirm,
             lambda: stats.bests.bests(),
+            lambda: mean_efficiencies(stats.history.records()),
         )
 
     def export_history(self, path: Path | None = None) -> None:

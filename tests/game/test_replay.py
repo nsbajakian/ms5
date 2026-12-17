@@ -14,6 +14,7 @@ from game import (
     ReplayAnalyzer,
     ReplayBoard,
     Verdict,
+    describe_clicks,
     narrate,
     narrate_summary,
     summarize,
@@ -360,3 +361,15 @@ def test_the_suggestion_is_the_safe_cell_nearest_the_move(
     suggestion = list(analyzer.analyze_all())[1].suggestion
     assert suggestion is not None
     assert suggestion.cell == grid.cell(*near)
+
+
+def test_click_summary_compares_with_the_minimum() -> None:
+    won = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1)
+    assert describe_clicks(ONE_TWO_ONE, won.moves) == (
+        "Clicks: 2 against a minimum of 2 (100% efficient)."
+    )
+    lost = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0)
+    assert describe_clicks(ONE_TWO_ONE, lost.moves) == (
+        "Clicks: 2; opening every safe cell takes at least 2."
+    )
+    assert describe_clicks(ONE_TWO_ONE, ()) == ""
