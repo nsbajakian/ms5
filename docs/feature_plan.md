@@ -4,7 +4,7 @@ The features are numbered as in the idea list: 14, 17–24, 26–31, 37, 40,
 41, 43 and 46–48. The previous plan (v0.2.0) is in the git history; its
 decisions are in `overall_plan.md`.
 
-## Decided (proposed; confirm or change)
+## Decided
 - Generation does not change, so the golden boards and proofs stay as
   they are. The save format only gains a second request kind, for boards
   from the editor (a layout in place of a seed), so existing golden saves
@@ -25,20 +25,13 @@ decisions are in `overall_plan.md`.
   (`custom:<name>`, `nochord:<level>`), with bests, charts and records,
   outside the main statistics.
 
-## Open questions for you
-1. New fields in the per-game summary (minimum clicks, efficiency) and in
-   the skill report: existing history records fail the strict reader.
-   (a) Read a missing field as unknown, a few lines of tolerance in the
-   reader, so your history stays. (b) Bump the record version and drop
-   the existing history. I recommend (a).
-2. Which new aids mark a game as assisted:
-   - Effective numbers (26): I suggest not, since it only does arithmetic
-     on your own flags.
-   - Safe marks (27): not.
-   - The flag warning (28): yes.
-   - "Why not?" and counterexamples (23, 24) during play: yes. They are
-     free after the game ends and in puzzles.
-   - Pause (47): not, since the board is hidden while paused.
+- Existing history stays. New fields in the per-game summary (minimum
+  clicks, efficiency) and in the skill report are read as unknown when
+  an older record lacks them; there is no other migration code.
+- Assisted: the flag warning (28), and "Why not?" and counterexamples
+  (23, 24) during play. Those two are free after the game ends and in
+  puzzles. Not assisted: effective numbers (26), safe marks (27) and
+  pause (47), since the board is hidden while paused.
 
 ## How the work runs
 - This session runs on Opus 5.5 at high effort. It does the Opus phases,
