@@ -60,7 +60,8 @@ python main.py
 | Open or chord the cursor cell | Space or Enter |
 | Flag the cursor cell | F |
 | Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
-| Statistics and best times | Game > Statistics… (assisted games are counted separately) |
+| Race your best run (a progress strip with a ghost marker for the best run at the same time) | View > Ghost of best run (off by default; not an assist) |
+| Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits |
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 
 On Windows the menu bar and title bars are dark to match the board;

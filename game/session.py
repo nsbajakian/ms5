@@ -23,7 +23,9 @@ from generator import Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Proof
 
 from .assists import AssistKind
+from .bests import Ghost, describe_comparison, ghost_state
 from .game import Game, GameStatus, Hint
+from .history import Mode
 from .levels import level_for
 from .practice import (
     HintLevel,
@@ -281,8 +283,32 @@ class Session:
     def update(self) -> None:
         """Record the game if it just ended, noting a new best time."""
         record = self.stats.update(self._clock())
-        if record is not None and record.new_best:
-            self.notice = f"  New best time! {record.seconds:.1f} s"
+        comparison = self.stats.last_comparison
+        if record is not None and comparison is not None:
+            self.notice = f"  {describe_comparison(comparison)}"
+
+    def ghost(self) -> Ghost | None:
+        """Compare the game in progress with the best run of its level.
+
+        It uses only the game clock and how many cells are open, never
+        where the mines are, so showing it is not an assist.
+
+        Returns:
+            Both shares of safe cells and the text for the strip; None
+            when the game is not in progress, is a custom board or has no
+            best to race.
+        """
+        game = self._game
+        level = self.stats.level
+        generated = game.generated
+        if self.busy or level is None or game.status is not GameStatus.PLAYING:
+            return None
+        best = self.stats.bests.get(Mode.of_level(level).key)
+        assert generated is not None  # a game in progress has its board
+        if best is None:
+            return None
+        safe = game.grid.width * game.grid.height - len(generated.board.mines)
+        return ghost_state(best, len(game.revealed), safe, game.elapsed(self._clock()))
 
     def status_text(self) -> str:
         """Return the status line, or what the session is busy with.

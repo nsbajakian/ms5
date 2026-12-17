@@ -505,6 +505,22 @@ def build_steps(smoke: Smoke) -> None:
         window = app.show_stats(confirm=lambda _question: True)
         texts = [w.cget("text") for w in window.winfo_children()[0].winfo_children()]
         smoke.check("statistics window lists the levels", "Beginner" in texts)
+        best = app.session.stats.bests.get("level:beginner")
+        smoke.check(
+            "the win sets a personal best with split times",
+            best is not None and None not in best.splits,
+            None if best is None else best.splits,
+        )
+        smoke.check(
+            "statistics window shows the best splits",
+            any(" / " in str(t) and str(t).endswith(" s") for t in texts),
+            texts,
+        )
+        smoke.check(
+            "the win notice gives the split times",
+            "25% " in app.status.get() and "75% " in app.status.get(),
+            app.status.get(),
+        )
         records = list(app.session.stats.history.records())
         smoke.check(
             "the win is the newest record in the history",
@@ -538,6 +554,48 @@ def build_steps(smoke: Smoke) -> None:
         )
         remove.invoke()
         smoke.check("removing a goal forgets it", app.goals.goals == [])
+        window.destroy()
+
+    def ghost() -> None:
+        from ui.app import GHOST_LABEL
+
+        session = app.session
+        smoke.check(
+            "the ghost strip is off by default",
+            not app.show_ghost.get() and not app.ghost_strip.shown,
+        )
+        app._show_status()
+        smoke.check("no ghost strip while the option is off", not app.ghost_strip.shown)
+        app.show_ghost.set(True)
+        app._show_status()
+        smoke.check(
+            "the ghost strip shows against the best run",
+            app.ghost_strip.shown and session.ghost() is not None,
+        )
+        app.root.update_idletasks()
+        smoke.check(
+            "the ghost strip is mapped and has text",
+            app.ghost_strip.canvas.winfo_ismapped()
+            and app.ghost_strip.ghost is not None
+            and "Ghost" in app.ghost_strip.ghost.text,
+        )
+        smoke.check("watching the ghost is no assist", not session.stats.assisted)
+        smoke.check(
+            "View menu has the ghost entry",
+            app.menu_bar.is_enabled("View", GHOST_LABEL),
+        )
+        session.stats.start(app.game, None)  # a custom board has no best
+        app._show_status()
+        smoke.check("no ghost strip on a custom board", not app.ghost_strip.shown)
+        session.stats.start(app.game, Level.BEGINNER)
+        app.show_ghost.set(False)
+        app._show_status()
+        smoke.check(
+            "the strip hides when the option is turned off", not app.ghost_strip.shown
+        )
+
+    def reset_stats() -> None:
+        window = app.show_stats(confirm=lambda _question: True)
         reset = next(
             w
             for w in _walk(window)
@@ -547,6 +605,10 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "reset clears the statistics",
             app.session.stats.stats.level(Level.BEGINNER).won == 0,
+        )
+        smoke.check(
+            "reset clears the personal bests",
+            app.session.stats.bests.get("level:beginner") is None,
         )
         window.destroy()
 
@@ -848,6 +910,10 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         manual_win,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        ghost,
+        reset_stats,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         lose,

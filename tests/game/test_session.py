@@ -655,3 +655,53 @@ def test_unproven_opens_are_empty_outside_play_and_on_flags(tmp_path: Path) -> N
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
     game.toggle_flag(hidden, 0.0)
     assert open_targets(game, hidden) == frozenset()
+
+
+def test_a_win_notice_gives_splits_then_the_gap_to_the_best(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    h.session.update()
+    first = h.session.notice
+    assert first.startswith("  New best time! ")
+    assert "25% " in first and "75% " in first
+
+    # A second, slower game: shown against the best.
+    assert h.session.new_game()
+    h.first_click()
+    h.clock.now += 50.0
+    h.finish()
+    h.session.update()
+    assert h.session.notice.endswith(" s on your best")
+    assert "New best" not in h.session.notice
+
+
+def test_assisted_wins_get_no_best_notice(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    assert h.session.hint() is not None
+    h.finish()
+    h.session.update()
+    assert h.session.notice == ""
+
+
+def test_the_ghost_races_the_best_run_of_the_level(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    assert h.session.ghost() is None  # no best yet
+    h.finish()
+    h.session.update()
+    assert h.session.ghost() is None  # not in progress
+
+    assert h.session.new_game()
+    assert h.session.ghost() is None  # before the first click
+    h.first_click()
+    ghost = h.session.ghost()
+    assert ghost is not None
+    assert 0 < ghost.mine <= 1 and "You" in ghost.text
+    assert not h.session.stats.assisted  # watching the ghost is no assist
+
+    # A custom board has no best.
+    game = h.session.game
+    h.session.stats.start(game, None)
+    assert h.session.ghost() is None
+    assert h.session.stats.level is None

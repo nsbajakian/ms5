@@ -539,6 +539,27 @@ decides, so Caps Lock does not start auto-play).
   since the app started: counts and best time per mode, the per-rule
   results and the weakest rule. It is also shown once when you quit,
   after at least one game was recorded; closing it finishes quitting.
+- **Personal bests and the ghost** (`game/bests.py`). The best of a mode
+  is its fastest unassisted win (earliest on a tie), derived from the
+  history and keyed by `Mode.key`, so drills and ladder rungs get bests
+  too. For a full record, the splits are the game-clock times at which
+  the opened safe cells (undos applied) first reached 25%, 50% and 75%,
+  and the progress curve is the share open over time. `BestBook` reads
+  the history once, when first needed, and `StatsRecorder` keeps it
+  current through its `listeners` hook as games are recorded. A level
+  win's notice shows the splits against the previous best's ("New best
+  time! 41.2 s (25% 6.1 s -0.8, ...)"), or the gap to the best when it
+  is not one; assisted games set and compare nothing. The notice is
+  clipped to the status bar's two lines, so on a narrow board the last
+  splits may not show; the Statistics window lists them. **View > Ghost
+  of best run** (off by default) draws a strip under the status bar
+  with your share of safe cells and the best run's share at the same
+  game-clock time, and how many seconds ahead or behind you are. It
+  reads only the clock and the number of open cells, so it shows
+  nothing about the board and is not an assist. It is hidden on custom
+  boards and when the level has no best. Its decisions are in
+  `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
+  checks it.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
