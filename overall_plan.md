@@ -475,6 +475,14 @@ Shift+A, so Caps Lock does not start auto-play.
   unproven is an assumption, on a mine is wrong (`wrong_marks`, and the
   `marks` counts in `ReplaySummary`). Game summaries, progress curves and
   skill analysis ignore marks.
+- **Notes.** A fourth state of a hidden cell with no meaning of its own
+  (the player's reminder), drawn as a blue-ish inset border beside the
+  mark's red-ish one. `Game.cycle_mark` steps hidden, mark, note,
+  hidden; the middle button (on its press, outside chords) and the
+  `mark_cell` key use it. A cell carries at most one of a flag, a mark
+  and a note; `MoveKind.NOTE` and `UNNOTE` are recorded like marks,
+  restored by `moves.noted_cells`, are in `MARK_KINDS` (so summaries
+  and curves ignore them), and replay shows but does not judge them.
 - **Effective numbers.** View > Effective numbers (saved in
   `settings.json`, not an assist): each opened number is drawn as its
   clue minus its adjacent flags, in a warning color when negative. The

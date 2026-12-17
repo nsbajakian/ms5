@@ -78,6 +78,7 @@ def test_the_proof_board_shows_the_proofs_first_cells() -> None:
     assert view.grid == ONE_TWO_ONE.grid and view.board is ONE_TWO_ONE
     assert view.flags == frozenset()
     assert view.marks == frozenset()
+    assert view.notes == frozenset()
     assert view.exploded is None and not view.finished
 
 

@@ -219,3 +219,47 @@ def test_chord_opens_a_marked_neighbor_and_clears_its_mark() -> None:
     assert game.mines_left == 1  # marks never touch the counter
     assert game.chord(3, 1.0) == frozenset({1})
     assert game.marks == frozenset()
+
+
+def test_the_mark_cycle_goes_mark_note_hidden() -> None:
+    game = new_game()
+    game.toggle_flag(1, 0.0)
+    game.cycle_mark(1, 0.0)  # a flag gives way to a mark
+    assert game.marks == {1} and not game.flags and not game.notes
+    game.cycle_mark(1, 0.0)
+    assert game.notes == {1} and not game.marks
+    assert game.mines_left == 2  # notes never touch the counter
+    game.cycle_mark(1, 0.0)
+    assert not game.notes and not game.marks
+    assert [m.kind.value for m in game.moves] == [
+        "flag",
+        "unflag",
+        "mark",
+        "unmark",
+        "note",
+        "unnote",
+    ]
+
+
+def test_a_flag_or_mark_replaces_a_note() -> None:
+    game = new_game()
+    game.cycle_mark(1, 0.0)
+    game.cycle_mark(1, 0.0)
+    assert game.toggle_flag(1, 0.0)
+    assert game.flags == {1} and not game.notes
+    game.toggle_flag(1, 0.0)
+    game.cycle_mark(1, 0.0)
+    game.cycle_mark(1, 0.0)
+    assert game.toggle_mark(1, 0.0)
+    assert game.marks == {1} and not game.notes
+
+
+def test_notes_cascade_away_and_open_cells_take_none() -> None:
+    game = new_game()
+    game.cycle_mark(7, 0.0)
+    game.cycle_mark(7, 0.0)
+    game.reveal(8, 1.0)  # the cascade opens the noted cell
+    assert game.notes == frozenset()
+    count = len(game.moves)
+    game.cycle_mark(7, 2.0)
+    assert len(game.moves) == count

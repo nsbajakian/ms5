@@ -18,11 +18,14 @@ class MoveKind(StrEnum):
     UNFLAG = "unflag"
     MARK = "mark"
     UNMARK = "unmark"
+    NOTE = "note"
+    UNNOTE = "unnote"
     UNDO = "undo"
 
 
 FLAG_KINDS = frozenset({MoveKind.FLAG, MoveKind.UNFLAG})
-MARK_KINDS = frozenset({MoveKind.MARK, MoveKind.UNMARK})
+# Safe marks and notes: the player's own markings, which open nothing.
+MARK_KINDS = frozenset({MoveKind.MARK, MoveKind.UNMARK, MoveKind.NOTE, MoveKind.UNNOTE})
 NON_OPENING_KINDS = FLAG_KINDS | MARK_KINDS | {MoveKind.UNDO}
 
 
@@ -84,15 +87,33 @@ def marked_cells(moves: Sequence[Move]) -> frozenset[int]:
     Returns:
         The marked cells.
     """
-    marks: set[int] = set()
+    return _held(moves, MoveKind.MARK, MoveKind.UNMARK)
+
+
+def noted_cells(moves: Sequence[Move]) -> frozenset[int]:
+    """List the cells that carry a note after some moves.
+
+    A note ends like a mark: with an unnote, or when its cell is opened.
+
+    Args:
+        moves: Moves in order.
+
+    Returns:
+        The noted cells.
+    """
+    return _held(moves, MoveKind.NOTE, MoveKind.UNNOTE)
+
+
+def _held(moves: Sequence[Move], on: MoveKind, off: MoveKind) -> frozenset[int]:
+    cells: set[int] = set()
     for move in moves:
-        if move.kind is MoveKind.MARK:
-            marks.add(move.cell)
-        elif move.kind is MoveKind.UNMARK:
-            marks.discard(move.cell)
+        if move.kind is on:
+            cells.add(move.cell)
+        elif move.kind is off:
+            cells.discard(move.cell)
         else:
-            marks.difference_update(move.opened)
-    return frozenset(marks)
+            cells.difference_update(move.opened)
+    return frozenset(cells)
 
 
 def move_to_json(move: Move) -> list[Any]:

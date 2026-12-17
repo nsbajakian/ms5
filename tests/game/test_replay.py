@@ -466,3 +466,21 @@ def test_replay_board_shows_the_players_marks() -> None:
         frozenset(),
         frozenset({2}),
     ]
+
+
+def test_notes_are_shown_and_not_judged() -> None:
+    game = play(COIN, COIN_CLICK)
+    game.cycle_mark(1, 0.0)
+    game.cycle_mark(1, 0.0)
+    game.cycle_mark(1, 0.0)
+    assert game.board is not None
+    items = list(ReplayAnalyzer(game.board, game.moves).analyze_all())
+    assert [item.verdict for item in items[3:]] == [Verdict.RETRACTED] * 2
+    assert narrate(items[3], COIN.grid) == "Move 4: put a note on (2, 1)."
+    assert narrate(items[4], COIN.grid) == "Move 5: removed the note on (2, 1)."
+    board = ReplayBoard(game.board, game.moves)
+    seen = []
+    for position in range(board.length + 1):
+        board.show(position)
+        seen.append(board.notes)
+    assert seen == [frozenset()] * 4 + [frozenset({1}), frozenset()]

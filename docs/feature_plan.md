@@ -45,6 +45,23 @@ decisions are in `overall_plan.md`.
 - Sizes are rough: small is under about 30 tool calls, medium about
   30–80, large more.
 
+## Effort levels
+The session doing a phase should run at the level given here; set it
+before starting the phase. In a wave, the wave's level is the highest
+of its phases.
+- **Wave A: high.** Phase 1 high; Phase 2 high; Phase 3 medium. Done.
+- **Wave B: high.** Phase 4 high; Phase 5 high; Phase 6 medium. Done.
+- **Wave C: high.** Phase 7 high; Phase 8 medium; Phase 9 high. Done.
+- **Wave D: high.**
+  - Phase 10, skill rating and weekly plan: high. The rating's design
+    and its folding from the history need care.
+  - Phase 11, board editor: high. It touches the save format (a layout
+    in place of a seed), which the golden tests pin.
+  - Phase 12, records and no-chord: medium. It follows patterns the
+    statistics and modes already have.
+- **Phase 13, release v0.3.0: medium.**
+- Small fixes between phases (such as a control change): medium.
+
 ## Status (2026-12-17)
 - Waves A and B (Phases 1 to 6) and Wave C (Phases 7 to 9) are merged
   into `feature/learning`; CI and smoke pass there. Wave D is next.

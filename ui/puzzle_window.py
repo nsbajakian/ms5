@@ -48,6 +48,7 @@ class PuzzleBoard:
     revealed: Mapping[int, int]
     flags: frozenset[int] = frozenset()
     marks: frozenset[int] = frozenset()
+    notes: frozenset[int] = frozenset()
     exploded: int | None = None
     finished: bool = False
 

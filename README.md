@@ -46,7 +46,7 @@ python main.py
 | Open a cell | Left click |
 | Flag a cell | Right click, or Ctrl-click |
 | Open a number's unflagged neighbors (chord) | Left click the number; with the two-button chord option, press both buttons |
-| Mark a cell as safe ("I think this is safe", a check mark; no flag, no counter change, no assist) | M on the cursor cell, or turn on Preferences > Mouse > Right-click cycles through a safe mark: right click then goes hidden, flag, mark, hidden. Opening a cell clears its mark; a chord opens a marked neighbor. Replay judges a mark like a flag, mirrored |
+| Mark a cell as safe ("I think this is safe", a red-ish inset border; no flag, no counter change, no assist), or put a note on it (a blue-ish inset border that means whatever you like) | Middle click, or M on the cursor cell: hidden, mark, note, hidden. Or turn on Preferences > Mouse > Right-click cycles through a safe mark: right click then goes hidden, flag, mark, hidden. Opening a cell clears its mark or note; a chord opens a marked or noted neighbor. Replay judges a mark like a flag, mirrored; notes are not judged |
 | Mouse options (open on release, two-button chord, swapped buttons for left-handed play, right-click cycle) | Game > Preferences… |
 | New game (same level, drill or rung) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
 | Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |

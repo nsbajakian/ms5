@@ -16,8 +16,9 @@ change the answer:
 - *Cycle through a safe mark*: the flag button asks for a cycle instead
   of a flag, and ``Game.cycle`` takes the cell from there.
 
-The middle button toggles a safe mark when it goes down, whatever the
-options; it takes no part in chords.
+The middle button steps a cell through safe mark, note and hidden when
+it goes down (``Game.cycle_mark``), whatever the options; it takes no
+part in chords.
 """
 
 from __future__ import annotations
