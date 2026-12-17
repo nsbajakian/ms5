@@ -15,6 +15,9 @@ change the answer:
   the single clicks it was made of.
 - *Cycle through a safe mark*: the flag button asks for a cycle instead
   of a flag, and ``Game.cycle`` takes the cell from there.
+
+The middle button toggles a safe mark when it goes down, whatever the
+options; it takes no part in chords.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ class MouseButton(Enum):
 
     LEFT = "left"
     RIGHT = "right"
+    MIDDLE = "middle"
 
 
 class MouseAction(Enum):
@@ -39,6 +43,7 @@ class MouseAction(Enum):
     FLAG = "flag"
     CYCLE = "cycle"
     CHORD = "chord"
+    MARK = "mark"
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,6 +132,8 @@ class MouseController:
         Returns:
             What to do now, or None.
         """
+        if button is MouseButton.MIDDLE:
+            return None if cell is None else Click(MouseAction.MARK, cell)
         role = self._role(button)
         other = MouseAction.FLAG if role is MouseAction.OPEN else MouseAction.OPEN
         if self.options.two_button_chord and other in self._down:
@@ -155,6 +162,8 @@ class MouseController:
         Returns:
             What to do now, or None.
         """
+        if button is MouseButton.MIDDLE:
+            return None
         role = self._role(button)
         if role not in self._down:
             return None

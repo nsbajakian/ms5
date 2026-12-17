@@ -151,3 +151,23 @@ def test_cycling_follows_swapped_buttons_and_acts_on_release_for_chords() -> Non
     mouse = controller(cycle_mark=True, swap_buttons=True, two_button_chord=True)
     assert mouse.press(LEFT, 3, False) is None
     assert mouse.release(LEFT, 3) == Click(MouseAction.CYCLE, 3)
+
+
+def test_the_middle_button_marks_on_press_whatever_the_options() -> None:
+    middle = MouseButton.MIDDLE
+    for options in (
+        {},
+        {"swap_buttons": True, "two_button_chord": True, "open_on_release": True},
+        {"cycle_mark": True},
+    ):
+        mouse = controller(**options)
+        assert mouse.press(middle, 6, False) == Click(MouseAction.MARK, 6)
+        assert mouse.release(middle, 6) is None
+        assert mouse.press(middle, None, False) is None
+
+
+def test_the_middle_button_takes_no_part_in_a_chord() -> None:
+    mouse = controller(two_button_chord=True)
+    assert mouse.press(LEFT, 3, True) is None
+    assert mouse.press(MouseButton.MIDDLE, 3, True) == Click(MouseAction.MARK, 3)
+    assert mouse.release(LEFT, 3) == Click(OPEN, 3)
