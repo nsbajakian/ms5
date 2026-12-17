@@ -27,8 +27,8 @@ nothing more, not even in the assisted columns.
 Change 5 is done and on `main` (2594500); results are in
 `docs/mutation.md`.
 
-Next: change 6. Before each change, remind me of its model and effort and
-wait for me to switch.
+Change 6 is done and on `main` (5a4619f): v0.1.0 is tagged and published
+on GitHub with the Windows build. All six changes are done.
 
 ## 1. Finish the ms4 → ms5 rename (no migration) — done
 - Change the stats folder (`APP_DIR` in `game/stats.py`) to `ms5`. Old statistics are left behind.
@@ -72,7 +72,7 @@ wait for me to switch.
 - **Model:** Sonnet 5.5, medium effort. Running the mutants is long but cheap in tokens; Opus is only worth it if judging which survivors are equivalent gets hard.
 - **Usage:** medium, mostly waiting on mutation runs.
 
-## 6. First tagged build (v0.1.0)
+## 6. First tagged build (v0.1.0) — done
 - Take the version from one source, used by both `pyproject.toml` and the built app, and add a short CHANGELOG.
 - Add a Windows version of the orphaned-worker test (via a process-handle check), so the watchdog is tested there too.
 - Pushing the `v0.1.0` tag publishes a GitHub Release; I'd ask you before that step.

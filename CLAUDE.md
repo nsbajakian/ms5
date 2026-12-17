@@ -70,9 +70,14 @@ Release workflow: verified on 2026-12-16 by a manual run of
 `release.yml` on `main` (run 49919809418, commit 1b760f7). The Windows
 and macOS builds and their `--self-test` passed. The workflow now builds
 Windows only (macOS runners queued too long); macOS builds are local,
-with `packaging/build.py`. No tagged release has been published yet.
+with `packaging/build.py`. The first tagged release, v0.1.0 (5a4619f),
+was published on 2026-12-16 with the Windows zip.
 
-Nothing from the roadmap or the improvement list remains.
+The version is written only in `game/version.py`; a release tag must
+match it, and `CHANGELOG.md` needs a section for it (a test checks).
+
+Nothing from the roadmap, the improvement list or
+`docs/improvement_plan.md` remains.
 
 ## Handoff (2026-12-16)
 
