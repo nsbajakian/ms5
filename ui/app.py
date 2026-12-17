@@ -34,6 +34,7 @@ from generator import Generator, Level
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
+from .charts_window import ChartsWindow
 from .darkmode import enable_dark_title_bar
 from .files import ask_export_path, ask_open_path, ask_save_path
 from .ghost_strip import GhostStrip
@@ -65,6 +66,7 @@ MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
 GHOST_LABEL = "Ghost of best run"
 CONFIRM_LABEL = "Confirm risky clicks"
 SITTING_LABEL = "Sitting summary…"
+CHARTS_LABEL = "Charts…"
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
@@ -259,6 +261,7 @@ class App:
             MenuEntry("Statistics…", self.show_stats),
             MenuEntry("Export history…", self.export_history),
             MenuEntry(SITTING_LABEL, self.show_sitting),
+            MenuEntry(CHARTS_LABEL, self.show_charts),
             SEPARATOR,
             MenuEntry("Quit", self.shutdown),
         ]
@@ -376,6 +379,14 @@ class App:
             The window.
         """
         return SittingWindow(self.root, self.theme, self.session.skills.sitting)
+
+    def show_charts(self) -> ChartsWindow:
+        """Open the charts of the game history.
+
+        Returns:
+            The window.
+        """
+        return ChartsWindow(self.root, self.theme, self.session.stats.history.records)
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""

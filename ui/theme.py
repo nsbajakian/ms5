@@ -56,3 +56,10 @@ def risk_color(probability: float) -> str:
     red = int(80 + 175 * probability)
     green = int(80 + 175 * (1 - probability))
     return f"#{red:02X}{green:02X}60"
+
+
+# Charts window: grid lines, axes, and the line colors in series order.
+CHART_GRID = "#262A31"
+CHART_AXIS = "#6B7280"
+CHART_COLORS = ("#6CA6FF", "#6FCF7F", "#FFB347", "#B48CFF", "#FF7A7A", "#4FD1C5")
+CHART_STREAK_COLORS = ("#6FCF7F", "#FF7A7A")
