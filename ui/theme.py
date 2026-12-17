@@ -32,6 +32,8 @@ REPLAY_FORCED = "#6FCF7F"
 REPLAY_GUESS = "#FFB347"
 REPLAY_FATAL = "#FF5C5C"
 REPLAY_ARROW = "#6FCF7F"
+# Thinking-time heatmap, from a quick move to a long pause.
+HEAT_COLORS = ("#2D3B52", "#3F4F6B", "#6A5A72", "#9A5F5F", "#C26A4A")
 
 
 @dataclass(frozen=True, slots=True)

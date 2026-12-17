@@ -500,7 +500,16 @@ decides, so Caps Lock does not start auto-play).
   `summary`: efficiency (clicks per opened cell, wasted clicks), pace
   (seconds to the first move after the opening click, longest pause,
   mean time between moves) and accuracy (flag precision against the
-  mines, undos, lost).
+  mines, undos, lost). `min_clicks` is the fewest clicks that open every
+  safe cell without flags (`analysis/min_clicks.py`: each opening, a
+  connected region of zero cells with its border, costs one click, plus
+  one for each safe number that no opening touches), and `efficiency`
+  is that minimum over the clicks made in a won game (above 1 when
+  chords saved clicks). Records written before these two fields existed
+  read them as unknown; `Summary.from_json` accepts that and still
+  rejects any other missing or extra field. The win notice, the
+  Statistics window (mean over unassisted wins) and the end of the
+  replay show them.
 - **Goals** (`game/goals.py`): a win streak, a best time under N seconds
   or N wins, each at one level. Targets are in `goals.json` next to the
   history; progress is read from the statistics (so it counts only
@@ -515,7 +524,16 @@ decides, so Caps Lock does not start auto-play).
   not prove is an assumption, one on a safe cell is a bad assumption,
   and a chord that relied on a wrong flag is called out. The analysis runs in a background thread. It
   is refused while a game is in progress, because it would act as a
-  hint.
+  hint. Two toggles in the replay window draw more. *Thinking time*
+  shades each opened cell by the pause before the move that opened it
+  (`game/thinking.py`: the gap since the previous move on the game
+  clock, five levels on a square-root scale of the longest pause, with
+  a legend). *Proof's run* shows a second, smaller board that plays the
+  published proof's order (`game/proof_run.py`), kept level with the
+  number of safe cells you have open, and lists the regions you opened
+  much earlier or later than the proof (neighboring cells whose share of
+  opened cells at their stage differs by 25 points or more; the cells of
+  one move or proof step count as opened together).
 - **Skill analysis and the sitting summary** (`game/skills.py`). Every
   recorded game with its moves is judged on a background thread by the
   replay analysis, and a `SkillReport` is stored in the record's

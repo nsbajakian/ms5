@@ -54,14 +54,16 @@ python main.py
 | Ask before risky clicks (practice) | Assist > Confirm risky clicks (off by default): a click not proven safe by the opened cells asks first. The game counts as assisted |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
-| Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play |
+| Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play. The end of the replay compares your clicks with the minimum |
+| Thinking-time heatmap in replay (each opened cell shaded by the pause before the move that opened it) | The Thinking time checkbox in the replay window |
+| The proof's run beside yours in replay (a second, smaller board plays the published proof's order, level with your open cells, and lists the regions you opened much earlier or later) | The Proof's run checkbox in the replay window |
 | Proof as a dependency graph (click a step to show it) | Assist > Proof graph…, or Show as graph in the proof window |
 | Keyboard cursor | Arrow keys (the first press shows it; moving the mouse hides it) |
 | Open or chord the cursor cell | Space or Enter |
 | Flag the cursor cell | F |
 | Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
 | Race your best run (a progress strip with a ghost marker for the best run at the same time) | View > Ghost of best run (off by default; not an assist) |
-| Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits |
+| Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits. A win also shows the minimum clicks for the board and your efficiency (that minimum over your clicks; above 100% when chords saved clicks), and the window averages it per level |
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 | Win rate, times, streaks, missed deductions per rule and split times over time, per mode and range | Game > Charts… |
 | Drills: small boards that need one deduction rule | Training > Zero drill … Global drill; F2 deals another |
