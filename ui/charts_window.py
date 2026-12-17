@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable, Iterable
-from typing import Final
+from typing import Final, Literal
 
 from game import Chart, ChartKind, GameRecord, build_charts, mode_choices
 from game.charts import RANGES, Series
@@ -25,6 +25,7 @@ from .theme import (
     Theme,
 )
 
+Anchor = Literal["nw", "n", "ne", "w", "center", "e", "sw", "s", "se"]
 TAG: Final = "chart"
 WIDTH: Final = 680
 HEIGHT: Final = 380
@@ -243,7 +244,7 @@ class ChartsWindow:
         x: float,
         y: float,
         text: str,
-        anchor: str,
+        anchor: Anchor,
         *,
         size: int = 10,
         bold: bool = False,

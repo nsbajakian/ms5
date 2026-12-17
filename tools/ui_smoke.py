@@ -19,7 +19,7 @@ import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -915,7 +915,7 @@ def build_steps(smoke: Smoke) -> None:
         empty = ChartsWindow(app.root, app.theme, lambda: [])
         empty.window.update()
         texts = [
-            str(empty.canvas.itemcget(i, "text"))
+            str(cast("Any", empty.canvas).itemcget(i, "text"))
             for i in empty.canvas.find_withtag(TAG)
         ]
         smoke.check(

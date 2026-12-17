@@ -560,6 +560,22 @@ decides, so Caps Lock does not start auto-play).
   boards and when the level has no best. Its decisions are in
   `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
   checks it.
+- **Charts** (`game/charts.py`, `ui/charts_window.py`). **Game > Charts…**
+  plots the history for one mode (a level, or a drill or rung, grouped
+  by `Mode.key`) over all games, the last 100 or the last 20: win rate
+  (rolling over 20 games), times of won games with the best so far,
+  streaks (wins up, games without a win down), the miss rate per rule
+  (rolling over 20 analyzed games; the five most-missed rules, from
+  each record's stored report) and split times (25/50/75%, as in
+  `game.bests`). Which games count follows the statistics: unassisted
+  games of the mode, any outcome, with an abandoned game counting as
+  played and ending a streak. The x axis is the game's number among
+  them, so a range keeps the full run's numbers. Pruned records work
+  in every chart but the splits, which need the moves. `game/charts.py`
+  is pure (series, ranges and tick values as dataclasses) and fully
+  tested; the window only draws them on a Tk canvas, one chart at a time
+  with a radio button each, and redraws on resize. An empty history or a
+  chart with nothing to show gets a message.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

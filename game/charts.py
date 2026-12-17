@@ -202,8 +202,11 @@ def _streaks(games: Sequence[GameRecord]) -> list[Series]:
 
 
 def _rule_misses(games: Sequence[GameRecord]) -> list[Series]:
-    reports = [(i, report_of(g)) for i, g in enumerate(games, start=1)]
-    reports = [(i, r) for i, r in reports if r is not None]
+    reports = [
+        (i, report)
+        for i, g in enumerate(games, start=1)
+        if (report := report_of(g)) is not None
+    ]
     missed: dict[Rule, int] = {}
     for _, report in reports:
         for rule, result in report.rules.items():
@@ -285,6 +288,8 @@ def build_chart(
     )
     values = [y for s in series for _, y in s.points]
     x_range, x_ticks = _x_axis(first, max(first, last))
+    y_range: tuple[float, float]
+    y_ticks: tuple[float, ...]
     if kind in (ChartKind.WIN_RATE, ChartKind.RULES):
         y_range, y_ticks = (0.0, 100.0), (0.0, 25.0, 50.0, 75.0, 100.0)
     else:
