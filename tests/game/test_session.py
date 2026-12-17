@@ -629,5 +629,5 @@ def test_unproven_opens_are_empty_outside_play_and_on_flags(tmp_path: Path) -> N
     assert open_targets(game, 0) == frozenset()
     h.first_click()
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
-    game.toggle_flag(hidden)
+    game.toggle_flag(hidden, 0.0)
     assert open_targets(game, hidden) == frozenset()
