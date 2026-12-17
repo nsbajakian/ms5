@@ -1,61 +1,162 @@
-# Plan: five practice and progress features for ms5
+# Plan: 22 learning, analysis and comfort features for ms5 (v0.3.0)
 
-## Decided
-- Moves get timestamps, and the golden save is regenerated. There is no compatibility code: old saves and the old `stats.json` are dropped.
-- Training and drill games never touch the main statistics.
-- Game history is the single source of truth. Statistics, bests, goals and charts are all derived from it, so a future feature can compute anything from the full game data.
-- History is compressed and pruned by the program itself, using only the standard library.
+The features are numbered as in the idea list: 14, 17–24, 26–31, 37, 40,
+41, 43 and 46–48. The previous plan (v0.2.0) is in the git history; its
+decisions are in `overall_plan.md`.
+
+## Decided (proposed; confirm or change)
+- Generation does not change, so the golden boards and proofs stay as
+  they are. The save format only gains a second request kind, for boards
+  from the editor (a layout in place of a seed), so existing golden saves
+  stay valid.
+- The game history still describes whole games only. Attempts at
+  positions (quiz, find the move, probability training, lessons,
+  reviews) go to their own append-only log, `practice.jsonl`, next to
+  the history (so `MS5_STATS` moves it too). It rolls and compresses the
+  same way.
+- Practice positions and puzzles never touch the statistics, bests or
+  the ladder.
+- Settings get one versioned file, `settings.json`, next to the history:
+  key and mouse bindings, zoom, the View toggles and the pause options.
+- Autosave writes the normal save inside a wrapper that also holds the
+  record's identity and the assists used, so a resumed game is the same
+  game: it is not marked as loaded and is recorded once, when it ends.
+- Board editor games and no-chord games are modes of their own
+  (`custom:<name>`, `nochord:<level>`), with bests, charts and records,
+  outside the main statistics.
+
+## Open questions for you
+1. New fields in the per-game summary (minimum clicks, efficiency) and in
+   the skill report: existing history records fail the strict reader.
+   (a) Read a missing field as unknown, a few lines of tolerance in the
+   reader, so your history stays. (b) Bump the record version and drop
+   the existing history. I recommend (a).
+2. Which new aids mark a game as assisted:
+   - Effective numbers (26): I suggest not, since it only does arithmetic
+     on your own flags.
+   - Safe marks (27): not.
+   - The flag warning (28): yes.
+   - "Why not?" and counterexamples (23, 24) during play: yes. They are
+     free after the game ends and in puzzles.
+   - Pause (47): not, since the board is hidden while paused.
 
 ## How the work runs
-- This session runs on Opus 5.5 at high effort. It does the Opus phases, writes the interfaces the Sonnet subagents build against, and reviews and integrates their branches.
-- Sonnet phases run as Sonnet subagents, each in its own worktree and on its own branch, at the same time as the Opus work.
-- Branches merge into the integration branch `feature/practice`. I'll ask before merging that into main and before every push.
-- After each merge, this session runs CI and the smoke test itself.
-
-## Progress files (usage limits can stop any agent at any time)
-- Each phase keeps a progress file at `docs/progress/phase-<n>.md` on its branch. I keep one for my own phases too.
-- Each file has these sections:
-  - Status and last update time.
-  - Done steps, with their commit hashes.
-  - The current step and how far it got.
-  - Next steps, in order.
-  - Decisions made, and open questions.
-  - The last CI result, verbatim if it failed.
-- Agents update the file before starting each step and after finishing it. They commit after each step, as small work-in-progress commits on the branch, so the worktree survives a stop.
-- Every agent's prompt starts with "Read your progress file first and continue from it". A stopped agent is resumed by message if it is still alive, otherwise by a fresh subagent on the same worktree.
-- I read the progress files across the worktrees to report status to you. Each progress file is deleted when its phase merges, and its decisions move to `overall_plan.md`.
-
-## Status (2026-12-16)
-- All phases are done. Waves A, B and C and Phase 6 are merged into `main`; CI and smoke pass there.
-- Phase 6 set the version to 0.2.0 and wrote its `CHANGELOG.md` section (merge 0400bb7).
-- v0.2.0 (f05c930) is tagged, pushed and published with the Windows zip; the release workflow passed. The plan is complete.
+- This session runs on Opus 5.5 at high effort. It does the Opus phases,
+  writes the interfaces the Sonnet phases build against, and reviews and
+  integrates their branches.
+- Sonnet phases run as Sonnet 5.5 subagents, each in its own worktree and
+  on its own branch, at the same time as the Opus phase of their wave.
+- Branches merge into the integration branch `feature/learning`. I'll ask
+  before merging that into `main` and before every push.
+- After each merge this session runs CI and the smoke test itself.
+- Progress files follow `docs/progress/README.md`, as before.
+- Sizes are rough: small is under about 30 tool calls, medium about
+  30–80, large more.
 
 ## Wave A (in parallel)
-- **Phase 1, history, by a Sonnet subagent.**
-  - New `game/history.py`. Each record is versioned and holds: id, timestamps, mode (level, drill or rung), outcome, which assists were used, the layout and first click, and the timed moves.
-  - Storage is an active `history.jsonl` plus closed segments compressed with `lzma` (`history/0001.jsonl.xz`), rolled every 500 games. They are read back transparently.
-  - Pruning: the newest 2,000 games and every record-holding run keep their full moves. Older games keep only a compact summary: outcome, times, metrics and per-rule results.
-  - `stats.json` becomes a cache rebuilt from the history. Metrics: efficiency, pace and accuracy. Goals: fixed kinds with your own targets. CSV export.
-- **Phase 4, practice assist, by a Sonnet subagent.** The hint ladder (region, then rule, then cell) and the safety-check toggle. It records the assist level through an `AssistKind` enum that I define first.
-- **Phase 3a, scorer, by me.** `Difficulty` gains a focus rule and a minimum count for it. The Numba scorer counts steps per rule, with parity tests and kernel coverage. The presets stay unchanged.
+- **Phase 1, positions and puzzles, by me (large).** These are the base
+  for Phases 5, 8 and 9.
+  - `game/positions.py`: a position (board, opened cells, flags) taken
+    from a recorded game at a move, or from a generated board at a step
+    of its proof. Each position knows the cells it proves safe or mines.
+  - `game/practice_log.py`: the attempts log.
+  - A shared puzzle window: a small board that takes clicks, grades
+    them and explains the answer with the existing explanations.
+  - **21, find the move:** puzzles from your own missed chances. The
+    replay analysis runs in the background over the newest full records
+    to find them, so the skill report's format stays as it is.
+  - **19, flash quiz:** a position from a fresh board of a chosen level.
+    You click every cell it proves safe before the timer runs out
+    (30 s by default). Scored on cells found, missed and wrong, and time.
+- **Phase 2, settings and controls, by a Sonnet subagent (high, medium).**
+  - `game/settings.py` (the settings file) and a Preferences window.
+  - **46:** rebind every keyboard action, with conflicts refused. Mouse
+    options: open on release, two-button chord, swapped buttons. Zoom
+    and the View toggles persist.
+- **Phase 3, replay additions, by a Sonnet subagent (medium, medium).**
+  - **31:** the minimum number of clicks a board needs (each opening
+    counts one, plus each number not next to an opening). Efficiency is
+    that minimum over your clicks. Shown in the win notice, the
+    Statistics window and replay, and stored in the summary.
+  - **30:** a thinking-time heatmap in replay: each cell is shaded by the
+    pause before the move that opened it.
+  - **29:** the proof's run beside yours in replay: a second board plays
+    the proof's order, kept level with your share of opened cells, and
+    lists where the orders differ.
 
 ## Wave B (in parallel)
-- **Phase 2, skill analysis, by me.**
-  - `game/skills.py` runs `ReplayAnalyzer` per game in the background when the game is recorded.
-  - Its per-rule misses and timings are stored in the record, so they survive pruning.
-  - Sitting summary: from the menu, and shown once when you quit.
-- **Phase 5a, bests, by a Sonnet subagent.** Personal bests with 25, 50 and 75% split times, and the ghost overlay of your best run.
+- **Phase 4, "Why not?" and counterexamples, by me (large).**
+  - `solver/witness.py`: finds two layouts that fit everything visible
+    and the mine count, one with the cell a mine and one with it safe.
+    It is tested against the brute-force oracle with Hypothesis.
+  - **23:** click a hidden cell to see why it can't be decided yet. If it
+    can be decided, you're told so (this is a hint).
+  - **24:** the two layouts as small boards beside the main one.
+  - Both work during play (assisted), after the game, in replay and in
+    puzzles.
+- **Phase 5, spaced repetition, by a Sonnet subagent (high, medium).**
+  - **20:** positions you missed (from Phase 1's puzzles and the quiz)
+    come back on a Leitner schedule, folded from the attempts log, so
+    there is no state of its own. Training > Review (N due).
+- **Phase 6, marks and overlays, by a Sonnet subagent (medium, medium).**
+  - **27:** a safe mark, as a third state on right-click or with its own
+    key. It is a move in the history, judged in replay like a flag (an
+    assumption, or a bad one).
+  - **26:** View > Effective numbers: each number minus its adjacent
+    flags.
+  - **28:** Assist > Warn on wrong flags: a flag the opened numbers
+    contradict is marked at once.
 
 ## Wave C (in parallel)
-- **Phase 3b, training, by me.**
-  - Drills: small boards that need one focus rule.
-  - Progression ladder: graded steps between the presets. A win moves you up, two losses in a row move you down.
-  - "Recommended" picks the drill for your weakest rule.
-- **Phase 5b, charts, by a Sonnet subagent.** A Tk canvas window: win rate, times, streaks and per-rule misses over time.
+- **Phase 7, pause and autosave, by me (medium to large).**
+  - **47:** pause (a key and a button) hides the board and stops the game
+    clock. Optional auto-pause when the window loses focus or is
+    minimized.
+  - **48:** autosave after each move and on quit, written atomically.
+    On start, offer to resume. Declining records the game as abandoned.
+    It works for levels, drills, rungs and custom games.
+- **Phase 8, probability training, by a Sonnet subagent (medium, medium).**
+  - **22:** a position and a cell that can't be decided. You set your
+    estimate of its mine chance with a slider, then see the exact value.
+    Scored by the error. A calibration chart (your estimates against
+    the truth) uses the charts module.
+- **Phase 9, pattern library and tutorial, by a Sonnet subagent (high, large).**
+  - **17:** named patterns (1-1, 1-2, 1-2-1, 1-2-2-1, the wall and corner
+    cases, and others). Each is a small position, written as data, with
+    its conclusion and the rule it needs. Tests check every pattern
+    against the solver.
+  - **18:** one lesson per rule, from Zero to Global: a short text, the
+    patterns for the rule, then puzzles in the Phase 1 window, and the
+    rule's drill at the end. Progress comes from the attempts log.
 
-## Phase 6: release v0.2.0, by a Sonnet subagent at medium effort
-- `game/version.py`, a `CHANGELOG.md` section, and the tag. I'll ask before the push.
+## Wave D (in parallel)
+- **Phase 10, skill rating and weekly plan, by me (medium to large).**
+  - **40:** a rating per rule, rising and falling with how often you find
+    the rule's deductions, weighted by how many the board needed. It is
+    folded from the analyzed history, so it needs no state. Shown in
+    Statistics and as a chart.
+  - **41:** each week, a plan from your two lowest ratings and your due
+    reviews: drills, puzzles and a level goal. Progress is folded from
+    the history and the attempts log. Training > This week.
+- **Phase 11, board editor, by a Sonnet subagent (high, medium to large).**
+  - **14:** choose the size, place mines and choose the first click. The
+    editor checks whether the board is no-guess and the highest rule it
+    needs. If it isn't no-guess, it shows where the solver gets stuck.
+    It shows the proof, saves the board with a layout in place of a
+    seed, and plays it as a custom game.
+- **Phase 12, records and no-chord, by a Sonnet subagent (medium, medium).**
+  - **43:** per-mode records beyond time: fewest clicks, best efficiency
+    and the longest run of wins without flags. Shown in Statistics.
+  - **37:** Game > No chording: chording is off, and the games go to
+    their own mode.
+
+## Phase 13: release v0.3.0, by a Sonnet subagent at medium effort
+- The version, a `CHANGELOG.md` section, the README controls table, and
+  the tag. I'll ask before the push.
 
 ## Every phase
-- 100% statement and branch coverage, the architecture test and docstrings.
-- US spelling. `CLAUDE.md` and `overall_plan.md` updated at each wave's end, with a /clear point and the next wave's prompt copied to your clipboard.
+- 100% statement and branch coverage, the architecture test and
+  docstrings. Decisions live in `game/`; `ui/` only draws and passes
+  input on, and the smoke test covers each new window.
+- US spelling. `CLAUDE.md` and `overall_plan.md` are updated at each
+  wave's end, with a /clear point and the next wave's prompt.
