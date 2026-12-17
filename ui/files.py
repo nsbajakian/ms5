@@ -45,3 +45,22 @@ def ask_open_path(root: tk.Tk) -> Path | None:
         parent=root, title="Open game", filetypes=OPEN_TYPES
     )
     return Path(path) if path else None
+
+
+def ask_export_path(root: tk.Tk) -> Path | None:
+    """Ask where to write the history as a CSV file.
+
+    Args:
+        root: Main window, parent of the dialog.
+
+    Returns:
+        The chosen file, or None when the dialog was canceled.
+    """
+    path = filedialog.asksaveasfilename(
+        parent=root,
+        title="Export history",
+        defaultextension=".csv",
+        initialfile="ms5-history.csv",
+        filetypes=[("CSV file", "*.csv")],
+    )
+    return Path(path) if path else None

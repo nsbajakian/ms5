@@ -19,7 +19,7 @@ def _started(level: Level = Level.BEGINNER, seed: int = 4) -> Game:
 def test_round_trip_in_progress() -> None:
     game = _started()
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
-    game.toggle_flag(hidden)
+    game.toggle_flag(hidden, 101.0)
     restored = loads(dumps(game, 130.0), now=500.0)
     assert restored.status is GameStatus.PLAYING
     assert dict(restored.revealed) == dict(game.revealed)
@@ -125,7 +125,7 @@ def test_saves_without_maxima_omit_them() -> None:
 def test_loading_time_does_not_count_as_play() -> None:
     game = _started()
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
-    game.toggle_flag(hidden)
+    game.toggle_flag(hidden, 101.0)
     text = dumps(game, 130.0)  # 30 s played
     restored = loads(text, now=500.0)  # loading started at t=500...
     restored.resume_clock(500.0, 504.5)  # ...and took 4.5 s

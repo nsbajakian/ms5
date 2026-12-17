@@ -112,9 +112,11 @@ def test_save_load_round_trip(tmp_path: Path) -> None:
         "not json",
         "[]",
         '{"version": 99, "levels": {}}',
-        '{"version": 1, "levels": []}',
-        '{"version": 1, "levels": {"nope": {}}}',
-        '{"version": 1}',
+        '{"version": 1, "levels": {}}',
+        '{"version": 2, "stamp": "", "levels": []}',
+        '{"version": 2, "stamp": 3, "levels": {}}',
+        '{"version": 2, "stamp": "", "levels": {"nope": {}}}',
+        '{"version": 2}',
     ],
 )
 def test_bad_files_load_empty(tmp_path: Path, text: str) -> None:
@@ -165,7 +167,7 @@ def test_failed_save_keeps_the_old_file(
     def explode(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("game.stats.json.dump", explode)
+    monkeypatch.setattr("game.files.os.replace", explode)
     stats = Stats()
     stats.record(BEGINNER, Outcome.WON, 1.0, assisted=False)
     with pytest.raises(OSError):
@@ -231,22 +233,24 @@ def test_recorder_skips_custom_boards_and_resets(tmp_path: Path) -> None:
     recorder.start(won_game(3.0), None)
     assert recorder.update(9.0) is None
     assert recorder.update(9.0) is None
-    assert not path.exists()
+    assert list(recorder.history.records()) == []
     recorder.start(won_game(3.0), BEGINNER)
     recorder.update(9.0)
     assert load(path).levels
     recorder.reset()
-    assert load(path) == Stats()
-    assert recorder.stats == Stats()
+    assert load(path).levels == {}
+    assert recorder.stats.levels == {}
 
 
-def test_stored_version_1_files_keep_loading(tmp_path: Path) -> None:
+def test_only_the_current_version_loads(tmp_path: Path) -> None:
     path = tmp_path / "stats.json"
     levels = {"beginner": _entry()}
-    path.write_text(json.dumps({"version": 1, "levels": levels}))
+    path.write_text(json.dumps({"version": 2, "stamp": "s", "levels": levels}))
     assert load(path).level(BEGINNER).played == 1
-    path.write_text(json.dumps({"version": 99, "levels": levels}))
-    assert load(path) == Stats()
+    assert load(path).stamp == "s"
+    for version in (1, 99):
+        path.write_text(json.dumps({"version": version, "levels": levels}))
+        assert load(path) == Stats()
 
 
 def test_new_statistics_start_at_zero(tmp_path: Path) -> None:

@@ -10,6 +10,15 @@ The version is set in `game/version.py`.
   the full explanation. Each level counts as its own assist.
 - Practice toggle "Confirm risky clicks" in the Assist menu: asks before
   opening a cell the visible clues do not prove safe.
+- Game history: every counted game is stored with its timed moves in a
+  compressed, self-pruning history. Statistics, best times and streaks
+  are now derived from it. Saves made before this change, and the old
+  statistics file, no longer load.
+- Per-game metrics (efficiency, pace, accuracy) are stored with each
+  game.
+- Goals (win streak, best time under N seconds, N wins) with progress in
+  the Statistics window.
+- Game menu: Export history as CSV.
 
 ## 0.1.0 (2026-12-16)
 

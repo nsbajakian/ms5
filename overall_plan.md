@@ -476,6 +476,37 @@ decides, so Caps Lock does not start auto-play).
   it was, the game counts as assisted, and nothing more is recorded for
   it, so undo cannot erase a loss. A lost game loaded from a save without
   a move history cannot be undone.
+- **Game history.** Every counted game (won, lost, abandoned) becomes a
+  versioned `GameRecord` in `game/history.py`: id, wall-clock start and
+  end, mode (`level`, `drill` or `rung`, plus a name), level, outcome,
+  seconds, the assists used, the board (size, mines, first click), the
+  timed moves, a derived `summary` and an `analysis` slot that later
+  features fill (per-rule replay results). A record is full (board and
+  moves) or pruned (summary only); everything derived works from a
+  pruned record. The history is the single source of truth: statistics,
+  best times, streaks, goals and later charts are folds of it, and
+  only `level` records enter the statistics, so drills and ladder games
+  can be stored without touching them. Storage is a `history/` directory
+  next to `stats.json` (so `MS5_STATS` moves it too): an append-only
+  `current.jsonl`, rolled into `NNNN.jsonl.xz` (lzma, standard library)
+  every 500 records. At each roll, only the newest 2,000 records and the
+  record holding each mode's best time keep their board and moves; the
+  rest are rewritten, atomically, as summaries. The reader returns all
+  records oldest first, skips a truncated last line and a record that a
+  cut-short roll left in two files. `stats.json` is a cache with a
+  version and a stamp of the history; it is rebuilt when missing or
+  stale. Reset statistics clears the history.
+- **Per-game metrics** are computed when the game is recorded and kept in
+  `summary`: efficiency (clicks per opened cell, wasted clicks), pace
+  (seconds to the first move after the opening click, longest pause,
+  mean time between moves) and accuracy (flag precision against the
+  mines, undos, lost).
+- **Goals** (`game/goals.py`): a win streak, a best time under N seconds
+  or N wins, each at one level. Targets are in `goals.json` next to the
+  history; progress is read from the statistics (so it counts only
+  unassisted preset games) and shown in the Statistics window, where
+  goals are added and removed. **Export history** (Game menu) writes one
+  CSV row per record, pruned ones included.
 - **Replay analysis.** After a game ends, step through it move by move.
   Each move is judged on what the player could see: provably safe
   (forced), or a guess with its mine probability. For a guess with a
@@ -826,6 +857,20 @@ Decisions made during implementation that depart from the plan above
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.
+- **Moves are timed; there is no compatibility with older data.** Each
+  move carries `at`, seconds on the game clock (`Game.elapsed`), as a
+  sixth item of its JSON form, so `toggle_flag` takes `now`. Old saves
+  and the old `stats.json` no longer load. The golden save was
+  regenerated again (boards and proofs unchanged). `stats.json` is
+  version 2, a cache of the history.
+- **History bookkeeping choices.** `Outcome` lives in `game/history.py`
+  (re-exported by `game`). A game without a complete move log (loaded
+  from a save without moves) is stored as a pruned record with an empty
+  summary. A chord with nothing to open is not a move in the log, so
+  `wasted_clicks` counts only clicks that opened nothing and flags that
+  were removed again. `StatsRecorder.start` takes `now` to time an
+  abandoned game. Goals are kept outside `StatsRecorder` because their
+  progress reads `Stats`.
 - **The first board does not wait for the worker pool.** The app starts
   the pool with `Generator.start(background=True)`: a daemon thread
   loads the Numba kernels in the app's process, then starts and warms

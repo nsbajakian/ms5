@@ -208,7 +208,7 @@ def flagged(board: Board, click: int, *actions: tuple[str, int]) -> Game:
     game = play(board, click)
     for action, cell in actions:
         if action == "flag":
-            game.toggle_flag(cell)
+            game.toggle_flag(cell, 0.0)
         else:
             game.reveal(cell, 2.0)
     return game
@@ -256,7 +256,7 @@ def test_removing_a_flag_is_not_judged() -> None:
 
 def test_a_flag_before_the_first_click_is_judged_on_the_mine_density() -> None:
     game = Game(2, 2, 1, lambda _click: fixed(COIN, COIN_CLICK))
-    game.toggle_flag(0)
+    game.toggle_flag(0, 0.0)
     game.reveal(COIN_CLICK, 1.0)
     first = analyses(game)[0]
     assert (first.verdict, first.risk) == (Verdict.GUESS, Fraction(3, 4))
