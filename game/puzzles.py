@@ -36,7 +36,7 @@ from generator import (
     Generator,
     Level,
 )
-from solver import RULE_TIERS, Rule, Solver
+from solver import RULE_TIERS, Rule, Solver, Tier
 
 from .history import GameRecord
 from .positions import (
@@ -71,7 +71,9 @@ class Puzzle:
     first deduction's safe cells is enough). ``proof`` holds the steps
     at the puzzle's own reasoning level, which explain the answers.
     ``rule`` is the hardest rule the required cells need. ``limit`` is
-    the time allowed in seconds, if any.
+    the time allowed in seconds, if any. ``tier`` is the reasoning tier
+    that decides a quiz's required cells (None for find the move), so a
+    review can rebuild the puzzle from its logged position.
     """
 
     kind: PuzzleKind
@@ -83,6 +85,7 @@ class Puzzle:
     proof: Deductions
     rule: Rule | None
     limit: float | None = None
+    tier: int | None = None
 
     def explanation(self, cell: int) -> Explanation | None:
         """Explain the deduction that decides a cell.
@@ -233,13 +236,13 @@ def quiz_puzzle(generated: GeneratedBoard, rng: random.Random, title: str) -> Pu
             board's level (cannot happen for a board with a proof).
     """
     tier = generated.request.difficulty.max_tier
-    level_solver, full = Solver(max_tier=tier), Solver()
+    level_solver = Solver(max_tier=tier)
     steps = generated.proof.steps
     top = [i for i, step in enumerate(steps) if step.tier == tier]
     rest = [i for i, step in enumerate(steps) if step.tier != tier]
     rng.shuffle(top)
     rng.shuffle(rest)
-    best: tuple[tuple[bool, bool, int], Position, Deductions, Rule | None] | None = None
+    best: tuple[tuple[bool, bool, int], Position] | None = None
     for point in (top + rest)[:QUIZ_TRIES]:
         position = position_at_step(generated, point)
         proof = deductions(position, level_solver)
@@ -249,22 +252,51 @@ def quiz_puzzle(generated: GeneratedBoard, rng: random.Random, title: str) -> Pu
         below = rule is None or RULE_TIERS[rule] < tier
         rank = (below, len(proof.safe) > QUIZ_MAX_CELLS, len(proof.safe))
         if best is None or rank < best[0]:
-            best = rank, position, proof, rule
+            best = rank, position
         if not rank[0] and not rank[1]:
             break
     if best is None:
         raise ValueError("No point of the proof proves a safe cell")
-    _, position, proof, rule = best
+    _, position = best
+    puzzle = quiz_from_position(position, int(tier), f"quiz:{position.key()}", title)
+    # The position was chosen for having safe cells at this tier.
+    assert puzzle is not None
+    return puzzle
+
+
+def quiz_from_position(
+    position: Position, tier: int, key: str, title: str
+) -> Puzzle | None:
+    """Make a quiz puzzle from a position and the tier that asks the cells.
+
+    The required cells are those the solver proves with rules up to
+    ``tier``; every cell the full solver proves is an answer.
+
+    Args:
+        position: What the player sees.
+        tier: Highest reasoning tier the required cells may need.
+        key: The puzzle's key.
+        title: What to call the puzzle.
+
+    Returns:
+        The puzzle, or None when nothing is provably safe at that tier.
+    """
+    level_solver = Solver(max_tier=Tier(tier))
+    proof = deductions(position, level_solver)
+    if not proof.safe:
+        return None
+    rule = proving_rule(position.state(), proof.safe, level_solver)
     return Puzzle(
         PuzzleKind.QUIZ,
-        f"quiz:{position.key()}",
+        key,
         title,
         position,
-        deductions(position, full).safe,
+        deductions(position, Solver()).safe,
         proof.safe,
         proof,
         rule,
         QUIZ_SECONDS,
+        tier,
     )
 
 
@@ -348,14 +380,16 @@ class Stage(StrEnum):
     EMPTY = "empty"
 
 
-EMPTY_TEXT = {
+EMPTY_TEXT: dict[PuzzleKind | None, str] = {
+    None: "Nothing is due for review.",
     PuzzleKind.FIND: (
         "No missed chances left to practice. They come from your recorded "
         "games: a move where you guessed although a safe cell could be proven."
     ),
     PuzzleKind.QUIZ: "No board could be generated. Press Next to try again.",
 }
-LOADING_TEXT = {
+LOADING_TEXT: dict[PuzzleKind | None, str] = {
+    None: "Looking for puzzles due for review…",
     PuzzleKind.FIND: "Looking for missed chances in your games…",
     PuzzleKind.QUIZ: "Dealing a board…",
 }
@@ -382,10 +416,11 @@ class PuzzleRunner:
 
     def __init__(
         self,
-        kind: PuzzleKind,
+        kind: PuzzleKind | None,
         deal: Dealer,
         log: PracticeLog,
         *,
+        empty: Callable[[], str] | None = None,
         executor: Executor | None = None,
         clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
@@ -393,14 +428,18 @@ class PuzzleRunner:
         """Prepare a runner; call ``next`` to deal the first puzzle.
 
         Args:
-            kind: Kind of puzzle dealt.
+            kind: Kind of puzzle dealt; None for a review, which deals
+                both kinds and marks its attempts as reviews.
             deal: Makes the next puzzle, or None when there are no more.
             log: Where attempts are written.
+            empty: Describes why nothing was dealt, instead of the
+                kind's fixed text.
             executor: Runs the dealing; one thread if omitted.
             clock: Monotonic time in seconds.
             wall: Epoch time in seconds.
         """
         self.kind = kind
+        self._empty = empty
         self._deal = deal
         self.log = log
         self._executor = executor or ThreadPoolExecutor(
@@ -509,6 +548,10 @@ class PuzzleRunner:
             "rule": None if puzzle.rule is None else puzzle.rule.value,
             "required": len(puzzle.required),
         }
+        if puzzle.tier is not None:
+            data["tier"] = puzzle.tier
+        if self.kind is None:
+            data["review"] = True
         attempt = Attempt.new(
             kind=puzzle.kind,
             key=puzzle.key,
@@ -550,10 +593,12 @@ class PuzzleRunner:
         if self.stage is Stage.LOADING:
             return LOADING_TEXT[self.kind]
         if self.stage is Stage.EMPTY or self.puzzle is None:
-            return self.error or EMPTY_TEXT[self.kind]
+            if self.error:
+                return self.error
+            return EMPTY_TEXT[self.kind] if self._empty is None else self._empty()
         puzzle = self.puzzle
         if self.stage is Stage.SHOWING:
-            return f"{puzzle.title}. {TASK_TEXT[self.kind]}"
+            return f"{puzzle.title}. {TASK_TEXT[puzzle.kind]}"
         result = self.result
         assert result is not None
         lines = [self._verdict(puzzle, result)]

@@ -5,15 +5,12 @@ Updated: 2026-12-17
 Branch / worktree: phase-5-review at /home/user/ms5-wt/phase-5
 
 ## Done
-- (nothing yet)
+- game/review.py (schedule, rebuild, dealer, runner, empty text), Puzzle.tier, quiz_from_position, tier and review in attempt data, tests (100% on game.review and game.puzzles)
 
 ## Current step
-1. game/review.py (Leitner fold)
+4. UI: Training > Review due puzzles…, window title, empty text (runner kind None = review)
 
 ## Next
-2. Puzzle.tier, quiz_from_position, tier in quiz attempt data
-3. Review dealer in game/review.py or puzzles.py; "review": true in data
-4. UI: Training > Review due puzzles…, window title, empty text
 5. tools/ui_smoke.py step; README and overall_plan.md
 6. Full CI and smoke
 
