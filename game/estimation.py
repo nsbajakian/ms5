@@ -30,7 +30,7 @@ from types import MappingProxyType
 from typing import Final
 
 from analysis import cell_name
-from generator import GeneratedBoard, Generator, Level
+from generator import PRESETS, GeneratedBoard, Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Solver
 
 from .charts import Chart, ChartKind, Series
@@ -177,7 +177,7 @@ def estimate_dealer(
     title = f"{level.value.capitalize()} board"
 
     def deal(_canceled: Canceled) -> Estimate | None:
-        fresh = fresh_board(level, seeds, making)
+        fresh = fresh_board(PRESETS[level], seeds, making)
         return None if fresh is None else estimate_puzzle(*fresh, title, engine)
 
     return deal

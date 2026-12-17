@@ -46,8 +46,8 @@ decisions are in `overall_plan.md`.
   30–80, large more.
 
 ## Status (2026-12-17)
-- Waves A and B (Phases 1 to 6) and Phases 7 and 8 of Wave C are merged
-  into `feature/learning`; CI and smoke pass there. Phase 9 is next.
+- Waves A and B (Phases 1 to 6) and Wave C (Phases 7 to 9) are merged
+  into `feature/learning`; CI and smoke pass there. Wave D is next.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
@@ -75,6 +75,19 @@ decisions are in `overall_plan.md`.
   - The calibration chart opens from the window's Calibration button,
     not from the history's charts window, since it reads the practice
     log. Both draw through `ui/chart_canvas.py`.
+- Phase 9 (pattern library and lessons) is done on `feature/phase-9`
+  and merged into `feature/learning`. Choices made there:
+  - Patterns are rows of symbols with walls at the board's edges; the
+    marked conclusion is what the pattern teaches, and the solver may
+    decide more beside it.
+  - One window, Training > Lessons…, holds both the lessons and the
+    library: each pattern belongs to its rule's lesson.
+  - Lesson puzzles come from fresh drill boards and must need exactly
+    the lesson's rule. The Full lesson asks for the mines, since safe
+    cells at the lowest tier always come from Zero.
+  - Five different puzzles solved pass a lesson. The drill is offered
+    at the end; its result is not part of the lesson's progress, which
+    comes from the attempts log only. Lesson attempts are not reviewed.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
@@ -143,7 +156,7 @@ decisions are in `overall_plan.md`.
     estimate of its mine chance with a slider, then see the exact value.
     Scored by the error. A calibration chart (your estimates against
     the truth) uses the charts module.
-- **Phase 9, pattern library and tutorial, by a Sonnet subagent (high, large).**
+- **Phase 9, pattern library and tutorial, by a Sonnet subagent (high, large).** Done.
   - **17:** named patterns (1-1, 1-2, 1-2-1, 1-2-2-1, the wall and corner
     cases, and others). Each is a small position, written as data, with
     its conclusion and the rule it needs. Tests check every pattern

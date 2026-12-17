@@ -1,4 +1,4 @@
-"""A window for puzzles: find the move, and the flash quiz.
+"""A window for puzzles: find the move, the flash quiz and lessons.
 
 The window draws the runner's position, passes clicks on to it and shows
 its text; dealing, timing and grading all happen in ``game.puzzles``.
@@ -6,7 +6,8 @@ Picked cells get a dot. Once a puzzle is graded the mines are shown,
 found cells are outlined green, missed ones yellow and wrong ones red,
 and the deduction that explains the answer is outlined as a hint is.
 The quiz window has a level menu; choosing a level starts a new runner.
-A review window deals both kinds, so it has the Done button but no menu.
+A review window deals both kinds, so it has the Done button but no menu;
+so does a lesson's window.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ TITLES: Final[dict[PuzzleKind | None, str]] = {
     None: "Review",
     PuzzleKind.FIND: "Find the move",
     PuzzleKind.QUIZ: "Flash quiz",
+    PuzzleKind.LESSON: "Lesson puzzles",
 }
 PICK_COLOR: Final = "#6CA6FF"
 
@@ -202,10 +204,10 @@ class PuzzleWindow:
             state="normal" if runner.stage is Stage.GRADED else "disabled"
         )
         puzzle = runner.puzzle
-        # Find the move is graded at the first pick, so only a quiz is "done".
-        quiz = puzzle is not None and puzzle.kind is PuzzleKind.QUIZ
+        # Find the move is graded at the first pick, so it is never "done".
+        done = puzzle is not None and puzzle.kind is not PuzzleKind.FIND
         self.done_button.configure(
-            state="normal" if runner.stage is Stage.SHOWING and quiz else "disabled"
+            state="normal" if runner.stage is Stage.SHOWING and done else "disabled"
         )
         canvas = self.board_view.canvas
         canvas.delete(MARK_TAG)
