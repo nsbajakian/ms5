@@ -1,4 +1,4 @@
-"""Puzzles: find the move from your own games, and the flash quiz.
+"""Puzzles: find the move from your own games, the flash quiz and lessons.
 
 A ``Puzzle`` is a position and what the player should find in it:
 
@@ -10,6 +10,10 @@ A ``Puzzle`` is a position and what the player should find in it:
   open numbers prove safe, within ``QUIZ_SECONDS``. Only cells the
   level's own reasoning proves are required; a cell that needs a higher
   rule counts as found if picked, and is never missed.
+
+- A *lesson* puzzle (``PuzzleKind.LESSON``, made in ``game.lessons``) is
+  graded like the quiz, without a time limit. The Full lesson asks for
+  the mines instead of the safe cells (``Puzzle.mines``).
 
 ``grade`` judges the picked cells, and ``PuzzleRunner`` deals puzzles on
 a background thread, times them, grades them and writes each attempt to
@@ -35,6 +39,7 @@ from generator import (
     GenerationRequest,
     Generator,
     Level,
+    Preset,
 )
 from solver import RULE_TIERS, Rule, Solver, Tier
 
@@ -73,7 +78,8 @@ class Puzzle:
     ``rule`` is the hardest rule the required cells need. ``limit`` is
     the time allowed in seconds, if any. ``tier`` is the reasoning tier
     that decides a quiz's required cells (None for find the move), so a
-    review can rebuild the puzzle from its logged position.
+    review can rebuild the puzzle from its logged position. ``mines``
+    is True when the cells to find are mines rather than safe cells.
     """
 
     kind: PuzzleKind
@@ -86,6 +92,7 @@ class Puzzle:
     rule: Rule | None
     limit: float | None = None
     tier: int | None = None
+    mines: bool = False
 
     def explanation(self, cell: int) -> Explanation | None:
         """Explain the deduction that decides a cell.
@@ -140,10 +147,10 @@ def grade(puzzle: Puzzle, picked: Iterable[int]) -> Grade:
     chosen = frozenset(picked)
     found = chosen & puzzle.answers
     wrong = chosen - puzzle.answers
-    if puzzle.kind is PuzzleKind.QUIZ:
-        missed = puzzle.required - chosen
-    else:
+    if puzzle.kind is PuzzleKind.FIND:
         missed = frozenset() if found else puzzle.required
+    else:
+        missed = puzzle.required - chosen
     return Grade(found, missed, wrong)
 
 
@@ -319,19 +326,19 @@ def quiz_dealer(
     title = f"{level.value.capitalize()} quiz"
 
     def deal(_canceled: Canceled) -> Puzzle | None:
-        fresh = fresh_board(level, seeds, making)
+        fresh = fresh_board(PRESETS[level], seeds, making)
         return None if fresh is None else quiz_puzzle(*fresh, title)
 
     return deal
 
 
 def fresh_board(
-    level: Level, seeds: Callable[[], int], generator: Generator
+    preset: Preset, seeds: Callable[[], int], generator: Generator
 ) -> tuple[GeneratedBoard, random.Random] | None:
-    """Generate a board of a level, trying up to ``QUIZ_BOARDS`` seeds.
+    """Generate a board of a preset, trying up to ``QUIZ_BOARDS`` seeds.
 
     Args:
-        level: The level's size, mines and difficulty.
+        preset: The board's size, mines and difficulty.
         seeds: Seeds for the boards.
         generator: Generator to use.
 
@@ -339,7 +346,6 @@ def fresh_board(
         The board and the random source its seed started (which chose
         the first click), or None when every try failed.
     """
-    preset = PRESETS[level]
     for _ in range(QUIZ_BOARDS):
         seed = seeds()
         rng = random.Random(seed)
@@ -404,11 +410,13 @@ EMPTY_TEXT: dict[PuzzleKind | None, str] = {
         "games: a move where you guessed although a safe cell could be proven."
     ),
     PuzzleKind.QUIZ: "No board could be generated. Press Next to try again.",
+    PuzzleKind.LESSON: "No puzzle could be dealt. Press Next to try again.",
 }
 LOADING_TEXT: dict[PuzzleKind | None, str] = {
     None: "Looking for puzzles due for review…",
     PuzzleKind.FIND: "Looking for missed chances in your games…",
     PuzzleKind.QUIZ: "Dealing a board…",
+    PuzzleKind.LESSON: "Dealing a puzzle…",
 }
 TASK_TEXT = {
     PuzzleKind.FIND: (
@@ -419,7 +427,15 @@ TASK_TEXT = {
         "Click every cell that the open numbers prove safe (click again to "
         "take one back), then press Done."
     ),
+    PuzzleKind.LESSON: (
+        "Click every cell that the open numbers prove safe with this "
+        "lesson's rules (click again to take one back), then press Done."
+    ),
 }
+MINES_TEXT = (
+    "Click every cell that the open numbers prove to be a mine with this "
+    "lesson's rules (click again to take one back), then press Done."
+)
 
 
 class PuzzleRunner:
@@ -525,7 +541,7 @@ class PuzzleRunner:
         return max(0.0, self.puzzle.limit - (self._clock() - self._started))
 
     def pick(self, cell: int) -> bool:
-        """Pick a hidden cell, or take back a picked one (quiz only).
+        """Pick a hidden cell, or take back a picked one (not find the move).
 
         Find the move is graded at the first pick.
 
@@ -615,7 +631,8 @@ class PuzzleRunner:
             return EMPTY_TEXT[self.kind] if self._empty is None else self._empty()
         puzzle = self.puzzle
         if self.stage is Stage.SHOWING:
-            return f"{puzzle.title}. {TASK_TEXT[puzzle.kind]}"
+            task = MINES_TEXT if puzzle.mines else TASK_TEXT[puzzle.kind]
+            return f"{puzzle.title}. {task}"
         result = self.result
         assert result is not None
         lines = [self._verdict(puzzle, result)]
@@ -640,7 +657,8 @@ class PuzzleRunner:
         ]
         extra = len(result.found - puzzle.required)
         if extra:
-            parts.append(f"{extra} more beyond this level")
+            scope = "lesson" if puzzle.kind is PuzzleKind.LESSON else "level"
+            parts.append(f"{extra} more beyond this {scope}")
         if result.wrong:
             parts.append(f"{len(result.wrong)} not provable")
         return f"{', '.join(parts)}, in {self.seconds:.1f} s."

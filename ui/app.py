@@ -41,6 +41,7 @@ from game import (
 )
 from game.autosave import autosave_path
 from game.estimation import EstimateRunner, estimate_dealer
+from game.lessons import Lesson, lesson_dealer
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
 from game.review import review_runner
@@ -54,6 +55,7 @@ from .charts_window import ChartsWindow
 from .darkmode import enable_dark_title_bar
 from .files import ask_export_path, ask_open_path, ask_save_path
 from .ghost_strip import GhostStrip
+from .lesson_window import LessonWindow
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .preferences_window import PreferencesWindow
 from .probability_window import ProbabilityWindow
@@ -125,6 +127,7 @@ FIND_LABEL = "Find the move…"
 QUIZ_LABEL = "Flash quiz…"
 REVIEW_LABEL = "Review due puzzles…"
 ESTIMATE_LABEL = "Probability training…"
+LESSONS_LABEL = "Lessons…"
 SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 RESUME_QUESTION = "{offer}\n\nResume it? If you do not, it is recorded as abandoned."
@@ -423,6 +426,8 @@ class App:
             ),
         ]
         training = [
+            MenuEntry(LESSONS_LABEL, self.show_lessons),
+            SEPARATOR,
             MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
             SEPARATOR,
             *(
@@ -689,6 +694,36 @@ class App:
             The window.
         """
         return self._open_puzzles(None, self._review_runner)
+
+    def show_lessons(self) -> LessonWindow:
+        """Open the lessons, one per rule, with the pattern library.
+
+        Returns:
+            The window.
+        """
+        return LessonWindow(
+            self.root,
+            self.theme,
+            self.practice.attempts,
+            self.show_lesson_puzzles,
+            lambda lesson: self.start_drill(lesson.rule),
+            self.board_view.cell_size,
+        )
+
+    def show_lesson_puzzles(self, lesson: Lesson) -> PuzzleWindow:
+        """Open a lesson's puzzles.
+
+        Args:
+            lesson: The lesson.
+
+        Returns:
+            The window.
+        """
+
+        def make(_level: Level | None) -> PuzzleRunner:
+            return PuzzleRunner(PuzzleKind.LESSON, lesson_dealer(lesson), self.practice)
+
+        return self._open_puzzles(None, make)
 
     def _estimate_runner(self, level: Level) -> EstimateRunner:
         return EstimateRunner(estimate_dealer(level), self.practice)
