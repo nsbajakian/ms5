@@ -35,12 +35,21 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 ## How the user wants work done
 
 - Ask before every merge into `main` and every push.
-- Do not create subagents; do work directly unless the user asks for
-  subagents again.
+- Subagents: only for the Sonnet phases of `docs/feature_plan.md`, as the
+  user asked; otherwise do work directly.
 - Verify claims yourself (run CI and the smoke test) before reporting
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees alone, e.g.
   `claude/codebase-refactor-readability-*`.
+
+## In progress: practice and progress features (2026-12-16)
+
+The plan is `docs/feature_plan.md`, with its status at the top. Work happens on
+the integration branch `feature/practice`, with per-phase worktrees under
+`.claude/worktrees/`. The user asked for Sonnet subagents for the Sonnet
+phases, run in parallel. Every phase keeps `docs/progress/phase-<n>.md`
+(protocol in `docs/progress/README.md`) because usage limits can stop
+an agent at any time.
 
 ## Status (2026-12-16)
 

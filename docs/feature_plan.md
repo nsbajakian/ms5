@@ -25,6 +25,14 @@
 - Every agent's prompt starts with "Read your progress file first and continue from it". A stopped agent is resumed by message if it is still alive, otherwise by a fresh subagent on the same worktree.
 - I read the progress files across the worktrees to report status to you. Each progress file is deleted when its phase merges, and its decisions move to `overall_plan.md`.
 
+## Status (2026-12-16)
+- Wave A is done and merged into `feature/practice` (Phases 1, 4 and 3a); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
+- Notes for later phases:
+  - `GameRecord.analysis` (game/history.py) is the slot Phase 2 fills.
+  - `StatsRecorder.start` derives only a `level` mode, so Phase 3b must add a way to pass `Mode(drill|rung, name)`.
+  - Goals are owned by `App` (`app.goals`). "Export history…" is in the Game menu.
+- Next: Wave B (Phase 2 by the Opus session, Phase 5a by a Sonnet subagent).
+
 ## Wave A (in parallel)
 - **Phase 1, history, by a Sonnet subagent.**
   - New `game/history.py`. Each record is versioned and holds: id, timestamps, mode (level, drill or rung), outcome, which assists were used, the layout and first click, and the timed moves.
