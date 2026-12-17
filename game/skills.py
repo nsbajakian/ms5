@@ -44,7 +44,7 @@ from solver import (
 )
 
 from .history import GameRecord, HistoryStore, ModeKind, Outcome
-from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells
+from .moves import NON_OPENING_KINDS, Move, MoveKind, opened_cells, without_marks
 from .replay import ReplayAnalyzer, Verdict
 
 SKILLS_VERSION: Final = 1
@@ -314,6 +314,9 @@ def analyze_game(
         The report, or None if canceled.
     """
     solver = solver if solver is not None else Solver()
+    # Marks and notes are a scratchpad; the analyzer leaves them out too,
+    # so its indexes count the same moves.
+    moves = without_marks(moves)
     analyzer = ReplayAnalyzer(board, moves, engine, solver)
     rules: dict[Rule, RuleResult] = {}
     guesses = blind = unknown = judged = 0
@@ -365,11 +368,13 @@ def analyze_record(
     Returns:
         The report, or None for a pruned record or when canceled.
     """
-    if record.board is None or record.moves is None:
+    moves = record.judged_moves
+    if record.board is None or moves is None:
         return None
     b = record.board
     board = Board(Grid(b.width, b.height), frozenset(b.mines))
-    return analyze_game(board, record.moves, solver=solver, canceled=canceled)
+    # A misclick's losing move is a slip of the hand, not a missed rule.
+    return analyze_game(board, moves, solver=solver, canceled=canceled)
 
 
 def mode_label(record: GameRecord) -> str:
@@ -379,13 +384,19 @@ def mode_label(record: GameRecord) -> str:
         record: A history record.
 
     Returns:
-        ``Beginner`` for a level, ``Subset drill`` for a drill and
-        ``Rung 3`` for a ladder rung.
+        ``Beginner`` for a level, ``Subset drill`` for a drill,
+        ``Rung 3`` for a ladder rung, ``Custom: Spiral`` for a custom
+        board and ``Beginner, no chording`` for a level played without
+        chording.
     """
     if record.level is not None:
         return record.level.value.title()
+    if record.mode.kind is ModeKind.NOCHORD:
+        return f"{record.mode.name.title()}, no chording"
     if record.mode.kind is ModeKind.DRILL:
         return f"{record.mode.name} drill"
+    if record.mode.kind is ModeKind.CUSTOM:
+        return f"Custom: {record.mode.name}"
     return f"Rung {record.mode.name}"
 
 

@@ -2,6 +2,73 @@
 
 The version is set in `game/version.py`.
 
+## 0.3.0 (2026-12-17)
+
+Learning, analysis and comfort features. Saves, the game history and
+statistics from 0.2.0 still load; games recorded before this version
+show unknown for the new per-game fields (minimum clicks, efficiency).
+
+Puzzles and training
+
+- Training > Find the move...: positions from your own games where you
+  guessed although a safe cell could be proven.
+- Training > Flash quiz...: click every cell a position proves safe
+  within 30 seconds.
+- Training > Probability training...: estimate an undecided cell's mine
+  chance, then see the exact value; a calibration chart compares your
+  estimates with the truth.
+- Training > Review due puzzles...: missed puzzles come back after 1, 2,
+  4, 8 and 16 days.
+- Training > Lessons...: one lesson per deduction rule, with a pattern
+  library (1-1, 1-2, 1-2-1, 1-2-2-1, wall and corner cases and others),
+  puzzles from fresh boards and the rule's drill.
+- Training > This week...: a weekly plan from your two lowest skill
+  ratings, the reviews due and a level goal.
+- Puzzle attempts go to their own log, `practice.jsonl`, next to the
+  history; they never touch the statistics, bests or the ladder.
+
+Analysis
+
+- Assist > Why not?... (W): why a hidden cell cannot be decided yet,
+  with two layouts that both fit. Assisted during play, free after the
+  game, in replay and in puzzles.
+- Minimum clicks for a board and your efficiency, in the win notice,
+  Statistics and replay.
+- Replay: a thinking-time heatmap, and the proof's run beside yours.
+- Skill ratings per deduction rule in Statistics, with a rating chart.
+- Records per mode: fewest clicks, best efficiency and the longest run
+  of wins without flags.
+
+Play and comfort
+
+- Pause (F3, the status bar's Pause button or Game > Pause) hides the
+  board and stops the clock; Preferences can pause when the window
+  loses focus or is minimized.
+- Autosave after each move, on pause and on quit; the next start offers
+  to resume the game. Declining records it as abandoned.
+- Game > Preferences...: rebind every keyboard action, and mouse options
+  (open on release, two-button chord, swapped buttons, right-click
+  cycle). Bindings, zoom, the View toggles and the pause option are kept
+  in `settings.json`.
+- Safe marks and notes: middle click or M cycles a cell through a safe
+  mark and a note. They are a scratchpad: replay leaves them out.
+- View > Effective numbers: each number minus its adjacent flags.
+- Assist > Warn on wrong flags: flags the opened numbers contradict are
+  outlined at once.
+- Before an assist first marks a game as assisted, a question asks
+  whether to use it; Preferences can turn the question off.
+- Misclick check: a losing click near the edge of a proven-safe
+  neighbor, or very soon after the previous move, asks whether it was a
+  misclick. The loss still counts, but a misclick's losing move is not
+  judged as a missed deduction, and Statistics counts misclicks per
+  mode.
+- Game > Board editor...: place mines and the first click, check that
+  the board is no-guess and the highest rule it needs, see where the
+  solver stops, save it to `boards.json` and play it as a custom game
+  with its own bests, charts and records.
+- Game > No chording: level games without chords, recorded as their own
+  mode.
+
 ## 0.2.0 (2026-12-16)
 
 Practice and progress features. Saves made with 0.1.0 and its

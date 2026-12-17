@@ -29,11 +29,14 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
+from analysis import efficiency, minimum_clicks
+from board import Board, Grid
 from generator import Level
 
 from .assists import AssistKind
 from .files import write_atomic
 from .moves import (
+    MARK_KINDS,
     Move,
     MoveKind,
     move_from_json,
@@ -46,6 +49,8 @@ ROLL_SIZE = 500
 KEEP_FULL = 2000
 CURRENT = "current.jsonl"
 SEGMENT = re.compile(r"\d{4}\.jsonl\.xz")
+# Summary fields that older records lack; they are read as unknown.
+LATER_FIELDS = frozenset({"min_clicks", "efficiency"})
 
 
 class Outcome(StrEnum):
@@ -59,13 +64,17 @@ class Outcome(StrEnum):
 class ModeKind(StrEnum):
     """What kind of game was played.
 
-    Only ``LEVEL`` games count in the statistics; drills and ladder
-    rungs are stored, and left out of them.
+    Only ``LEVEL`` games count in the statistics; drills, ladder rungs,
+    custom boards from the editor and level games played without
+    chording (``NOCHORD``, named after the level) are stored, and left
+    out of them.
     """
 
     LEVEL = "level"
     DRILL = "drill"
     RUNG = "rung"
+    CUSTOM = "custom"
+    NOCHORD = "nochord"
 
 
 @dataclass(frozen=True, slots=True)
@@ -86,6 +95,18 @@ class Mode:
             The mode, named after the level.
         """
         return cls(ModeKind.LEVEL, level.value)
+
+    @classmethod
+    def without_chords(cls, level: Level) -> Mode:
+        """Return the mode of a preset-level game played without chording.
+
+        Args:
+            level: The level played.
+
+        Returns:
+            The ``nochord`` mode, named after the level.
+        """
+        return cls(ModeKind.NOCHORD, level.value)
 
     @property
     def key(self) -> str:
@@ -117,7 +138,11 @@ class Summary:
         opened nothing and did not hit a mine, plus flag clicks that
         were reverted later (the flag and its removal each count).
         A chord that has nothing to open is not a move, so it is not
-        counted.
+        counted. ``min_clicks`` is the fewest clicks that open every safe
+        cell of the board, and ``efficiency`` that minimum over
+        ``clicks`` for a won game (above 1 when chords saved clicks).
+        Both are None when unknown, as in records from before they
+        existed.
 
     Pace, in seconds on the game clock:
         ``first_move_seconds`` from the opening click to the next move,
@@ -143,6 +168,8 @@ class Summary:
     flag_precision: float | None = None
     undos: int = 0
     lost: bool = False
+    min_clicks: int | None = None
+    efficiency: float | None = None
 
     @classmethod
     def from_json(cls, data: Any) -> Summary:
@@ -158,7 +185,9 @@ class Summary:
             ValueError: A field is missing, unknown or has the wrong type.
         """
         defaults = {f.name: f.default for f in fields(cls)}
-        if not isinstance(data, dict) or set(data) != set(defaults):
+        if not isinstance(data, dict) or not (
+            set(defaults) - LATER_FIELDS <= set(data) <= set(defaults)
+        ):
             raise ValueError("A summary must have exactly the summary fields")
         for name, value in data.items():
             default = defaults[name]
@@ -166,6 +195,8 @@ class Summary:
                 valid = isinstance(value, bool)
             elif isinstance(default, int):
                 valid = type(value) is int and value >= 0
+            elif name == "min_clicks":
+                valid = value is None or (type(value) is int and value >= 0)
             else:
                 valid = value is None or (
                     isinstance(value, int | float) and not isinstance(value, bool)
@@ -175,18 +206,26 @@ class Summary:
         return cls(**data)
 
 
-def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> Summary:
+def summarize(
+    moves: Sequence[Move],
+    mines: Iterable[int],
+    outcome: Outcome,
+    min_clicks: int | None = None,
+) -> Summary:
     """Work out the metrics of a game.
 
     Args:
         moves: The game's timed moves.
         mines: Mine cells.
         outcome: How the game ended.
+        min_clicks: The board's minimum number of clicks, if known.
 
     Returns:
         The summary.
     """
     mine_set = set(mines)
+    # Safe marks are the player's private notes: they change no metric.
+    moves = [m for m in moves if m.kind not in MARK_KINDS]
     clicks = [m for m in moves if m.kind in (MoveKind.REVEAL, MoveKind.CHORD)]
     empty = sum(1 for m in clicks if not m.opened and m.exploded is None)
     opened = len(opened_cells(moves))
@@ -202,6 +241,9 @@ def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> 
     correct = len(flags & mine_set)
     times = [m.at for m in moves]
     gaps = [b - a for a, b in pairwise(times)]
+    ratio = None
+    if outcome is Outcome.WON and min_clicks is not None:
+        ratio = efficiency(min_clicks, len(clicks))
     return Summary(
         moves=len(moves),
         clicks=len(clicks),
@@ -217,7 +259,23 @@ def summarize(moves: Sequence[Move], mines: Iterable[int], outcome: Outcome) -> 
         flag_precision=correct / len(flags) if flags else None,
         undos=sum(1 for m in moves if m.kind is MoveKind.UNDO),
         lost=outcome is Outcome.LOST,
+        min_clicks=min_clicks,
+        efficiency=ratio,
     )
+
+
+def describe_efficiency(summary: Summary) -> str:
+    """Write the minimum clicks and the efficiency of a game.
+
+    Args:
+        summary: The game's summary.
+
+    Returns:
+        For example ``"min 38 clicks, 82%"``; empty when either is unknown.
+    """
+    if summary.min_clicks is None or summary.efficiency is None:
+        return ""
+    return f"min {summary.min_clicks} clicks, {summary.efficiency:.0%}"
 
 
 def _first_move(moves: Sequence[Move]) -> float | None:
@@ -243,6 +301,8 @@ class GameRecord:
     ``board`` and ``moves`` are both present (a full record) or both
     None (a pruned one). ``analysis`` is for results worked out later,
     such as per-rule replay results; the history never reads it.
+    ``misclick`` marks a loss the player said was a slip of the hand:
+    its losing move is not judged (see ``judged_moves``).
     """
 
     id: str
@@ -257,6 +317,7 @@ class GameRecord:
     moves: tuple[Move, ...] | None
     summary: Summary
     analysis: Mapping[str, Any] | None = None
+    misclick: bool = False
 
     def __post_init__(self) -> None:
         """Check the record is full or pruned.
@@ -282,6 +343,7 @@ class GameRecord:
         ended: float,
         board: BoardRecord | None,
         moves: Sequence[Move] | None,
+        misclick: bool = False,
     ) -> GameRecord:
         """Create a record for a game that just ended.
 
@@ -294,11 +356,17 @@ class GameRecord:
             ended: Wall-clock end time (epoch seconds).
             board: The board, or None for a pruned record.
             moves: The timed moves, or None for a pruned record.
+            misclick: The player said the losing move was a misclick;
+                only a loss keeps it.
 
         Returns:
             The record, with a new id and its summary.
         """
         mines = () if board is None else board.mines
+        minimum = None
+        if board is not None:
+            grid = Grid(board.width, board.height)
+            minimum = minimum_clicks(Board(grid, frozenset(board.mines)))
         return cls(
             id=uuid.uuid4().hex,
             started=ended - seconds,
@@ -310,7 +378,10 @@ class GameRecord:
             assists=tuple(sorted(set(assists))),
             board=board,
             moves=None if moves is None else tuple(moves),
-            summary=Summary() if moves is None else summarize(moves, mines, outcome),
+            summary=Summary()
+            if moves is None
+            else summarize(moves, mines, outcome, minimum),
+            misclick=misclick and outcome is Outcome.LOST,
         )
 
     @property
@@ -321,6 +392,18 @@ class GameRecord:
             True when any assist was used.
         """
         return bool(self.assists)
+
+    @property
+    def judged_moves(self) -> tuple[Move, ...] | None:
+        """Return the moves a replay judges as the player's reasoning.
+
+        Returns:
+            The moves, without the losing one when it was a misclick;
+            None for a pruned record.
+        """
+        if self.moves is None or not self.misclick:
+            return self.moves
+        return self.moves[:-1]
 
     @property
     def full(self) -> bool:
@@ -369,7 +452,7 @@ class GameRecord:
             else [move_to_json(m) for m in self.moves],
             "summary": asdict(self.summary),
             "analysis": self.analysis,
-        }
+        } | ({"misclick": True} if self.misclick else {})
 
     @classmethod
     def from_json(cls, data: Any) -> GameRecord:
@@ -409,6 +492,9 @@ class GameRecord:
         analysis = data["analysis"]
         if analysis is not None and not isinstance(analysis, dict):
             raise ValueError("analysis must be a mapping or null")
+        misclick = data.get("misclick", False)
+        if type(misclick) is not bool:
+            raise ValueError("A record's misclick must be true or false")
         times = (data["started"], data["ended"], data["seconds"])
         if any(type(t) not in (int, float) for t in times):
             raise ValueError("A record's times must be numbers")
@@ -425,6 +511,7 @@ class GameRecord:
             moves=moves,
             summary=Summary.from_json(data["summary"]),
             analysis=analysis,
+            misclick=misclick,
         )
 
 
@@ -460,6 +547,24 @@ def best_holders(records: Iterable[GameRecord]) -> set[str]:
         if held is None or record.seconds < held.seconds:
             best[record.mode.key] = record
     return {record.id for record in best.values()}
+
+
+def mean_efficiencies(records: Iterable[GameRecord]) -> dict[str, float]:
+    """Average the efficiency of the unassisted wins in each mode.
+
+    Args:
+        records: Records in any order.
+
+    Returns:
+        Mean efficiency by mode key; a mode with no known value is left
+        out.
+    """
+    found: dict[str, list[float]] = {}
+    for record in records:
+        value = record.summary.efficiency
+        if record.outcome is Outcome.WON and not record.assisted and value is not None:
+            found.setdefault(record.mode.key, []).append(value)
+    return {key: sum(values) / len(values) for key, values in found.items()}
 
 
 def _parse(text: str) -> Iterator[GameRecord]:

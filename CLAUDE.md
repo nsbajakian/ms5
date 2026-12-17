@@ -40,22 +40,32 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   comment and resolve threads as needed, and merge it (merge commit,
   head branch kept) when every check passes, it has no conflicts and
   the review finds no problems. Otherwise comment instead of merging.
-- Subagents: only for the Sonnet phases of `docs/feature_plan.md`, as the
-  user asked; otherwise do work directly.
+- No subagents for now (the user is near the usage limit): do every
+  phase of `docs/feature_plan.md` directly, Sonnet phases included,
+  until the user says otherwise.
 - Verify claims yourself (run CI and the smoke test) before reporting
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees (`claude/*`) alone.
+- Say when it is a good time to /clear: after each phase merges and CI
+  passes, before starting the next one.
 
-## State (2026-12-16)
+## State (2026-12-17)
 
-The roadmap, the improvement list and `docs/feature_plan.md` are all
-complete; v0.2.0 is published. The release steps are in the `release`
-skill (`.claude/skills/release/SKILL.md`).
+v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
+features in four waves). All four waves (Phases 1 to 12) are merged
+into the integration branch `feature/learning`, and so is the release
+prep (Phase 13). Merging into `main` and tagging v0.3.0 are next, after
+the user's go-ahead.
 
 ## Facts the code does not explain
 
 - Personal project: saves use `.ms5.json`, the statistics override is
   `MS5_STATS`, and old formats are dropped with no migration code.
+- A game save's request is either seeded (`seed`, `difficulty`) or a
+  layout from the board editor (`layout`, `name`); a `layout` key makes
+  it a layout request. Custom boards live in `boards.json`, and their
+  games are the mode `custom:<name>`. Level games played with Game >
+  No chording are the mode `nochord:<level>`.
 - Replay is refused until the game is over, so it cannot act as a hint,
   and it does not mark a game as assisted.
 - Replay analysis takes probabilities from `ProbabilityEngine` and

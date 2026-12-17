@@ -23,11 +23,16 @@ from solver import Rule
 
 from .bests import progress_curve, split_times
 from .history import GameRecord, Outcome
+from .rating import PAR, rating_lines
 from .skills import RULE_ORDER, mode_label, report_of
 
 WINDOW: Final = 20
 MAX_RULES: Final = 5
 TICK_TARGET: Final = 5
+# The rating chart's y axis spans at least this many points.
+RATING_SPAN: Final = 100.0
+# A rating line with more points than this is drawn without dots.
+DOT_LIMIT: Final = 40
 SPLIT_LABELS: Final = ("25%", "50%", "75%")
 # The ranges offered: a label and the number of newest games, None for all.
 RANGES: Final = (("All games", None), ("Last 100", 100), ("Last 20", 20))
@@ -43,15 +48,32 @@ class ChartKind(StrEnum):
     STREAKS = "streaks"
     RULES = "rule misses"
     SPLITS = "splits"
+    CALIBRATION = "calibration"
+    RATINGS = "ratings"
+
+
+# The charts of one mode's games; calibration is drawn from the practice
+# log, and the ratings from the games of every mode.
+HISTORY_CHARTS: Final = (
+    ChartKind.WIN_RATE,
+    ChartKind.TIMES,
+    ChartKind.STREAKS,
+    ChartKind.RULES,
+    ChartKind.SPLITS,
+)
 
 
 @dataclass(frozen=True, slots=True)
 class Series:
-    """One line of a chart: points in x order, drawn as steps or not."""
+    """One line of a chart: points in x order, drawn as steps or not.
+
+    ``dots`` marks each point (a step line never has them).
+    """
 
     label: str
     points: tuple[Point, ...]
     step: bool = False
+    dots: bool = True
 
 
 @dataclass(frozen=True, slots=True)
@@ -273,7 +295,7 @@ def build_chart(
     """Work out one chart.
 
     Args:
-        kind: Which chart.
+        kind: Which chart, one of ``HISTORY_CHARTS``.
         games: Counted games of one mode, oldest first (see ``counted``).
         limit: Show only this many newest games; None for all.
 
@@ -314,7 +336,47 @@ def build_charts(
         limit: Show only this many newest games; None for all.
 
     Returns:
-        One chart per ``ChartKind``, in order.
+        One chart per kind in ``HISTORY_CHARTS``, in order.
     """
     games = counted(records, mode_key)
-    return tuple(build_chart(kind, games, limit) for kind in ChartKind)
+    return tuple(build_chart(kind, games, limit) for kind in HISTORY_CHARTS)
+
+
+def rating_chart(records: Iterable[GameRecord], limit: int | None = None) -> Chart:
+    """Work out the chart of each rule's rating (``game.rating``).
+
+    Args:
+        records: History records of every mode, oldest first.
+        limit: Show only this many newest counted games; None for all.
+
+    Returns:
+        The chart: one line per rated rule, over the counted games
+        (unassisted, with a skill report). With none, its series are
+        empty.
+    """
+    count, lines = rating_lines(records)
+    first = 1 if limit is None else max(1, count - limit + 1)
+    series = tuple(
+        Series(rule.value, clipped, dots=len(clipped) <= DOT_LIMIT)
+        for rule, points in lines.items()
+        if (clipped := _clip(points, first))
+    )
+    values = [y for s in series for _, y in s.points]
+    low = min(values, default=PAR)
+    high = max(values, default=PAR)
+    if high - low < RATING_SPAN:
+        middle = (low + high) / 2
+        low, high = middle - RATING_SPAN / 2, middle + RATING_SPAN / 2
+    x_range, x_ticks = _x_axis(first, max(first, count))
+    y_range, y_ticks = _y_axis(low, high)
+    return Chart(
+        ChartKind.RATINGS,
+        "Skill rating by rule",
+        "rating",
+        series,
+        x_range,
+        y_range,
+        x_ticks,
+        y_ticks,
+        "No analyzed games yet. Ratings follow the deductions of unassisted games.",
+    )

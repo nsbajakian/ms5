@@ -17,6 +17,7 @@ from game import (
     mode_choices,
 )
 from game.charts import (
+    HISTORY_CHARTS,
     Chart,
     Series,
     build_chart,
@@ -200,7 +201,7 @@ def test_splits_skip_unreached_fractions() -> None:
 
 
 def test_no_games_and_one_game() -> None:
-    for kind in ChartKind:
+    for kind in HISTORY_CHARTS:
         c = chart(kind, [])
         assert not c.has_data
         assert c.x_range == (0.5, 1.5)
@@ -215,7 +216,7 @@ def test_no_games_and_one_game() -> None:
 
 def test_build_charts_gives_every_kind_for_one_mode() -> None:
     charts = build_charts([make(), make(mode=DRILL)], "drill:Zero")
-    assert [c.kind for c in charts] == list(ChartKind)
+    assert [c.kind for c in charts] == list(HISTORY_CHARTS)
     assert charts[0].series[0].points == ((1.0, 100.0),)
     assert Mode.of_level(Level.BEGINNER) == BEGINNER
 

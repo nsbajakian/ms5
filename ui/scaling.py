@@ -21,6 +21,18 @@ CHROME_WIDTH = 40
 CHROME_HEIGHT = 220
 
 
+def nearest_zoom(factor: float) -> int:
+    """Find the zoom level closest to a saved zoom factor.
+
+    Args:
+        factor: A zoom factor, such as 1.0 or 1.3.
+
+    Returns:
+        Index into ``ZOOM_LEVELS``.
+    """
+    return min(range(len(ZOOM_LEVELS)), key=lambda i: abs(ZOOM_LEVELS[i] - factor))
+
+
 def enable_dpi_awareness() -> None:
     """Ask Windows for per-monitor DPI awareness, before Tk starts.
 

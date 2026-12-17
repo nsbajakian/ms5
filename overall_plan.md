@@ -123,7 +123,9 @@ generator/    Solver-guided construction, repairs, difficulty control
 analysis/     Read-only: metrics, proof graph, explanations
 game/         Pure game state: reveal, flag, chord, win/loss, save/load;
               Session, the app's game flow without widgets;
-              KeyboardCursor, keyboard play's cursor
+              KeyboardCursor, keyboard play's cursor;
+              Bindings, MouseController and Settings (settings.json);
+              custom boards (boards.json) and the board editor's logic
 ui/           Tkinter front end (thin; all logic lives in game/)
 analytics/    Benchmarks
 tools/        Docstring audit, benchmark runner
@@ -434,8 +436,9 @@ Assists are ignored while it is busy. `ui.App` passes input to it,
 polls it while it is busy, and resets the view when its game changes.
 Keyboard play's decisions live in `game/cursor.py`: where the cursor
 first appears (under the pointer, or the board's middle), clamping at
-the edges, hiding it on mouse use, and A versus Shift+A (the Shift bit
-decides, so Caps Lock does not start auto-play).
+the edges and hiding it on mouse use. Which key does what is
+`game/bindings.py`: the Shift bit of the key event decides A versus
+Shift+A, so Caps Lock does not start auto-play.
 
 - **Classic play.** Reveal, flag, chord, restart, win/loss detection,
   mine counter, timer (time supplied by the caller), board presets.
@@ -458,6 +461,40 @@ decides, so Caps Lock does not start auto-play).
   dropped. Mouse and keyboard share `App.open_cell`. `SAFETY_CHECK` is
   marked only when the question is asked; nothing is checked before the
   first click.
+- **Safe mark.** A third state of a hidden cell next to the flag: "I
+  think this is safe" (not an assist). `Game` keeps `marks`; a mark and a
+  flag exclude each other, opening a cell clears its mark, and marks
+  change neither chords nor the mine counter. `MoveKind.MARK` and
+  `UNMARK` are recorded like flags (they open nothing); placing a flag on
+  a marked cell records an unmark first, and the reverse records an
+  unflag first, so every fold over flags stays correct. Marks are not a
+  save field: `Game.restore` folds them from the moves
+  (`moves.marked_cells`). Input is the bindable action `mark_cell` (key
+  M) and the mouse option `cycle_mark`: the flag button then asks for
+  `MouseAction.CYCLE` and `Game.cycle` steps hidden, flag, mark, hidden.
+  Replay judges a mark like a flag, mirrored: provably safe is forced,
+  unproven is an assumption, on a mine is wrong (`wrong_marks`, and the
+  `marks` counts in `ReplaySummary`). Game summaries, progress curves and
+  skill analysis ignore marks.
+- **Notes.** A fourth state of a hidden cell with no meaning of its own
+  (the player's reminder), drawn as a blue-ish inset border beside the
+  mark's red-ish one. `Game.cycle_mark` steps hidden, mark, note,
+  hidden; the middle button (on its press, outside chords) and the
+  `mark_cell` key use it. A cell carries at most one of a flag, a mark
+  and a note; `MoveKind.NOTE` and `UNNOTE` are recorded like marks,
+  restored by `moves.noted_cells`, are in `MARK_KINDS` (so summaries
+  and curves ignore them), and replay shows but does not judge them.
+- **Effective numbers.** View > Effective numbers (saved in
+  `settings.json`, not an assist): each opened number is drawn as its
+  clue minus its adjacent flags, in a warning color when negative. The
+  computation is the pure `game.overlays.effective_numbers`.
+- **Wrong-flag warning.** Assist > Warn on wrong flags (not saved).
+  `Session.flag_warnings` returns, from the solver's safe conclusions on
+  `game.knowledge()`, the flags on proven-safe cells and the numbers with
+  more adjacent flags than their clue; the view outlines them in red.
+  `AssistKind.FLAG_CHECK` marks the game assisted whenever the check
+  runs while the game is in progress, as the probability overlay does.
+  It shares the cached safe set with the safety check.
 - **Explain move.** Show the premises as highlighted cells with their
   constraints, the rule, and the conclusion in plain language.
 - **Probability overlay.** Mine % per unknown cell from the probability
@@ -469,7 +506,12 @@ decides, so Caps Lock does not start auto-play).
 - **Save / load.** JSON holding size, mines, layout, revealed, flags,
   elapsed time, difficulty, seed and a proof hash. Loading checks the
   proof hash against the regenerated proof. Saves also hold the move
-  history (an optional `moves` key, so older saves still load).
+  history (an optional `moves` key, so older saves still load). The
+  request has two kinds: a generated board's holds its seed and
+  difficulty; a board from the editor holds its `layout` and `name` in
+  place of them (no `difficulty`, no `seed`), and loading solves it
+  again and requires it to be no-guess. A request with a `layout` key is
+  a layout request, so existing saves and the golden save are unchanged.
 - **Undo a losing move (practice).** After a loss, go back to just
   before the fatal move: the cells it opened close again, flags stay and
   the time on the loss screen does not count. The loss stays recorded as
@@ -478,29 +520,39 @@ decides, so Caps Lock does not start auto-play).
   a move history cannot be undone.
 - **Game history.** Every counted game (won, lost, abandoned) becomes a
   versioned `GameRecord` in `game/history.py`: id, wall-clock start and
-  end, mode (`level`, `drill` or `rung`, plus a name), level, outcome,
-  seconds, the assists used, the board (size, mines, first click), the
-  timed moves, a derived `summary` and an `analysis` slot that later
-  features fill (per-rule replay results). A record is full (board and
-  moves) or pruned (summary only); everything derived works from a
-  pruned record. The history is the single source of truth: statistics,
-  best times, streaks, goals and later charts are folds of it, and
-  only `level` records enter the statistics, so drills and ladder games
-  can be stored without touching them. Storage is a `history/` directory
-  next to `stats.json` (so `MS5_STATS` moves it too): an append-only
-  `current.jsonl`, rolled into `NNNN.jsonl.xz` (lzma, standard library)
-  every 500 records. At each roll, only the newest 2,000 records and the
-  record holding each mode's best time keep their board and moves; the
-  rest are rewritten, atomically, as summaries. The reader returns all
-  records oldest first, skips a truncated last line and a record that a
-  cut-short roll left in two files. `stats.json` is a cache with a
-  version and a stamp of the history; it is rebuilt when missing or
-  stale. Reset statistics clears the history.
+  end, mode (`level`, `drill`, `rung` or `custom`, plus a name), level,
+  outcome, seconds, the assists used, the board (size, mines, first
+  click), the timed moves, a derived `summary` and an `analysis` slot
+  that later features fill (per-rule replay results). A record is full
+  (board and moves) or pruned (summary only); everything derived works
+  from a pruned record. The history is the single source of truth:
+  statistics, best times, streaks, goals and later charts are folds of
+  it, and only `level` records enter the statistics, so drills, ladder
+  and custom games can be stored without touching them. Storage is a
+  `history/` directory next to `stats.json` (so `MS5_STATS` moves it
+  too): an append-only `current.jsonl`, rolled into `NNNN.jsonl.xz`
+  (lzma, standard library) every 500 records. At each roll, only the
+  newest 2,000 records and the record holding each mode's best time keep
+  their board and moves; the rest are rewritten, atomically, as
+  summaries. The reader returns all records oldest first, skips a
+  truncated last line and a record that a cut-short roll left in two
+  files. `stats.json` is a cache with a version and a stamp of the
+  history; it is rebuilt when missing or stale. Reset statistics clears
+  the history.
 - **Per-game metrics** are computed when the game is recorded and kept in
   `summary`: efficiency (clicks per opened cell, wasted clicks), pace
   (seconds to the first move after the opening click, longest pause,
   mean time between moves) and accuracy (flag precision against the
-  mines, undos, lost).
+  mines, undos, lost). `min_clicks` is the fewest clicks that open every
+  safe cell without flags (`analysis/min_clicks.py`: each opening, a
+  connected region of zero cells with its border, costs one click, plus
+  one for each safe number that no opening touches), and `efficiency`
+  is that minimum over the clicks made in a won game (above 1 when
+  chords saved clicks). Records written before these two fields existed
+  read them as unknown; `Summary.from_json` accepts that and still
+  rejects any other missing or extra field. The win notice, the
+  Statistics window (mean over unassisted wins) and the end of the
+  replay show them.
 - **Goals** (`game/goals.py`): a win streak, a best time under N seconds
   or N wins, each at one level. Targets are in `goals.json` next to the
   history; progress is read from the statistics (so it counts only
@@ -515,7 +567,16 @@ decides, so Caps Lock does not start auto-play).
   not prove is an assumption, one on a safe cell is a bad assumption,
   and a chord that relied on a wrong flag is called out. The analysis runs in a background thread. It
   is refused while a game is in progress, because it would act as a
-  hint.
+  hint. Two toggles in the replay window draw more. *Thinking time*
+  shades each opened cell by the pause before the move that opened it
+  (`game/thinking.py`: the gap since the previous move on the game
+  clock, five levels on a square-root scale of the longest pause, with
+  a legend). *Proof's run* shows a second, smaller board that plays the
+  published proof's order (`game/proof_run.py`), kept level with the
+  number of safe cells you have open, and lists the regions you opened
+  much earlier or later than the proof (neighboring cells whose share of
+  opened cells at their stage differs by 25 points or more; the cells of
+  one move or proof step count as opened together).
 - **Skill analysis and the sitting summary** (`game/skills.py`). Every
   recorded game with its moves is judged on a background thread by the
   replay analysis, and a `SkillReport` is stored in the record's
@@ -556,8 +617,8 @@ decides, so Caps Lock does not start auto-play).
   with your share of safe cells and the best run's share at the same
   game-clock time, and how many seconds ahead or behind you are. It
   reads only the clock and the number of open cells, so it shows
-  nothing about the board and is not an assist. It is hidden on custom
-  boards and when the level has no best. Its decisions are in
+  nothing about the board and is not an assist. It is hidden on boards
+  that are not recorded and when the mode has no best. Its decisions are in
   `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
   checks it.
 - **Charts** (`game/charts.py`, `ui/charts_window.py`). **Game > Charts…**
@@ -600,6 +661,217 @@ decides, so Caps Lock does not start auto-play).
   ladder move. A game left for another is recorded as abandoned before
   the next is chosen (`StatsRecorder.abandon`), so the next rung
   reflects it.
+- **Puzzles: find the move and the flash quiz** (`game/positions.py`,
+  `game/practice_log.py`, `game/puzzles.py`, `ui/puzzle_window.py`, the
+  **Training** menu). A *position* is a board and its open cells (no
+  flags: the solver ignores them), taken from a recorded game before one
+  of its moves or from a generated board after some proof steps;
+  `deductions` lists what the open cells alone prove. *Find the move*
+  replays the newest full records whose skill report counts a miss and
+  deals each guess that had a provably safe alternative; any provably
+  safe pick solves it, and a puzzle solved once is not dealt again. The
+  *flash quiz* takes a fresh board of a level and a point of its proof,
+  preferring points just before a step at the level's top tier and at
+  most 8 required cells; the player picks every cell the level's
+  reasoning proves safe within 30 s (cells only a higher rule proves
+  count as found if picked, and are never missed). `PuzzleRunner` deals
+  on a thread, times and grades. Every attempt goes to the *practice
+  log*, a `practice` directory beside the history with the same
+  active-file-and-xz-segments layout (rolled every 1,000 attempts, never
+  pruned). Puzzles never touch the statistics, bests or the ladder.
+- **Review** (`game/review.py`, **Training > Review due puzzles…**). A
+  Leitner schedule folded from the practice log, with no state of its
+  own. An item is a FIND or QUIZ key with at least one attempt that was
+  not correct. Folding its attempts oldest first, a wrong attempt puts it
+  in box 1 and a correct one moves it up (boxes 1 to 5, waiting 1, 2, 4,
+  8 and 16 days from the last attempt's `ended`); a correct attempt in
+  box 5 retires it until it is missed again. Keys only ever answered
+  correctly are never reviewed. A review rebuilds the puzzle from its
+  latest attempt's position, keeping kind and key, so answers fold back
+  into the same item; a quiz attempt now logs its `tier` (the level's
+  top tier, which decides the required cells), and one logged before that
+  is rebuilt at the full tier. The quiz keeps its 30 s limit. Review
+  attempts log `"review": true`. An item dealt in a sitting is not dealt
+  again in it, even if skipped. The window is the puzzle window with a
+  runner of kind `None`; when nothing is due it says when the next item
+  falls due. The menu cannot relabel an entry, so the label stays fixed
+  and does not show a due count.
+- **Probability training** (`game/estimation.py`,
+  `ui/probability_window.py`, **Training > Probability training…**). A
+  fresh board of a level (chosen in the window) at a random point of its
+  proof, and one hidden cell the open numbers cannot decide. The player
+  sets an estimate of its mine chance in whole percent with a slider;
+  the answer is the exact probability over every layout that fits the
+  open numbers and the mine count. The probabilities are computed after
+  the Python `Solver` has decided what it can (no oracle), which keeps
+  every enumerated region small even on Expert and Master; the
+  undecided cells' chances are the same either way. The cell is taken
+  from beside the open numbers three times in four when one is there.
+  The score is the error in percentage points; within 10 points counts
+  as correct in the log (`found` 1, else `wrong` 1). Once graded, every
+  hidden cell shows its exact chance, as the overlay does. Attempts are
+  `PuzzleKind.PROBABILITY` with `estimate`, `truth`, `exact` and `error`
+  in their data, and are not reviewed. The window's Calibration button
+  charts every logged estimate: bands of 10 points, each drawn at its
+  mean estimate against its mean true chance, beside the diagonal, with
+  the count, mean error and share within 10 points. The chart is a
+  `game.Chart` (`ChartKind.CALIBRATION`, outside `HISTORY_CHARTS`) drawn
+  by `ui/chart_canvas.py`, which the history's charts window also uses.
+- **Pattern library and lessons** (`game/patterns.py`,
+  `game/lessons.py`, `ui/lesson_window.py`, **Training > Lessons…**).
+  A pattern is a small position written as rows of symbols (digits are
+  open cells; `*` and `.` are hidden mines and safe cells it leaves
+  undecided; `m` and `s` are the hidden mines and safe cells it proves),
+  with walls at the board's edges. Parsing checks every digit against
+  the mines and that no open 0 touches a hidden cell. The tests check
+  each pattern against the solver: its rule proves the conclusion, the
+  tier below does not, and `proving_rule` names the pattern's rule. The
+  solver may decide more than the conclusion, since a wall can settle
+  cells beside the pattern. There are 14 patterns, at least one per
+  rule. A lesson per rule has a short text, its patterns (the answer is
+  outlined only after Show answer), then puzzles, then the rule's drill.
+  Lesson puzzles (`PuzzleKind.LESSON`, untimed, graded like the quiz)
+  come from fresh drill boards of the rule, just before one of its
+  proof steps; the required cells are those the solver proves up to the
+  lesson's tier, and a position is used only when `proving_rule` over
+  them is the lesson's own rule. A safe cell found at T0 always comes
+  from Zero, so the Full lesson asks for the mines (`Puzzle.mines`).
+  Keys are `lesson:<rule>:<position key>`. Progress is folded from the
+  practice log: different lesson puzzles solved, passed at 5. Lesson
+  attempts are not reviewed. The window opens at the first lesson not
+  passed and reads the progress again when it gets the focus.
+- **Skill ratings** (`game/rating.py`, `ui/rating_window.py`, the
+  Statistics window). A rating per rule, folded from the history with no
+  state of its own, like a chess rating with each game a match against
+  the rule. Unassisted games of every mode with a skill report count, in
+  the history's order; a game counts for a rule when its report gives
+  the rule a chance (a deduction found or missed), and those chances are
+  what the board needed of it. The score is the share found; the
+  expected score is `1 / (1 + 10 ** ((1500 - rating) / 400))`, so 1500
+  expects half, 1882 nine in ten and 2104 97%; the rating moves by
+  `80 * chances / (chances + 10) * (score - expected)`, so a board that
+  needed the rule many times counts almost fully and one chance counts
+  little. Every rule starts at 1500; a rule with no chance has no
+  rating, and one with fewer than 5 games is marked new. Statistics
+  lists each rule's rating, its change over its last 10 games, its games
+  and the share found, and its Rating chart… button opens the chart
+  (`ChartKind.RATINGS`, outside `HISTORY_CHARTS` since it spans every
+  mode): one line per rated rule over the counted games, with the
+  history's ranges, drawn by `ui/chart_canvas.py`.
+- **The weekly plan** (`game/weekly.py`, `ui/week_window.py`,
+  **Training > This week…**). A week starts on Monday at midnight, local
+  time, and the plan is built from what was known then, so it stays the
+  same all week. The focus is two rules: those rated below 2100 (about
+  97% found), lowest first, then rules not met yet, easiest first, then
+  the rest (`Ratings.weakest`). Per focus rule: win 2 of its drills, and
+  pass its lesson, or, if it was passed before the week, solve 3 more of
+  its lesson puzzles. Then review the puzzles due when the week started
+  (up to 10; no task when none were), and a level goal: the hardest
+  level won unassisted before the week (Beginner before any win), 3 wins
+  there, or 1 win at the next level once at least 10 of its last 20
+  games were played and half of them won. Progress is folded from this
+  week's unassisted wins, correct lesson attempts (a lesson counts all
+  its puzzles, since passing it is not a weekly matter) and review
+  attempts. Each task has a button that starts it: the drill, the
+  lesson, its puzzles, the review or a game at the level. The window
+  reads the plan again when it gets the focus, updating its rows in
+  place so a click that focuses it is not lost.
+- **Pause and autosave** (`game/autosave.py`, `game.Session`). Pause is
+  F3 (or the Pause key), the status bar's Pause button and Game > Pause.
+  It covers the board and stops the game clock; a click on the cover
+  resumes. Preferences > Pause pauses when the app loses the focus to
+  another app or is minimized; the app's own dialogs do not pause. The
+  autosave, `autosave.json` beside the statistics, wraps the normal save
+  with the record's identity and the assists used. It is written
+  atomically after each move, on pause and on quit, and removed once the
+  game is recorded; practice after an undone loss is not autosaved. On
+  start the app offers to resume: a resumed game is the same game (not
+  loaded, recorded once when it ends), and declining, or a board that no
+  longer verifies, records it as abandoned. It works for levels, drills,
+  rungs and custom games (a mode of `null` is a loaded board that is
+  not recorded, such as a drill's save).
+- **Settings** (`game/bindings.py`, `game/mouse.py`,
+  `game/settings.py`, `ui/preferences_window.py`). **Game >
+  Preferences…** (and the app menu's Preferences on macOS) rebinds every
+  keyboard action: new game, undo, save, open, hint, probability
+  overlay, auto step, auto play, the four cursor moves, open or chord at
+  the cursor, flag at the cursor, and the three zoom actions. A key is a
+  canonical spec such as `Mod+s` or `Shift+a` (`Mod` is Cmd on macOS,
+  Ctrl elsewhere); Shift+A and A are different keys. `Bindings.rebound`
+  refuses a key another action uses and the reserved keys (Escape,
+  Mod+q, Alt+F4, Alt+Tab), and rebinding replaces all of an action's
+  keys (open has Space and Enter by default). The app binds one `<Key>`
+  event and looks the action up, and the menus show the current keys.
+  Mouse options: open on release, two-button chord (both buttons then
+  act on release, so a chord cancels the two clicks) and swapped
+  buttons; `MouseController` decides, and the app only reports presses
+  and releases. Zoom (a factor, snapped to the nearest level) and the
+  ghost toggle persist, and `pause_on_focus_loss` is kept for the pause
+  feature. All of it is `settings.json`, versioned, beside the history
+  and `stats.json` (so `MS5_STATS` moves it). A missing, unreadable or
+  other-version file gives the defaults, with no migration code; bad
+  bindings reset together and any other bad value on its own. Saves are
+  atomic (temporary file, then replace).
+- **Why not? and counterexamples** (`solver/witness.py`,
+  `game/whynot.py`, `ui/whynot_window.py`). Assist > Why not?… (W), then a
+  click on a hidden cell, answers why it can or cannot be decided from
+  the open cells. If the Python `Solver` decides it, the deduction is
+  highlighted as a hint. Otherwise `find_layout` looks for a whole layout
+  with a mine on the cell and one without: frontier regions are searched
+  independently (any model first; if the mine total does not fit, one
+  model per count, combined like a knapsack), interior mines go to a fixed
+  shuffled order, and a node budget (200,000) bounds the search. Both
+  found: undecided, and the window draws the two layouts. One found: the
+  clues decide it beyond the solver's rules. Budget spent: unknown. It is
+  checked against brute force with Hypothesis and agreed with the exact
+  probabilities on Expert and Master positions (720 searches, worst
+  0.2 s). Asking during play marks the game assisted (`WHY_NOT`); after
+  the game, in replay and in a graded puzzle it is free.
+- **Board editor and custom games** (`game/custom.py`, `game/editor.py`,
+  `ui/editor_window.py`, **Game > Board editor…**). A custom board is a
+  name, a size (2 to 50 cells a side), the mines and a first click that
+  is not a mine. Left click places or removes a mine; right click (or
+  Ctrl-click) chooses the first click. Every change is checked on a
+  background thread, and a verdict for a layout that changed since is
+  dropped: the Python `Solver` runs at every tier from the first click
+  with the board as oracle. When it decides every cell the board is
+  no-guess; its proof passes the `ProofChecker` (under `OPENING` when
+  the first click's clue is 0, `SAFE_CELL` otherwise) and becomes a
+  `GeneratedBoard` with the request's difficulty at T3 and no floor. The
+  editor names the highest rule the proof uses (highest tier, then the
+  later rule in `Rule`), since the solver takes the lowest tier that
+  decides anything. Otherwise it outlines the undecided cells beside
+  the cells the solver opened and shades the safe cells it never
+  reached. Every safe cell is drawn with its number and every mine
+  shown. Proof… lists the solver's steps (all of them, or as far as it
+  got), and choosing one outlines it in the editor. Boards are saved by
+  name in `boards.json` beside the statistics (versioned; a bad file
+  gives no boards); saving a different layout under a taken name asks
+  first. Play saves the board and starts it: a custom game opens only
+  at its first click (outlined green on the board until then; another
+  click is refused with a message), New Game plays it again, and it is
+  recorded under the mode `custom:<name>`, outside the statistics, with
+  its own bests, ghost and charts. Its skill reports count toward the
+  ratings, as every mode's do. Saving a custom game writes a layout
+  request; loading one records it under its mode as assisted, and the
+  autosave resumes it as the same game.
+- **Records and no chording** (`game/mode_records.py`, Statistics,
+  **Game > No chording**). Every mode keeps records beyond time from
+  its unassisted games: fewest clicks of a win (reveals and chords, as
+  in the summary), best efficiency of a win, and the longest run of
+  wins without placing a flag (any other unassisted game ends the run).
+  `RecordBook` folds them from the history once and then follows each
+  recorded game, like the bests; beating an earlier record (not setting
+  the first one) is told in the panel. Statistics lists a row per mode:
+  the levels, the levels without chording, then the other modes as
+  first played. No chording is a check in the Game menu that starts a
+  game at the current level, leaving training; while it is on, level
+  games refuse chords (the panel says why) and are recorded under
+  `nochord:<level>`, outside the statistics, with their own bests,
+  ghost, charts and records. Drills, rungs and custom boards are played
+  as usual. A loaded level game follows the option, and the autosave
+  resumes a game without chording as one. The option is not saved
+  between runs, like the level.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

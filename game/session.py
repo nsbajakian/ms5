@@ -7,6 +7,13 @@ assists do: which uses mark the game assisted, the probability overlay's
 analysis, and when the proof and the replay analysis may be shown. The
 UI passes input on, polls the session while it is busy, and draws what
 the session holds.
+
+Pausing stops the game clock and hides the board; while paused, moves
+and assists are ignored. The session also keeps the game in progress
+autosaved (``game.autosave``) and offers it back on the next start.
+
+With ``no_chord`` set, level games are played without chording and
+recorded under their own mode (``nochord:<level>``).
 """
 
 from __future__ import annotations
@@ -21,6 +28,7 @@ from typing import Any, Final, Literal
 from analysis import Explanation, cell_name
 from generator import Generator, Level
 from solver import (
+    KnowledgeState,
     ProbabilityEngine,
     ProbabilityResult,
     ProbabilityStatus,
@@ -29,10 +37,20 @@ from solver import (
 )
 
 from .assists import AssistKind
+from .autosave import (
+    Autosave,
+    discard_autosave,
+    read_autosave,
+    write_autosave,
+)
 from .bests import Ghost, describe_comparison, ghost_state
+from .custom import VerifiedBoard
 from .game import Game, GameStatus, Hint
-from .history import Mode
+from .history import Mode, ModeKind, describe_efficiency
 from .levels import level_for
+from .misclick import Misclick, edge_neighbors
+from .mode_records import describe_records
+from .overlays import FlagWarnings, flag_warnings
 from .practice import (
     HintLevel,
     describe_region,
@@ -45,11 +63,13 @@ from .save import SaveError, dumps, loads
 from .skills import SkillTracker
 from .stats import StatsRecorder
 from .training import DRILLS, RUNGS, Drill, recommended, rung_of
+from .whynot import WhyNot, why_not
 
 GENERATING = "Generating a no-guess board…"
 LOADING = "Loading…"
 NO_BOARD_YET = "Start a game first: the board is generated on the first click."
 NO_HINT = "No hint available."
+ASK_WHY_NOT = "Why not? Click a hidden cell to see why it cannot be decided yet."
 ODDS_UNAVAILABLE = "  (probabilities unavailable)"
 UNDONE = (
     "Move undone. This is practice now: the loss still counts, and nothing "
@@ -67,6 +87,16 @@ NO_RECOMMENDATION = (
     "No recommendation yet: it picks the drill for the rule you miss most, "
     "once the analysis of your games has found a missed deduction."
 )
+PAUSED = "Paused"
+START_HERE = "A custom board starts at its first click: open the marked cell."
+NO_CHORDING = "Chording is off in this game: open the cells one at a time."
+RESUMED = "Game resumed."
+MISCLICK_NOTED = (
+    "Kept as a misclick: the loss counts, but the losing move is not judged "
+    "as a missed deduction."
+)
+AUTOSAVE_UNREADABLE = "The autosaved game could not be read, so it was discarded."
+AUTOSAVE_FAILED = "The game could not be autosaved: {error}"
 LADDER: Final = "ladder"
 STATUS_MESSAGES = {
     GameStatus.READY: "Click anywhere to start",
@@ -115,7 +145,8 @@ class Session:
 
     A game is marked assisted (see ``game.stats``) when a hint or an
     auto step is used while it is in progress, when the probability
-    overlay analyzes it, and when its proof is shown. Undoing a losing
+    overlay analyzes it, when the flag check looks at it, and when its
+    proof is shown. Undoing a losing
     move marks it too; the loss stays recorded as it was.
     """
 
@@ -131,6 +162,7 @@ class Session:
         level: Level = Level.INTERMEDIATE,
         engine: ProbabilityEngine | None = None,
         skills: SkillTracker | None = None,
+        autosave: Path | None = None,
     ) -> None:
         """Start a game at ``level``.
 
@@ -147,6 +179,9 @@ class Session:
             skills: Analyzes recorded games; one with a worker thread
                 if omitted. It is given every record and picks up the
                 history's unanalyzed games.
+            autosave: The autosave file; None turns autosaving off. A
+                file left by an earlier run is kept until
+                ``saved_game`` offers it and it is resumed or declined.
         """
         self.generator = generator
         self.stats = stats
@@ -166,6 +201,13 @@ class Session:
         self.overlay = False
         # Practice: ask before opening what the view does not prove safe.
         self.confirm_risky = False
+        # "Why not?": the next cell picked is asked about, not opened.
+        self.asking = False
+        # A losing click that looks like a misclick, until the player
+        # says whether it was one; the loss is recorded after that.
+        self.misclick: Misclick | None = None
+        # Assist > Warn on wrong flags: outline flags the view disproves.
+        self.flag_check = False
         self._safe: tuple[tuple[Game, int], frozenset[int]] | None = None
         # The hint ladder: the last level shown and where it was shown.
         self._ladder: tuple[tuple[Game, int], HintLevel] | None = None
@@ -173,8 +215,19 @@ class Session:
         self._engine = engine or ProbabilityEngine()
         self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
-        # What New Game plays besides levels: a drill or the ladder.
-        self.training: Drill | Literal["ladder"] | None = None
+        # Level games are played without chording, in their own mode.
+        self.no_chord = False
+        # What New Game plays besides levels: a drill, the ladder or a
+        # custom board from the editor.
+        self.training: Drill | Literal["ladder"] | VerifiedBoard | None = None
+        # When the game clock was paused, while it is.
+        self._paused_at: float | None = None
+        self._autosave = autosave
+        # The game the autosave holds and its move count when written.
+        self._autosaved: tuple[Game, int] | None = None
+        self._autosave_failed = False
+        # An earlier run's game, offered and not yet resumed or declined.
+        self._offer: Autosave | None = None
         self.seed = seeds()
         self._game = self._next_game()[0]
         self.stats.start(self._game, level)
@@ -198,24 +251,116 @@ class Session:
         return self._pending is not None
 
     @property
-    def course(self) -> str | None:
-        """Name the drill or ladder rung being played, if any.
+    def paused(self) -> bool:
+        """Return whether the game is paused.
 
         Returns:
-            For example ``Subset drill``; None for a level game.
+            True from ``pause`` until ``resume`` or another game.
         """
+        return self._paused_at is not None
+
+    @property
+    def blocked(self) -> bool:
+        """Return whether moves and assists are ignored now.
+
+        Returns:
+            True while busy or paused.
+        """
+        return self.busy or self.paused
+
+    def pause(self) -> bool:
+        """Stop the game clock and hide the board.
+
+        Pausing is not an assist: the board is hidden while paused. The
+        autosave is brought up to date.
+
+        Returns:
+            True when the game was paused; only a game in progress can be.
+        """
+        if self.blocked or self._game.status is not GameStatus.PLAYING:
+            return False
+        self._paused_at = self._clock()
+        self.autosave(force=True)
+        return True
+
+    def resume(self) -> bool:
+        """Start the game clock again, leaving the paused time out of play.
+
+        Returns:
+            True when the game was paused.
+        """
+        paused_at = self._paused_at
+        if paused_at is None:
+            return False
+        self._paused_at = None
+        self._game.resume_clock(paused_at, self._clock())
+        return True
+
+    def toggle_pause(self) -> bool:
+        """Pause, or resume when paused.
+
+        Returns:
+            True when the game is paused afterwards.
+        """
+        if not self.resume():
+            self.pause()
+        return self.paused
+
+    def _now(self) -> float:
+        # The game clock's reading: it stands still while paused.
+        return self._clock() if self._paused_at is None else self._paused_at
+
+    @property
+    def course(self) -> str | None:
+        """Name the drill, ladder rung or custom board being played, if any.
+
+        Returns:
+            For example ``Subset drill``, ``Custom: Spiral`` or
+            ``Beginner, no chording``; None for a level game.
+        """
+        mode = self.stats.mode
+        if mode is not None and mode.kind is ModeKind.NOCHORD:
+            return f"{mode.name.title()}, no chording"
         if isinstance(self.training, Drill):
             return self.training.label
-        mode = self.stats.mode
+        if isinstance(self.training, VerifiedBoard):
+            return f"Custom: {self.training.board.name}"
         index = None if mode is None else rung_of(mode)
         return None if index is None else RUNGS[index].label
+
+    @property
+    def chording(self) -> bool:
+        """Return whether the current game allows chording.
+
+        Returns:
+            False for a level game played without chording.
+        """
+        mode = self.stats.mode
+        return mode is None or mode.kind is not ModeKind.NOCHORD
+
+    def set_no_chord(self, on: bool) -> bool:
+        """Turn chording off or on for level games, and start one.
+
+        Like choosing a level, it leaves training and starts a game at
+        the current level, now with or without chording.
+
+        Args:
+            on: True to play level games without chording.
+
+        Returns:
+            True when a game was started; nothing changes while busy.
+        """
+        if self.busy:
+            return False
+        self.no_chord = on
+        return self.new_game(self.level)
 
     def new_game(self, level: Level | None = None) -> bool:
         """Start a fresh game with a new seed, unless busy.
 
         With no level it plays what the last game was: the same level,
-        the same drill, or the ladder's current rung. A level leaves
-        training.
+        the same drill, the ladder's current rung or the same custom
+        board. A level leaves training.
 
         Args:
             level: Difficulty level; the current game's kind if omitted.
@@ -258,6 +403,29 @@ class Session:
         intro = f"Recommended for you: the rule you miss most is {drill.rule.value}.\n"
         return self._begin(intro + _drill_intro(drill))
 
+    def start_custom(self, verified: VerifiedBoard) -> bool:
+        """Play a no-guess board from the editor as a custom game.
+
+        Its games are recorded under ``custom:<name>``, outside the
+        statistics. New Game plays it again.
+
+        Args:
+            verified: The board and its checked proof.
+
+        Returns:
+            True when a game was started.
+        """
+        if self.busy:
+            return False
+        self.training = verified
+        board = verified.board
+        count = len(board.mines)
+        mines = f"{count} mine" if count == 1 else f"{count} mines"
+        return self._begin(
+            f"Custom board {board.name}: {board.width} by {board.height} with "
+            f"{mines}. {START_HERE} New Game plays it again."
+        )
+
     def start_ladder(self) -> bool:
         """Climb the ladder from the rung you are on.
 
@@ -279,7 +447,7 @@ class Session:
             return False
         lines = []
         climb = None
-        if self.stats.abandon(self._clock()) is not None:
+        if self.stats.abandon(self._now()) is not None:
             climb = self.stats.last_climb
         if climb is not None:
             lines.append(climb.describe())
@@ -294,29 +462,117 @@ class Session:
             self._say("\n".join(lines))
         return True
 
-    def open_cell(self, cell: int) -> bool:
+    def ask_why_not(self) -> bool:
+        """Get ready to answer "why not?" for the next cell picked.
+
+        Returns:
+            True when the next pick will be answered; False when busy or
+            before the first click (the player is told).
+        """
+        if self.blocked:
+            return False
+        if self._game.generated is None:
+            self._say(NO_BOARD_YET)
+            return False
+        self.asking = True
+        self._say(ASK_WHY_NOT)
+        return True
+
+    def why_not(self, cell: int) -> tuple[WhyNot, KnowledgeState] | None:
+        """Answer "why not?" for a cell of the player's view.
+
+        Asking while the game is in progress marks it assisted: the
+        answer can say that the cell is decided.
+
+        Args:
+            cell: The cell asked about.
+
+        Returns:
+            The answer and the view it was worked out for; None when
+            busy or before the first click.
+        """
+        self.asking = False
+        game = self._game
+        if self.blocked or game.generated is None:
+            return None
+        if game.status is GameStatus.PLAYING:
+            self.stats.mark_assisted(AssistKind.WHY_NOT)
+        state = game.knowledge()
+        return why_not(state, cell), state
+
+    def open_cell(self, cell: int, where: tuple[float, float] | None = None) -> bool:
         """Reveal a cell, or chord it when it is an opened number.
 
-        The first click generates the board as background work.
+        The first click generates the board as background work. A losing
+        click that looks like a misclick is kept in ``misclick``, and the
+        loss waits for ``answer_misclick`` before it is recorded.
 
         Args:
             cell: Cell id.
+            where: Where in the cell a mouse click landed, each
+                coordinate from 0 to 1; None for the keyboard.
 
         Returns:
-            False when ignored because the session is busy.
+            False when ignored because the session is busy or paused.
         """
-        if self.busy:
+        if self.blocked:
             return False
         now = self._clock()
         game = self._game
+        start = game.start_cell
+        if start is not None and cell != start:
+            self._say(START_HERE)
+            return False
         if cell in game.revealed:
+            if not self.chording:
+                self._say(NO_CHORDING)
+                return False
             game.chord(cell, now)
+            self._judge_loss(cell, frozenset())
         elif game.status is GameStatus.READY:
             # Errors (generation failing) surface when ``poll`` finishes.
             self._submit(partial(game.reveal, cell, now), GENERATING, Future.result)
         else:
+            safe = self._edge_safe(cell, where)
             game.reveal(cell, now)
+            self._judge_loss(cell, safe)
         return True
+
+    def _edge_safe(
+        self, cell: int, where: tuple[float, float] | None
+    ) -> frozenset[int]:
+        # The proven-safe neighbors a click about to hit a mine may have
+        # been meant for, from the view before the click.
+        game = self._game
+        board = game.board
+        if where is None or board is None or not board.is_mine(cell):
+            return frozenset()
+        near = edge_neighbors(game.grid, cell, where) - game.revealed.keys()
+        return near & self._proven_safe() if near else frozenset()
+
+    def _judge_loss(self, cell: int, safe: frozenset[int]) -> None:
+        game = self._game
+        if game.status is not GameStatus.LOST or self.stats.recorded:
+            return
+        moves = game.moves
+        gap = moves[-1].at - moves[-2].at if len(moves) > 1 else None
+        self.misclick = Misclick.find(game.grid, cell, safe, gap)
+
+    def answer_misclick(self, misclick: bool) -> None:
+        """Record the loss waiting on the misclick question.
+
+        Args:
+            misclick: The player's answer: True keeps the loss as a
+                misclick, so its losing move is not judged.
+        """
+        if self.misclick is None:
+            return
+        self.misclick = None
+        if misclick:
+            self.stats.mark_misclick()
+        self.update()
+        if misclick:
+            self._say(MISCLICK_NOTED)
 
     def flag_cell(self, cell: int) -> bool:
         """Toggle a flag, unless busy.
@@ -325,11 +581,39 @@ class Session:
             cell: Cell id.
 
         Returns:
-            False when ignored because the session is busy.
+            False when ignored because the session is busy or paused.
         """
-        if self.busy:
+        if self.blocked:
             return False
         self._game.toggle_flag(cell, self._clock())
+        return True
+
+    def mark_cell(self, cell: int) -> bool:
+        """Cycle a cell through safe mark, note and hidden, unless busy.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy or paused.
+        """
+        if self.blocked:
+            return False
+        self._game.cycle_mark(cell, self._clock())
+        return True
+
+    def cycle_cell(self, cell: int) -> bool:
+        """Step a cell through hidden, flag, safe mark, unless busy.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy or paused.
+        """
+        if self.blocked:
+            return False
+        self._game.cycle(cell, self._clock())
         return True
 
     @property
@@ -352,6 +636,8 @@ class Session:
         """
         if not self.can_undo:
             return False
+        # The loss is recorded first, so a pending misclick question ends.
+        self.answer_misclick(False)
         self.update()
         self.stats.mark_assisted(AssistKind.UNDO)
         self._game.undo(self._clock())
@@ -376,13 +662,164 @@ class Session:
         return True
 
     def update(self) -> None:
-        """Record the game if it just ended, noting a new best time."""
+        """Record the game if it just ended, noting a new best time.
+
+        A loss waiting on the misclick question is not recorded yet.
+        """
+        if self.misclick is not None:
+            return
         record = self.stats.update(self._clock())
         comparison = self.stats.last_comparison
         if record is not None and comparison is not None:
+            last = self.stats.last_record
+            assert last is not None  # a record was just made
+            extra = describe_efficiency(last.summary)
             self.notice = f"  {describe_comparison(comparison)}"
+            self.notice += f"; {extra}" if extra else ""
         if record is not None:
             self._announce_climb()
+            beaten = describe_records(self.stats.last_records)
+            if beaten:
+                self._say(beaten)
+        self.autosave()
+
+    def autosave(self, force: bool = False) -> None:
+        """Keep the autosave in step with the game.
+
+        A game in progress that is not recorded yet is written after each
+        move (or whenever ``force`` is set); once it has been recorded the
+        file is removed. Nothing is written while background work is
+        pending or while an earlier run's game is still on offer. A
+        failure is told once and otherwise ignored.
+
+        Args:
+            force: Write even when no move was played since the last
+                write, to bring the time played up to date.
+        """
+        path = self._autosave
+        game = self._game
+        if path is None or self.busy or self._offer is not None:
+            return
+        if game.status is GameStatus.PLAYING and not self.stats.recorded:
+            key = (game, len(game.moves))
+            if key == self._autosaved and not force:
+                return
+            try:
+                write_autosave(
+                    path, game, self._now(), self.stats.mode, self.stats.assists
+                )
+            except OSError as error:
+                if not self._autosave_failed:
+                    self._say(AUTOSAVE_FAILED.format(error=error))
+                self._autosave_failed = True
+                return
+            self._autosaved = key
+        elif self._autosaved is not None and self._autosaved[0] is game:
+            self._drop_autosave()
+
+    def _drop_autosave(self) -> None:
+        assert self._autosave is not None  # only set after a write
+        discard_autosave(self._autosave)
+        self._autosaved = None
+
+    def saved_game(self) -> Autosave | None:
+        """Read the game an earlier run left unfinished, to offer it.
+
+        Until it is resumed or declined nothing is autosaved, so the file
+        is not overwritten. An unreadable file is removed (the player is
+        told).
+
+        Returns:
+            The game on offer, or None when there is none.
+        """
+        path = self._autosave
+        if path is None:
+            return None
+        try:
+            self._offer = read_autosave(path)
+        except SaveError:
+            discard_autosave(path)
+            self._say(AUTOSAVE_UNREADABLE)
+            return None
+        return self._offer
+
+    def resume_saved(self) -> bool:
+        """Resume the game on offer, as background work.
+
+        Its board is regenerated and verified. It goes on as the same
+        game: the same mode, its assists, and not marked as loaded. If it
+        no longer verifies, it is recorded as abandoned.
+
+        Returns:
+            True when resuming started; False when busy or nothing is on
+            offer.
+        """
+        offer = self._offer
+        if offer is None or self.busy:
+            return False
+        started = self._clock()
+        self._submit(
+            partial(loads, offer.save, started, self.generator),
+            LOADING,
+            partial(self._resumed, offer, started),
+        )
+        return True
+
+    def decline_saved(self) -> bool:
+        """Record the game on offer as abandoned and remove its autosave.
+
+        Returns:
+            False when nothing is on offer or the session is busy.
+        """
+        offer = self._offer
+        if offer is None or self.busy:
+            return False
+        self._abandon_offer(offer)
+        return True
+
+    def _abandon_offer(self, offer: Autosave) -> None:
+        self._offer = None
+        recorded = self.stats.record_abandoned(
+            mode=offer.mode,
+            seconds=offer.seconds,
+            assists=offer.assists,
+            board=offer.board,
+            moves=offer.moves,
+        )
+        if recorded is not None:
+            self._announce_climb()
+        assert self._autosave is not None  # an offer comes from the file
+        discard_autosave(self._autosave)
+
+    def _resumed(self, offer: Autosave, started: float, future: Future[Any]) -> None:
+        try:
+            game = future.result()
+        except SaveError as error:
+            self._say(f"The autosaved game could not be resumed: {error}")
+            self._abandon_offer(offer)
+            return
+        assert isinstance(game, Game)
+        self._offer = None
+        # Regenerating the board took time; it does not count as play.
+        game.resume_clock(started, self._clock())
+        level = offer.level
+        if level is not None:
+            self.level, self.training = level, None
+            self.no_chord = offer.no_chord
+        elif offer.drill is not None:
+            self.training = offer.drill
+        elif game.custom is not None:
+            self.training = game.custom
+        else:
+            # A rung, or a board that is not recorded, which only a load
+            # gives.
+            self.training = None if offer.mode is None else LADDER
+        mode = None if level is not None and not offer.no_chord else offer.mode
+        if mode is not None:
+            level = None
+        self._install(game, level, mode=mode, assists=offer.assists)
+        self._autosaved = (game, len(game.moves))
+        self._say(RESUMED)
 
     def _announce_climb(self) -> None:
         climb = self.stats.last_climb
@@ -397,7 +834,7 @@ class Session:
 
         Returns:
             Both shares of safe cells and the text for the strip; None
-            when the game is not in progress, is a custom board or has no
+            when the game is not in progress, is not recorded or has no
             best to race.
         """
         game = self._game
@@ -410,7 +847,7 @@ class Session:
         if best is None:
             return None
         safe = game.grid.width * game.grid.height - len(generated.board.mines)
-        return ghost_state(best, len(game.revealed), safe, game.elapsed(self._clock()))
+        return ghost_state(best, len(game.revealed), safe, game.elapsed(self._now()))
 
     def status_text(self) -> str:
         """Return the status line, or what the session is busy with.
@@ -422,12 +859,39 @@ class Session:
         """
         if self.busy:
             return self._busy_message
+        if self._paused_at is not None:
+            return status_line(self._game, self._paused_at) + PAUSED
         odds = self.probabilities()
         unavailable = odds is not None and odds.status is not ProbabilityStatus.EXACT
         note = ODDS_UNAVAILABLE if unavailable else ""
         return status_line(self._game, self._clock()) + note + self.notice
 
     # Assists.
+
+    def would_mark_assisted(self, before_start: bool = False) -> bool:
+        """Report whether an assist used now would first mark the game.
+
+        The UI asks before such an assist, unless the player turned the
+        question off. A game already marked (a loaded game, or one that
+        used an assist or an undo) is not asked about again, and nor is
+        a finished game, whose record is already written.
+
+        Args:
+            before_start: The assist keeps working once turned on (the
+                probability overlay and the two checks), so turning it
+                on before the first click also marks the game.
+
+        Returns:
+            True when the game is in progress (or, with
+            ``before_start``, not started yet), not marked assisted yet,
+            and the session is neither busy nor paused.
+        """
+        if self.blocked or self.stats.assisted:
+            return False
+        status = self._game.status
+        return status is GameStatus.PLAYING or (
+            before_start and status is GameStatus.READY
+        )
 
     def hint(self) -> Hint | None:
         """Tell the player about the next deduction, a step at a time.
@@ -438,10 +902,10 @@ class Session:
         move or undo, or a new game, starts the ladder again.
 
         Returns:
-            The hint, or None when busy. ``hint_highlight`` holds what
-            to outline for the level given.
+            The hint, or None when busy or paused. ``hint_highlight``
+            holds what to outline for the level given.
         """
-        if self.busy:
+        if self.blocked:
             return None
         game = self._game
         level = HintLevel.CELL
@@ -492,19 +956,43 @@ class Session:
         Returns:
             True when the UI must ask before calling ``open_cell``.
         """
-        if not self.confirm_risky or self.busy:
+        if not self.confirm_risky or self.blocked:
             return False
         game = self._game
+        if not self.chording and cell in game.revealed:
+            return False
         targets = open_targets(game, cell)
         if not targets:
             return False
-        key = (game, len(game.revealed))
-        if self._safe is None or self._safe[0] != key:
-            self._safe = (key, proven_safe(game))
-        if targets <= self._safe[1]:
+        if targets <= self._proven_safe():
             return False
         self.stats.mark_assisted(AssistKind.SAFETY_CHECK)
         return True
+
+    def _proven_safe(self) -> frozenset[int]:
+        # The player's view only changes when cells open, so one run of
+        # the solver serves every check until then.
+        game = self._game
+        key = (game, len(game.revealed))
+        if self._safe is None or self._safe[0] != key:
+            self._safe = (key, proven_safe(game))
+        return self._safe[1]
+
+    def flag_warnings(self) -> FlagWarnings | None:
+        """Find the flags the opened numbers contradict, for the overlay.
+
+        Looking marks the game as assisted, as the probability overlay
+        does, whether or not anything is found.
+
+        Returns:
+            The warnings, or None when the check is off, the game is not
+            in progress or the session is busy.
+        """
+        game = self._game
+        if not self.flag_check or self.blocked or game.status is not GameStatus.PLAYING:
+            return None
+        self.stats.mark_assisted(AssistKind.FLAG_CHECK)
+        return flag_warnings(game.grid, game.revealed, game.flags, self._proven_safe())
 
     def auto_step(self) -> Hint | None:
         """Play the next deduction and tell the player about it.
@@ -513,7 +1001,7 @@ class Session:
             The hint played (empty when none is left), or None when busy
             or the game is not in progress; auto-play stops on either.
         """
-        if self.busy or self._game.status is not GameStatus.PLAYING:
+        if self.blocked or self._game.status is not GameStatus.PLAYING:
             return None
         self.stats.mark_assisted(AssistKind.AUTO_STEP)
         hint = self._game.auto_step(self._clock())
@@ -529,7 +1017,7 @@ class Session:
             is not in progress or the session is busy.
         """
         game = self._game
-        if not self.overlay or self.busy or game.status is not GameStatus.PLAYING:
+        if not self.overlay or self.blocked or game.status is not GameStatus.PLAYING:
             return None
         self.stats.mark_assisted(AssistKind.PROBABILITIES)
         # The player's view only changes when cells open, so one analysis
@@ -545,9 +1033,9 @@ class Session:
         Before the first click there is none yet, and the player is told.
 
         Returns:
-            The proof, or None when busy or before the first click.
+            The proof, or None when busy, paused or before the first click.
         """
-        if self.busy:
+        if self.blocked:
             return None
         generated = self._game.generated
         if generated is None:
@@ -598,7 +1086,7 @@ class Session:
         if self.busy:
             return False
         try:
-            text = dumps(self._game, self._clock())
+            text = dumps(self._game, self._now())
         except SaveError as error:
             self._say(str(error))
             return False
@@ -641,7 +1129,12 @@ class Session:
         return True
 
     def close(self) -> None:
-        """Cancel background work and shut down the generator's workers."""
+        """Bring the autosave up to date, then cancel background work.
+
+        The generator's workers are shut down too.
+        """
+        self.answer_misclick(False)
+        self.autosave(force=True)
         self.skills.close()
         self._executor.shutdown(wait=False, cancel_futures=True)
         self.generator.close()
@@ -651,12 +1144,19 @@ class Session:
         training = self.training
         if training is None:
             game = Game.for_level(self.level, seed=self.seed, generator=self.generator)
-            return game, None
+            return game, self._level_mode(self.level)
+        if isinstance(training, VerifiedBoard):
+            return Game.for_custom(training), training.board.mode
         target = (
             training if isinstance(training, Drill) else self.stats.ladder.state.current
         )
         game = Game.for_preset(target.preset, seed=self.seed, generator=self.generator)
         return game, target.mode
+
+    def _level_mode(self, level: Level) -> Mode | None:
+        # The mode a level game is recorded under: its own, or the level
+        # without chording.
+        return Mode.without_chords(level) if self.no_chord else None
 
     def _install(
         self,
@@ -664,10 +1164,20 @@ class Session:
         level: Level | None,
         loaded: bool = False,
         mode: Mode | None = None,
+        assists: frozenset[AssistKind] = frozenset(),
     ) -> None:
-        # ``level`` and ``mode`` are both None for custom-size boards,
-        # which are not recorded.
-        self.stats.start(game, level, assisted=loaded, now=self._clock(), mode=mode)
+        # ``level`` and ``mode`` are both None for boards that are not
+        # recorded (a loaded drill or rung). The game being left was recorded (or
+        # was not worth recording), so its autosave goes.
+        # A loss still waiting on the misclick question is recorded first.
+        self.answer_misclick(False)
+        now = self._now()
+        self._paused_at = None
+        self.stats.start(
+            game, level, assisted=loaded, now=now, mode=mode, assists=assists
+        )
+        if self._autosaved is not None:
+            self._drop_autosave()
         self.notice = ""
         self._game = game
 
@@ -690,10 +1200,19 @@ class Session:
         assert isinstance(game, Game) and game.generated is not None
         # Regenerating the board took time; it does not count as play.
         game.resume_clock(started, self._clock())
-        level = level_for(game.generated.request)
-        self.level = level or self.level
-        self.training = None
-        self._install(game, level, loaded=True)
+        if game.custom is not None:
+            # A custom board's game is recorded under its own mode.
+            self.training = game.custom
+            mode = game.custom.board.mode
+            self._install(game, None, loaded=True, mode=mode)
+        else:
+            level = level_for(game.generated.request)
+            self.level = level or self.level
+            self.training = None
+            no_chord = None if level is None else self._level_mode(level)
+            if no_chord is not None:
+                level = None
+            self._install(game, level, loaded=True, mode=no_chord)
         self._say("Game loaded.")
 
 

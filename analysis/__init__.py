@@ -12,6 +12,7 @@ from .metrics import (
     build_proof_graph,
     proof_metrics,
 )
+from .min_clicks import efficiency, minimum_clicks
 from .proof_graph import ProofEdge, ProofGraph, ProofNode
 from .proof_graph_metrics import ProofGraphAnalyzer, ProofGraphMetrics
 
@@ -33,8 +34,10 @@ __all__ = [
     "ProofNode",
     "build_proof_graph",
     "cell_name",
+    "efficiency",
     "entropy",
     "explain",
     "layout_proof_graph",
+    "minimum_clicks",
     "proof_metrics",
 ]

@@ -25,7 +25,14 @@ from game import (
     StatsRecorder,
     Summary,
 )
-from game.history import HISTORY_VERSION, best_holders, history_dir, summarize
+from game.history import (
+    HISTORY_VERSION,
+    best_holders,
+    describe_efficiency,
+    history_dir,
+    mean_efficiencies,
+    summarize,
+)
 from game.stats import load
 from generator import Level
 from tests.game.test_stats import new_game, won_game
@@ -113,6 +120,30 @@ def test_record_round_trip_full_and_pruned() -> None:
     assert make(full=False).summary == Summary()
 
 
+def test_a_misclick_is_kept_on_a_loss_and_drops_the_losing_move() -> None:
+    plain = make(outcome=Outcome.LOST)
+    assert not plain.misclick and "misclick" not in plain.to_json()
+    assert plain.judged_moves == MOVES
+    record = replace(plain, misclick=True)
+    assert GameRecord.from_json(record.to_json()) == record
+    assert record.judged_moves == MOVES[:-1]
+    assert record.pruned().judged_moves is None
+    won = GameRecord.new(
+        mode=BEGINNER,
+        level=Level.BEGINNER,
+        outcome=Outcome.WON,
+        seconds=1.0,
+        assists=(),
+        ended=1.0,
+        board=None,
+        moves=None,
+        misclick=True,
+    )
+    assert not won.misclick
+    lost = replace(won, outcome=Outcome.LOST)
+    assert not lost.misclick
+
+
 def test_analysis_is_kept() -> None:
     record = replace(make(), analysis={"rules": {"subset": 2}})
     assert GameRecord.from_json(record.to_json()).analysis == {"rules": {"subset": 2}}
@@ -163,6 +194,7 @@ def _json(**changes: Any) -> dict[str, Any]:
         _json(moves=[["flag"]]),
         _json(board=None),
         _json(level="nope"),
+        _json(misclick=1),
     ],
 )
 def test_malformed_records_are_rejected(data: Any) -> None:
@@ -462,3 +494,64 @@ def test_export_history_reports_the_result(tmp_path: Path) -> None:
     assert export_history(store, path) == "Exported 1 game to out.csv."
     message = export_history(store, tmp_path / "missing" / "out.csv")
     assert message.startswith("Could not export the history")
+
+
+def test_a_record_knows_its_minimum_clicks_and_efficiency() -> None:
+    # One opening on the bottom row, plus the number on top that no
+    # opening reaches; the game used exactly those two clicks.
+    won = make().summary
+    assert (won.min_clicks, won.efficiency) == (2, 1.0)
+    lost = make(outcome=Outcome.LOST).summary
+    assert (lost.min_clicks, lost.efficiency) == (2, None)
+    assert summarize(MOVES, BOARD.mines, Outcome.WON).efficiency is None
+
+
+def test_records_from_before_the_new_metrics_still_load() -> None:
+    data = make().to_json()
+    for name in ("min_clicks", "efficiency"):
+        del data["summary"][name]
+    summary = GameRecord.from_json(data).summary
+    assert (summary.min_clicks, summary.efficiency) == (None, None)
+    assert summary.clicks == 2
+
+
+@pytest.mark.parametrize(
+    "changes", [{"min_clicks": -1}, {"min_clicks": 1.5}, {"efficiency": "1"}]
+)
+def test_the_new_metrics_are_checked(changes: dict[str, Any]) -> None:
+    data = _json(summary={**asdict_summary(), **changes})
+    with pytest.raises(ValueError):
+        GameRecord.from_json(data)
+
+
+def test_efficiency_is_described_only_when_known() -> None:
+    assert describe_efficiency(make().summary) == "min 2 clicks, 100%"
+    assert describe_efficiency(make(outcome=Outcome.LOST).summary) == ""
+    assert describe_efficiency(Summary()) == ""
+
+
+def test_mean_efficiency_counts_unassisted_wins_by_mode() -> None:
+    drill = Mode(ModeKind.DRILL, "subset")
+    fast = make(0)
+    slower = make(1)
+    # A pruned or lost record has no efficiency; an assisted win is left out.
+    others = [
+        make(2, full=False),
+        make(3, outcome=Outcome.LOST),
+        make(4, assists=(AssistKind.HINT_CELL,)),
+        make(5, mode=drill),
+    ]
+    half = replace(slower, summary=replace(slower.summary, efficiency=0.5))
+    means = mean_efficiencies([fast, half, *others])
+    assert means == {BEGINNER.key: 0.75, drill.key: 1.0}
+
+
+def test_safe_marks_change_no_metric() -> None:
+    noted = (
+        Move(MoveKind.MARK, 2, (2,), (), None, 0.5),
+        *MOVES,
+        Move(MoveKind.UNMARK, 2, (2,), (), None, 99.0),
+    )
+    assert summarize(noted, BOARD.mines, Outcome.WON) == summarize(
+        MOVES, BOARD.mines, Outcome.WON
+    )

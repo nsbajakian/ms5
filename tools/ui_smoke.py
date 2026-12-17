@@ -3,7 +3,10 @@
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
 the proof window, save/load including error paths, statistics, undoing a
-loss and the replay analysis window. Prints each
+loss, the replay analysis window, probability training and its
+calibration chart, safe marks (by key and by the
+right-click cycle), effective numbers, the flag check, pause and the
+autosave with its offer to resume. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -11,6 +14,7 @@ Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
 
 from __future__ import annotations
 
+import io
 import json
 import sys
 import tempfile
@@ -25,9 +29,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.editor_window import EditorWindow
+    from ui.lesson_window import LessonWindow
+    from ui.probability_window import ProbabilityWindow
+    from ui.puzzle_window import PuzzleWindow
     from ui.replay_window import ReplayWindow
 
 TIMEOUT_MS = 180_000
+LEFT, RIGHT = "left", "right"
 
 
 class Smoke:
@@ -45,11 +54,22 @@ class Smoke:
         self.replay: ReplayWindow | None = None
         self.wrong_flag = -1
         self.rung = 0
+        self.puzzle: PuzzleWindow | None = None
+        self.estimates: ProbabilityWindow | None = None
+        self.lessons: LessonWindow | None = None
+        self.autosaved = ""
+        self.questions: list[str] = []
+        self.editor: EditorWindow | None = None
+        self.waits = 0
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
         if not ok:
             self.failures += 1
+
+    def item(self, item: int | str, option: str) -> str:
+        # One option of a canvas item (the stubs leave ``itemcget`` untyped).
+        return str(self.app.canvas.itemcget(item, option))  # type: ignore[no-untyped-call]
 
     def panel(self) -> str:
         return self.app.explanation.get("1.0", "end").strip()
@@ -60,6 +80,18 @@ class Smoke:
         x, y = self.app.game.grid.coords(cell)
         fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
         return cast("tk.Event[tk.Canvas]", fake)
+
+    def click(self, cell: int, button: str = LEFT) -> None:
+        # A whole click, as the mouse settings see it: press, then release.
+        from game import MouseButton
+
+        which = MouseButton.RIGHT if button == RIGHT else MouseButton.LEFT
+        self.app.press(which, self.event(cell))
+        self.app.release(which, self.event(cell))
+
+    def key(self, keysym: str, state: int = 0) -> None:
+        # A key press, as the app's key binding sees it.
+        self.app.on_key(SimpleNamespace(keysym=keysym, state=state))
 
     def run(self) -> None:
         self.app.root.after(TIMEOUT_MS, self.timeout)
@@ -113,7 +145,7 @@ def same_width_as_board(smoke: Smoke, label: str) -> None:
 
 
 def build_steps(smoke: Smoke) -> None:
-    from game import GameStatus
+    from game import GameStatus, MouseButton
     from generator import Level
     from solver import ProbabilityStatus
 
@@ -126,7 +158,7 @@ def build_steps(smoke: Smoke) -> None:
             app.new_game(level)
             grid = app.game.grid
             smoke.started = time.perf_counter()
-            app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+            smoke.click(grid.cell(grid.width // 2, grid.height // 2))
             smoke.check(
                 f"{level.value}: generation runs in the background",
                 app.session.busy,
@@ -297,6 +329,48 @@ def build_steps(smoke: Smoke) -> None:
             "proof before start is refused", "Start a game first" in smoke.panel()
         )
 
+    def switch(variable: tk.BooleanVar, name: str) -> None:
+        # Flip an Assist menu check as its menu entry does.
+        variable.set(not variable.get())
+        app._assist_switched(variable, name)
+
+    def assist_question() -> None:
+        asked: list[str] = []
+        answers = [False, False, True]
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return answers.pop(0)
+
+        app.ask_assist = answer
+        app.show_hint()
+        smoke.check(
+            "declining the assist question gives no hint",
+            len(asked) == 1
+            and asked[0].startswith("A hint marks this game as assisted")
+            and app.highlight is None
+            and not app.session.stats.assisted,
+            asked,
+        )
+        app.toggle_probability()
+        smoke.check(
+            "declining turns the overlay back off",
+            len(asked) == 2
+            and not app.show_probability.get()
+            and not app.session.stats.assisted,
+        )
+        app.show_hint()
+        smoke.check(
+            "accepting the assist question gives the hint",
+            len(asked) == 3
+            and app.highlight is not None
+            and app.session.stats.assisted,
+        )
+        app.toggle_probability()
+        app.toggle_probability()
+        smoke.check("an assisted game is not asked about again", len(asked) == 3)
+        app.ask_assist = lambda question: True
+
     def hint() -> None:
         app.show_hint()
         smoke.check(
@@ -304,6 +378,56 @@ def build_steps(smoke: Smoke) -> None:
             app.highlight is not None and len(smoke.panel()) > 20,
             smoke.panel()[:80],
         )
+
+    def why_not_main() -> None:
+        from game import AssistKind
+        from game.whynot import Verdict, why_not
+        from ui.app import ASSIST_MENU, WHY_NOT_LABEL
+
+        smoke.check(
+            "the Assist menu offers Why not?",
+            app.menu_bar.is_enabled(ASSIST_MENU, WHY_NOT_LABEL),
+        )
+        state = app.game.knowledge()
+        undecided = [
+            c
+            for c in sorted(state.unknown)
+            if why_not(state, c).verdict is Verdict.UNDECIDED
+        ]
+        app.ask_why_not()
+        smoke.check("Why not? waits for a cell", app.session.asking)
+        # Any hidden cell will do for the ask itself.
+        cell = (undecided or sorted(state.unknown))[0]
+        opened = len(app.game.revealed)
+        app.open_cell(cell)
+        smoke.check(
+            "the next click asks instead of opening",
+            len(app.game.revealed) == opened and not app.session.asking,
+        )
+        smoke.check(
+            "asking during play marks the game assisted",
+            AssistKind.WHY_NOT in app.session.stats.assists,
+        )
+        if undecided:
+            app.session.ask_why_not()
+            window = app.answer_why_not(cell)
+            smoke.check(
+                "an undecided cell shows two layouts",
+                window is not None and len(window.views) == 2,
+            )
+            if window is not None:
+                window.close()
+        decided = [
+            c
+            for c in sorted(state.unknown)
+            if why_not(state, c).verdict is Verdict.SAFE
+        ]
+        if decided:
+            app.session.ask_why_not()
+            smoke.check(
+                "a decided cell is explained on the board",
+                app.answer_why_not(decided[0]) is None and app.highlight is not None,
+            )
 
     def confirm_risky() -> None:
         from ui.app import ASSIST_MENU, CONFIRM_LABEL
@@ -323,7 +447,7 @@ def build_steps(smoke: Smoke) -> None:
             "risky-click toggle is in the Assist menu",
             app.menu_bar.is_enabled(ASSIST_MENU, CONFIRM_LABEL),
         )
-        app._toggle(app.confirm_risky)
+        switch(app.confirm_risky, "Confirm risky clicks")
         app.open_cell(mine)
         smoke.check(
             "declining a risky click leaves the cell closed",
@@ -340,26 +464,26 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check(
             "the risky move can be undone", app.game.status is GameStatus.PLAYING
         )
-        app._toggle(app.confirm_risky)
+        switch(app.confirm_risky, "Confirm risky clicks")
 
     def overlay() -> None:
-        app._toggle(app.show_probability)
+        app.toggle_probability()
         odds = app.session.probabilities()
         smoke.check(
             "probability overlay shows exact probabilities",
             odds is not None and odds.status is ProbabilityStatus.EXACT,
             None if odds is None else f"{len(odds.mine_probability)} cells",
         )
-        app._toggle(app.show_probability)
+        app.toggle_probability()
         smoke.check(
             "probability overlay turns off", app.session.probabilities() is None
         )
 
     def flag() -> None:
         hidden = next(c for c in app.game.grid.cells() if c not in app.game.revealed)
-        app.on_right(smoke.event(hidden))
+        smoke.click(hidden, RIGHT)
         flagged = hidden in app.game.flags
-        app.on_right(smoke.event(hidden))
+        smoke.click(hidden, RIGHT)
         smoke.check(
             "right click flags and unflags", flagged and hidden not in app.game.flags
         )
@@ -373,10 +497,10 @@ def build_steps(smoke: Smoke) -> None:
             mines = [n for n in hidden if board.is_mine(n)]
             if clue and mines and len(hidden) > len(mines):
                 for mine in mines:
-                    app.on_right(smoke.event(mine))
+                    smoke.click(mine, RIGHT)
                 before = len(game.revealed)
                 rebuilds = app.board_view.full_redraws
-                app.on_left(smoke.event(cell))
+                smoke.click(cell)
                 smoke.check(
                     "left click on a satisfied number chords",
                     len(game.revealed) > before and game.status is GameStatus.PLAYING,
@@ -453,10 +577,9 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("missing file is reported", "Could not open" in smoke.panel())
 
     def autoplay() -> None:
-        caps_lock = SimpleNamespace(state=0x2)  # Caps Lock on, no Shift
-        app.on_a_key(caps_lock)
+        smoke.key("A", 0x2)  # Caps Lock on, no Shift
         smoke.check("Caps Lock A does not start auto play", not app.autoplay)
-        app.on_a_key(SimpleNamespace(state=0x1))  # Shift+A
+        smoke.key("A", 0x1)  # Shift+A
         smoke.check("auto play starts", app.autoplay)
 
     def won() -> None:
@@ -487,7 +610,7 @@ def build_steps(smoke: Smoke) -> None:
         assert board is not None
         for cell in board.grid.cells():
             if not board.is_mine(cell) and cell not in app.game.revealed:
-                app.on_left(smoke.event(cell))
+                smoke.click(cell)
         smoke.check("opening every safe cell wins", app.game.status is GameStatus.WON)
         entry = app.session.stats.stats.level(Level.BEGINNER)
         smoke.check(
@@ -632,9 +755,54 @@ def build_steps(smoke: Smoke) -> None:
             for c in board.grid.cells()
             if not board.is_mine(c) and c not in app.game.revealed
         )
-        app.on_right(smoke.event(safe_hidden))
+        smoke.click(safe_hidden, RIGHT)
         smoke.wrong_flag = safe_hidden
-        app.on_left(smoke.event(min(board.mines)))
+        # Click a mine at its edge toward a cell the view proves safe: the
+        # app asks whether that was a misclick before recording the loss.
+        from game.practice import proven_safe
+
+        game = app.game
+        grid = game.grid
+        safe = proven_safe(game) - game.revealed.keys()
+        edge = next(
+            (
+                (mine, cell)
+                for cell in sorted(safe)
+                for mine in grid.neighbors(cell)
+                if board.is_mine(mine)
+            ),
+            None,
+        )
+        asked: list[str] = []
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return False
+
+        app.ask_misclick = answer
+        if edge is None:
+            smoke.click(min(board.mines))
+        else:
+            mine, cell = edge
+            size = app.board_view.cell_size
+            (mx, my), (cx, cy) = grid.coords(mine), grid.coords(cell)
+            point = SimpleNamespace(
+                x=int((mx + 0.5 + 0.45 * (cx - mx)) * size),
+                y=int((my + 0.5 + 0.45 * (cy - my)) * size),
+            )
+            event = cast("tk.Event[tk.Canvas]", point)
+            app.press(MouseButton.LEFT, event)
+            app.release(MouseButton.LEFT, event)
+            last = app.session.stats.last_record
+            smoke.check(
+                "a click at a mine's edge by a safe cell asks about a misclick",
+                len(asked) == 1
+                and "edge of" in asked[0]
+                and last is not None
+                and not last.misclick,
+                asked,
+            )
+        app.ask_misclick = lambda question: False
         app.root.update_idletasks()
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
         smoke.check(
@@ -691,7 +859,7 @@ def build_steps(smoke: Smoke) -> None:
             and not menu.is_enabled(GAME_MENU, UNDO_LABEL)
             and not menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
         )
-        app.on_left(smoke.event(min(board.mines)))
+        smoke.click(min(board.mines))
         app.root.update_idletasks()
         smoke.check("the game can be lost again", app.game.status is GameStatus.LOST)
         smoke.replay = app.show_replay()
@@ -715,6 +883,11 @@ def build_steps(smoke: Smoke) -> None:
             "the loss is counted",
             app.session.stats.stats.level(Level.BEGINNER).lost == 1,
         )
+
+    def fill_of(canvas: tk.Canvas, item: int) -> str:
+        config = canvas.itemconfigure(item)
+        assert config is not None
+        return str(config["fill"][-1])
 
     def replay_checks() -> None:
         window = smoke.replay
@@ -766,6 +939,58 @@ def build_steps(smoke: Smoke) -> None:
             and "ended on move" in text,
             text.strip(),
         )
+        smoke.check("replay gives the clicks against the minimum", "Clicks: " in text)
+        canvas = window.board_view.canvas
+        # The lost game opened nothing after its first click, so give the
+        # heatmap synthetic pauses to draw.
+        from game import heat
+
+        window.go(window.state.length - 1)
+        opened = list(window.state.revealed)
+        window._heat = heat({cell: float(i) for i, cell in enumerate(opened)})
+        rect = window.board_view._items[opened[-1]][0]
+        window.show_heat.set(True)
+        window.refresh()
+        window.window.update_idletasks()
+        from ui.theme import HEAT_COLORS
+
+        shaded = fill_of(canvas, rect)
+        smoke.check(
+            "the thinking-time heatmap shades opened cells and shows its legend",
+            shaded in HEAT_COLORS and window.legend.winfo_manager() == "pack",
+            shaded,
+        )
+        window.show_heat.set(False)
+        window.refresh()
+        smoke.check(
+            "turning the heatmap off restores the cells and hides the legend",
+            fill_of(canvas, rect) == window.theme.opened
+            and window.legend.winfo_manager() == "",
+        )
+        window.go(window.state.length // 2)
+        window.show_proof.set(True)
+        window.refresh()
+        window.window.update_idletasks()
+        smoke.check(
+            "the proof's run stays level with the player's open cells",
+            window.proof_column.winfo_manager() == "pack"
+            and len(window._proof.revealed) == len(window.state.revealed)
+            and int(window.proof_view.canvas.cget("width")) < int(canvas.cget("width"))
+            and window.proof_list.get("1.0", "end").strip() != "",
+            (len(window._proof.revealed), len(window.state.revealed)),
+        )
+        window.go(window.state.length)
+        window.refresh()
+        smoke.check(
+            "at the end the proof's run has opened as many cells as the player",
+            len(window._proof.revealed) == len(window.state.revealed),
+        )
+        window.show_proof.set(False)
+        window.refresh()
+        smoke.check(
+            "turning the proof's run off hides its board",
+            window.proof_column.winfo_manager() == "",
+        )
         window.go(0)
         window.show_probability.set(True)
         window.refresh()
@@ -775,6 +1000,38 @@ def build_steps(smoke: Smoke) -> None:
             "replay board can show probabilities and play",
             window.board_view.canvas.winfo_exists() == 1,
         )
+        window.go(1)
+        window.ask_why_not()
+        hidden = min(set(window.state.grid.cells()) - window.state.revealed.keys())
+        size = window.board_view.cell_size
+        x, y = window.state.grid.coords(hidden)
+        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        window._clicked(cast("tk.Event[tk.Canvas]", fake))
+        smoke.check("Why not? in replay answers a click", not window.asking)
+        answer = window.why_not(hidden)
+        smoke.check("its window opens", answer.window.winfo_exists() == 1)
+        answer.close()
+        # Before the first move nothing is decided.
+        window.go(0)
+        from game.whynot import Verdict
+        from game.whynot import why_not as answer_for
+        from solver import KnowledgeState
+
+        board = window.state.board
+        state = KnowledgeState(
+            window.state.grid, board.mine_count, window.state.revealed
+        )
+        undecided = [
+            c
+            for c in sorted(state.unknown)
+            if answer_for(state, c).verdict is Verdict.UNDECIDED
+        ]
+        smoke.check(
+            "the position before the first move has an undecided cell", bool(undecided)
+        )
+        answer = window.why_not(undecided[0])
+        smoke.check("an undecided cell shows two layouts", len(answer.views) == 2)
+        answer.close()
         thread = window._thread
         window.window.destroy()
         app.root.update()
@@ -860,7 +1117,7 @@ def build_steps(smoke: Smoke) -> None:
             and smoke.panel().startswith("Subset drill: 9 by 9 boards"),
             app.root.title(),
         )
-        app.on_left(smoke.event(grid.cell(4, 4)))
+        smoke.click(grid.cell(4, 4))
         smoke.check("drill generation runs in the background", app.session.busy)
 
     def auto_win() -> None:
@@ -891,7 +1148,7 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.rung = state.rung
         grid = app.game.grid
-        app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+        smoke.click(grid.cell(grid.width // 2, grid.height // 2))
 
     def ladder_won() -> None:
         auto_win()
@@ -961,7 +1218,7 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("closed", not window.window.winfo_exists())
 
     def charts_window() -> None:
-        from game import ChartKind
+        from game.charts import HISTORY_CHARTS
         from ui.app import CHARTS_LABEL, GAME_MENU
         from ui.charts_window import NO_GAMES, TAG, ChartsWindow
 
@@ -984,7 +1241,7 @@ def build_steps(smoke: Smoke) -> None:
             bool(records) and "line" in kinds and "text" in kinds,
             kinds[:6],
         )
-        for kind in ChartKind:
+        for kind in HISTORY_CHARTS:
             window.kind_var.set(kind.value)
             window.draw()
             smoke.check(
@@ -1018,6 +1275,495 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("one game still draws", bool(drawn(single)))
         single.close()
 
+    def ratings_window() -> None:
+        from game.rating import rate
+        from solver import Rule
+        from ui.chart_canvas import TAG
+
+        records = list(app.session.stats.history.records())
+        rated = rate(records).rules
+        smoke.check("the analyzed games give some rule a rating", bool(rated))
+        window = app.show_stats()
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check(
+            "Statistics lists a skill rating for every rule",
+            "Skill ratings" in texts
+            and all(rule.value in texts for rule in Rule)
+            and all(r.text in texts for r in rated.values()),
+            [t for t in texts if t and t[0].isdigit()][:8],
+        )
+        button = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Rating chart…"
+        )
+        button.invoke()
+        window.destroy()
+        chart = app.show_ratings()
+        chart.window.update()
+        kinds = [str(chart.canvas.type(i)) for i in chart.canvas.find_withtag(TAG)]
+        smoke.check(
+            "the rating chart draws a line per rated rule",
+            "line" in kinds and len(chart._chart.series) == len(rated),
+            kinds[:6],
+        )
+        chart.range_var.set(chart.range_labels[-1])
+        chart.refresh()
+        smoke.check(
+            "a range change redraws the rating chart",
+            bool(chart.canvas.find_withtag(TAG)),
+        )
+        chart.close()
+        smoke.check("the rating chart closes", not chart.window.winfo_exists())
+        for child in app.root.winfo_children():
+            if isinstance(child, tk.Toplevel) and child.title() == "Skill ratings":
+                child.destroy()
+
+    def week_window() -> None:
+        from game.weekly import TaskKind
+        from ui.app import TRAINING_MENU, WEEK_LABEL
+        from ui.lesson_window import LessonWindow
+        from ui.week_window import WeekWindow
+
+        smoke.check(
+            "the Training menu offers this week's plan",
+            app.menu_bar.is_enabled(TRAINING_MENU, WEEK_LABEL),
+        )
+        window = app.show_week()
+        window.window.update()
+        plan = window.plan
+        kinds = [task.kind for task in plan.tasks]
+        texts = [
+            w.cget("text") for w in _walk(window.window) if isinstance(w, tk.Label)
+        ]
+        smoke.check(
+            "the week's plan shows its focus, tasks and progress",
+            window.heading.get().startswith("Week of")
+            and len(plan.focus) == 2
+            and all(line in window.focus.get() for line in plan.focus_lines())
+            and all(t.text in texts and t.progress in texts for t in plan.tasks)
+            and kinds.count(TaskKind.DRILL) == 2
+            and kinds[-1] is TaskKind.LEVEL
+            and window.summary.get() == plan.summary,
+            [window.heading.get(), *(t.text for t in plan.tasks)],
+        )
+        window.refresh()
+        smoke.check(
+            "refreshing keeps a button per task",
+            [b.cget("text") for b in window.buttons] == [t.action for t in plan.tasks],
+        )
+        window.close()
+        started: list[object] = []
+        recorder = WeekWindow(app.root, app.theme, app.week_plan, started.append)
+        recorder.buttons[0].invoke()
+        smoke.check(
+            "a task's button hands the task to the app",
+            started == [recorder.plan.tasks[0]],
+        )
+        recorder.close()
+        # Nothing was played before this week, so no lesson was passed.
+        lesson = next(t for t in plan.tasks if t.kind is TaskKind.LESSON)
+        opened = app.start_task(lesson)
+        smoke.check(
+            "a lesson task opens its lesson",
+            isinstance(opened, LessonWindow)
+            and lesson.text == f"Pass {opened.title.get()}",
+            lesson.text,
+        )
+        assert isinstance(opened, LessonWindow)
+        opened.close()
+        drill = next(t for t in plan.tasks if t.kind is TaskKind.DRILL)
+        assert drill.rule is not None
+        app.start_task(drill)
+        smoke.check(
+            "a drill task starts the drill",
+            app.root.title().endswith(f": {drill.rule.value} drill"),
+            app.root.title(),
+        )
+        level = plan.tasks[-1]
+        app.start_task(level)
+        smoke.check(
+            "the level task starts a game at its level",
+            level.level is not None and app.session.level is level.level,
+        )
+
+    def puzzle_find() -> None:
+        from ui.app import FIND_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers find the move",
+            app.menu_bar.is_enabled(TRAINING_MENU, FIND_LABEL),
+        )
+        window = app.show_find()
+        smoke.puzzle = window
+        smoke.steps.insert(0, puzzle_find_dealt)
+
+    def puzzle_find_dealt() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_find_dealt)
+            return
+        runner = window.runner
+        smoke.check(
+            "find the move deals a missed chance or says there is none",
+            runner.stage in (Stage.SHOWING, Stage.EMPTY),
+            runner.text()[:60],
+        )
+        if runner.stage is Stage.SHOWING and runner.puzzle is not None:
+            window.pick(min(runner.puzzle.required))
+            smoke.check(
+                "a provably safe pick solves it",
+                runner.result is not None and runner.result.correct,
+            )
+        window.close()
+        smoke.check("the puzzle window closes", not window.window.winfo_exists())
+
+    def puzzle_quiz() -> None:
+        from ui.app import QUIZ_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers the flash quiz",
+            app.menu_bar.is_enabled(TRAINING_MENU, QUIZ_LABEL),
+        )
+        smoke.puzzle = app.show_quiz()
+        smoke.steps.insert(0, puzzle_quiz_dealt)
+
+    def puzzle_quiz_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_quiz_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the quiz deals a position with a timer",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and window.timer.get().endswith("s left"),
+            window.timer.get(),
+        )
+        assert puzzle is not None
+        grid = puzzle.position.grid
+        size = window.board_view.cell_size
+        for cell in sorted(puzzle.required):
+            x, y = grid.coords(cell)
+            fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+            window._clicked(cast("tk.Event[tk.Canvas]", fake))
+        smoke.check("clicks pick cells", runner.picked == puzzle.required)
+        marks = window.board_view.canvas.find_withtag("puzzle")
+        smoke.check("picked cells are marked", len(marks) == len(puzzle.required))
+        window.done_button.invoke()
+        smoke.check(
+            "Done grades the quiz",
+            runner.result is not None and runner.result.correct,
+            window.text.get()[:60],
+        )
+        hidden = min(puzzle.position.hidden)
+        window.ask_why_not()
+        smoke.check("Why not? is offered once graded", window.asking)
+        answer = window.why_not(hidden)
+        smoke.check("it explains a cell of the puzzle", answer is not None)
+        if answer is not None:
+            answer.close()
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
+        smoke.check("the attempt is in the practice log", len(logged) == 1)
+        window._relevel(Level.EXPERT.value)
+        smoke.steps.insert(0, puzzle_quiz_relevel)
+
+    def puzzle_quiz_relevel() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_quiz_relevel)
+            return
+        puzzle = window.runner.puzzle
+        smoke.check(
+            "choosing Expert deals an Expert position",
+            puzzle is not None and puzzle.position.grid.width == 30,
+        )
+        window.close()
+
+    def probability_training() -> None:
+        from ui.app import ESTIMATE_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers probability training",
+            app.menu_bar.is_enabled(TRAINING_MENU, ESTIMATE_LABEL),
+        )
+        smoke.estimates = app.show_estimates()
+        smoke.steps.insert(0, probability_dealt)
+
+    def probability_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+        from ui.chart_canvas import TAG
+
+        window = smoke.estimates
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, probability_dealt)
+            return
+        # About one Beginner board in ten has no undecided cell at the
+        # points tried; the player then presses Next, and so does this.
+        if runner.stage is Stage.EMPTY and smoke.waits < 5:
+            smoke.waits += 1
+            window.next()
+            smoke.steps.insert(0, probability_dealt)
+            return
+        smoke.waits = 0
+        puzzle = runner.puzzle
+        smoke.check(
+            "probability training deals an undecided cell",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and 0 < puzzle.truth < 1,
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        outline = window.board_view.canvas.find_withtag("estimate")
+        smoke.check("the asked cell is outlined", len(outline) == 1)
+        window.estimate.set(round(100 * float(puzzle.truth)))
+        window.done_button.invoke()
+        result = runner.result
+        smoke.check(
+            "Done grades the slider's estimate",
+            result is not None and result.close and runner.stage is Stage.GRADED,
+            window.text.get()[:60],
+        )
+        smoke.check(
+            "the slider is locked once graded",
+            str(window.slider.cget("state")) == "disabled",
+        )
+        logged = [
+            a for a in app.practice.attempts() if a.kind is PuzzleKind.PROBABILITY
+        ]
+        smoke.check("the estimate is in the practice log", len(logged) == 1)
+        calibration = window.show_calibration()
+        calibration.window.update()
+        kinds = [
+            str(calibration.canvas.type(i))
+            for i in calibration.canvas.find_withtag(TAG)
+        ]
+        smoke.check(
+            "the calibration chart draws the estimate and the diagonal",
+            "oval" in kinds and "line" in kinds,
+            kinds[:6],
+        )
+        smoke.check(
+            "the calibration summary counts it",
+            calibration.summary.get().startswith("1 estimate,"),
+            calibration.summary.get(),
+        )
+        window.close()
+        smoke.check(
+            "closing probability training closes its chart",
+            not window.window.winfo_exists() and not calibration.window.winfo_exists(),
+        )
+
+    def lessons_window() -> None:
+        from game.lessons import LESSON_GOAL, LESSONS
+        from ui.app import LESSONS_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers the lessons",
+            app.menu_bar.is_enabled(TRAINING_MENU, LESSONS_LABEL),
+        )
+        window = app.show_lessons()
+        smoke.lessons = window
+        window.window.update()
+        smoke.check(
+            "the lessons open at Zero and list every rule",
+            window.title.get() == "Lesson 1: Zero"
+            and window.lessons.size() == len(LESSONS)
+            and window.lessons.get(0) == f"1. Zero (0 of {LESSON_GOAL})",
+            window.title.get(),
+        )
+        window.lessons.selection_clear(0, "end")
+        window.lessons.selection_set(2)
+        window._selected(None)
+        smoke.check(
+            "choosing a lesson shows its first pattern",
+            window.title.get() == "Lesson 3: Subset"
+            and window.heading.get().startswith("Pattern 1 of ")
+            and str(window.previous_button.cget("state")) == "disabled",
+            window.heading.get(),
+        )
+        pattern = window.book.pattern
+        grid = pattern.position.grid
+        canvas = window.board_view.canvas
+        size = window.board_view.cell_size
+        smoke.check(
+            "the pattern is drawn on a board of its size",
+            int(canvas.cget("width")) == grid.width * size
+            and not canvas.find_withtag("highlight"),
+        )
+        window.answer_button.invoke()
+        smoke.check(
+            "Show answer outlines the conclusion and explains it",
+            len(canvas.find_withtag("highlight")) == len(pattern.conclusion)
+            and window.explanation.get() == pattern.text
+            and window.answer_button.cget("text") == "Hide answer",
+            window.explanation.get()[:60],
+        )
+        window.next_button.invoke()
+        smoke.check(
+            "Next shows the next pattern with the answer hidden",
+            window.heading.get().startswith("Pattern 2 of ")
+            and not canvas.find_withtag("highlight"),
+            window.heading.get(),
+        )
+        smoke.puzzle = cast("PuzzleWindow", window.puzzles())
+        smoke.steps.insert(0, lesson_puzzle_dealt)
+
+    def lesson_puzzle_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+        from solver import Rule
+
+        window = smoke.puzzle
+        lessons = smoke.lessons
+        assert window is not None and lessons is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, lesson_puzzle_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the lesson's puzzles open in the puzzle window",
+            window.window.title() == "Lesson puzzles"
+            and runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and puzzle.rule is Rule.SUBSET
+            and window.timer.get() == "",
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        for cell in sorted(puzzle.required):
+            window.pick(cell)
+        window.done_button.invoke()
+        smoke.check(
+            "Done grades the lesson puzzle",
+            runner.result is not None and runner.result.correct,
+            window.text.get()[:60],
+        )
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.LESSON]
+        smoke.check("the lesson attempt is in the practice log", len(logged) == 1)
+        window.close()
+        lessons.refresh()
+        smoke.check(
+            "the lesson list counts the solved puzzle",
+            lessons.lessons.get(2) == "3. Subset (1 of 5)",
+            lessons.lessons.get(2),
+        )
+        smoke.check(
+            "the drill button names the rule's drill",
+            lessons.drill_button.cget("text") == "Play the Subset drill",
+        )
+        lessons.drill()
+        smoke.check(
+            "it starts the drill in the main window",
+            app.root.title().endswith(": Subset drill"),
+            app.root.title(),
+        )
+        lessons.close()
+
+    def puzzle_review() -> None:
+        import time
+
+        from game.practice_log import Attempt, PuzzleKind
+        from game.review import DAY
+        from ui.app import REVIEW_LABEL, TRAINING_MENU
+
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
+        smoke.check("a position to review is at hand", bool(logged))
+        # A find-the-move attempt that missed, more than a day ago.
+        app.practice.append(
+            Attempt.new(
+                kind=PuzzleKind.FIND,
+                key="find:smoke:1",
+                ended=time.time() - 2 * DAY,
+                seconds=3.0,
+                position=logged[0].position,
+                picked=[],
+                found=0,
+                missed=1,
+                wrong=0,
+            )
+        )
+        smoke.check(
+            "the Training menu offers the review",
+            app.menu_bar.is_enabled(TRAINING_MENU, REVIEW_LABEL),
+        )
+        smoke.puzzle = app.show_review()
+        smoke.steps.insert(0, puzzle_review_dealt)
+
+    def puzzle_review_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_review_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the review window is titled Review", window.window.title() == "Review"
+        )
+        smoke.check(
+            "the review deals the missed puzzle",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and puzzle.key == "find:smoke:1",
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        window.pick(min(puzzle.required))
+        smoke.check(
+            "a correct answer solves the review",
+            runner.result is not None and runner.result.correct,
+        )
+        reviews = [
+            a
+            for a in app.practice.attempts()
+            if a.kind is PuzzleKind.FIND and a.data.get("review")
+        ]
+        smoke.check(
+            "the answer is logged as a review attempt",
+            len(reviews) == 1
+            and reviews[0].key == "find:smoke:1"
+            and reviews[0].correct,
+        )
+        window.next()
+        smoke.steps.insert(0, puzzle_review_empty)
+
+    def puzzle_review_empty() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_review_empty)
+            return
+        smoke.check(
+            "with nothing left due the review says when the next one falls due",
+            window.runner.stage is Stage.EMPTY
+            and "Nothing is due now" in window.text.get(),
+            window.text.get()[:80],
+        )
+        window.close()
+
     def quit_summary() -> None:
         app.shutdown()
         shown = app.sitting_window
@@ -1036,6 +1782,801 @@ def build_steps(smoke: Smoke) -> None:
             quit_calls == [True] and not shown.window.winfo_exists(),
         )
 
+    def preferences() -> None:
+        from game import Action, Settings, SettingsStore
+        from ui.app import ASSIST_MENU, GAME_MENU, VIEW_MENU
+        from ui.menus import DarkMenuBar, NativeMenuBar
+        from ui.scaling import ZOOM_LEVELS
+
+        path = app.settings_store.path
+        smoke.check(
+            "settings live next to the statistics", path.parent == smoke.workdir
+        )
+
+        def accelerator(menu: str, entry: str) -> str:
+            bar = app.menu_bar
+            if isinstance(bar, NativeMenuBar):
+                return str(bar.menus[menu].entrycget(entry, "accelerator"))
+            assert isinstance(bar, DarkMenuBar)
+            return bar.accelerators.get((menu, entry), "")
+
+        prefs = app.show_preferences()
+        prefs.window.update()
+        smoke.check(
+            "Preferences opens once, with a row per action",
+            app.show_preferences() is prefs and set(prefs.rows) == set(Action),
+        )
+        smoke.check(
+            "rows show the default keys",
+            prefs.rows[Action.HINT].cget("text") == "H"
+            and prefs.rows[Action.OPEN_CELL].cget("text") == "Space, Enter",
+        )
+
+        # Real Tk events reach the same handlers (Ctrl-click is a right click).
+        grid, board = app.game.grid, app.game.board
+        assert board is not None
+        spot = next(c for c in grid.cells() if c not in app.game.revealed)
+        size = app.board_view.cell_size
+        x, y = grid.coords(spot)
+        px, py = x * size + size // 2, y * size + size // 2
+        app.canvas.event_generate("<ButtonPress-3>", x=px, y=py)
+        app.canvas.event_generate("<ButtonRelease-3>", x=px, y=py)
+        right_flag = spot in app.game.flags
+        app.canvas.event_generate("<ButtonPress-1>", state=0x4, x=px, y=py)
+        app.canvas.event_generate("<ButtonRelease-1>", x=px, y=py)  # Ctrl lifted
+        smoke.check(
+            "right click and Ctrl-click flag and unflag",
+            right_flag and spot not in app.game.flags,
+        )
+        app.root.focus_force()
+        app.root.update()
+        overlay = app.show_probability.get()
+        app.root.event_generate("<Key>", keysym="p")
+        app.root.update()
+        smoke.check(
+            "a real key press runs its action",
+            app.show_probability.get() != overlay,
+        )
+        app.show_probability.set(overlay)
+
+        # Rebind Hint to J: it takes effect at once.
+        app.say("")
+        prefs.rows[Action.HINT].invoke()
+        smoke.check("a row waits for a key", prefs.capturing is Action.HINT)
+        prefs.on_key(SimpleNamespace(keysym="Shift_L", state=0))
+        smoke.check("a modifier alone keeps waiting", prefs.capturing is Action.HINT)
+        prefs.on_key(SimpleNamespace(keysym="j", state=0))
+        smoke.check(
+            "the new key is shown and saved",
+            prefs.rows[Action.HINT].cget("text") == "J"
+            and SettingsStore(path).settings.bindings.keys[Action.HINT] == ("j",),
+            prefs.message.get(),
+        )
+        smoke.key("h")
+        smoke.check("the old key no longer works", smoke.panel() == "")
+        smoke.key("j")
+        smoke.check("the new key works", smoke.panel() != "", smoke.panel())
+        smoke.check(
+            "the menu shows the new key", accelerator(ASSIST_MENU, "Hint") == "J"
+        )
+
+        # A conflict is refused and nothing changes.
+        before = app.settings
+        prefs.rows[Action.AUTO_STEP].invoke()
+        prefs.on_key(SimpleNamespace(keysym="p", state=0))
+        smoke.check(
+            "a key used by another action is refused",
+            "already used" in prefs.message.get()
+            and prefs.capturing is Action.AUTO_STEP
+            and app.settings == before,
+            prefs.message.get(),
+        )
+        prefs.on_key(SimpleNamespace(keysym="Escape", state=0))
+        smoke.check(
+            "Escape cancels", prefs.capturing is None and app.settings == before
+        )
+
+        # A key with a modifier, and the platform's own name for it.
+        prefs.rows[Action.SAVE].invoke()
+        prefs.on_key(SimpleNamespace(keysym="d", state=app_mod_state()))
+        saved = accelerator(GAME_MENU, "Save…")
+        smoke.check(
+            "a modified key shows as Ctrl or Cmd",
+            saved == ("Cmd+D" if sys.platform == "darwin" else "Ctrl+D"),
+            saved,
+        )
+
+        # Mouse options apply at once.
+        safe = next(
+            c
+            for c in grid.cells()
+            if c not in app.game.revealed
+            and c not in app.game.flags
+            and not board.is_mine(c)
+        )
+        prefs.mouse_checks["swap_buttons"].invoke()
+        smoke.click(safe)
+        swapped = safe in app.game.flags and safe not in app.game.revealed
+        smoke.click(safe)  # a second left click unflags
+        smoke.check(
+            "swapped buttons: the left button flags",
+            app.mouse.options.swap_buttons
+            and swapped
+            and safe not in app.game.flags
+            and SettingsStore(path).settings.mouse.swap_buttons,
+        )
+        prefs.mouse_checks["swap_buttons"].invoke()
+        prefs.mouse_checks["open_on_release"].invoke()
+        app.press(MouseButton.LEFT, smoke.event(safe))
+        waiting = safe not in app.game.revealed
+        app.release(MouseButton.LEFT, smoke.event(safe))
+        smoke.check(
+            "open on release: the cell opens when the button comes up",
+            app.mouse.options.open_on_release
+            and waiting
+            and safe in app.game.revealed
+            and not app.session.busy,
+        )
+        prefs.mouse_checks["open_on_release"].invoke()
+        prefs.mouse_checks["two_button_chord"].invoke()
+        smoke.check(
+            "two-button chord is switched on",
+            app.mouse.options.two_button_chord
+            and SettingsStore(path).settings.mouse.two_button_chord,
+        )
+        prefs.mouse_checks["two_button_chord"].invoke()
+
+        # Reset brings every default key back, in the menus too.
+        prefs.reset_button.invoke()
+        smoke.check(
+            "reset restores the default keys",
+            app.settings.bindings == Settings().bindings
+            and accelerator(ASSIST_MENU, "Hint") == "H"
+            and prefs.rows[Action.HINT].cget("text") == "H",
+        )
+        smoke.check(
+            "mouse options are off again", app.settings.mouse == Settings().mouse
+        )
+
+        # Zoom and the ghost toggle persist.
+        app.reset_zoom()
+        app.zoom_in()
+        smoke.check(
+            "zoom is saved",
+            SettingsStore(path).settings.zoom == ZOOM_LEVELS[app.zoom_index],
+            SettingsStore(path).settings.zoom,
+        )
+        smoke.check(
+            "the View menu shows the zoom keys",
+            accelerator(VIEW_MENU, "Zoom In")
+            == app.settings.bindings.label(Action.ZOOM_IN),
+        )
+        app.reset_zoom()
+        app.show_ghost.set(True)
+        app._ghost_changed()
+        smoke.check(
+            "the ghost toggle is saved", SettingsStore(path).settings.show_ghost
+        )
+        app.show_ghost.set(False)
+        app._ghost_changed()
+        smoke.check(
+            "settings return to the defaults",
+            SettingsStore(path).settings == Settings(),
+        )
+        prefs.close()
+        smoke.check("closing Preferences", app.preferences is None)
+
+    def marks_and_overlays() -> None:
+        from dataclasses import replace
+
+        from game import AssistKind, MouseButton, MoveKind, SettingsStore
+        from game.practice import proven_safe
+        from ui.theme import WARN_FLAG, WARN_NUMBER
+
+        game, grid = app.game, app.game.grid
+        smoke.check("this game starts unassisted", not app.session.stats.assisted)
+        hidden = [c for c in grid.cells() if c not in game.revealed]
+        spot = hidden[0]
+        counter = game.mines_left
+        # The M key steps the cursor cell through mark, note and hidden.
+        while app.cursor != spot:
+            if app.cursor is None:
+                app.move_cursor(0, 0)
+                continue
+            x, y = grid.coords(app.cursor)
+            tx, ty = grid.coords(spot)
+            app.move_cursor((tx > x) - (tx < x), (ty > y) - (ty < y))
+
+        def border() -> str:
+            found = app.canvas.find_withtag("mark")
+            return smoke.item(found[0], "outline") if len(found) == 1 else ""
+
+        smoke.key("m")
+        marked = spot in game.marks
+        symbol = smoke.item(app.board_view._items[spot][1], "text")
+        mark_outline = border()
+        smoke.key("m")
+        noted = spot in game.notes and spot not in game.marks
+        note_outline = border()
+        smoke.key("m")
+        smoke.check(
+            "M cycles mark (red-ish border), note (blue-ish border), hidden",
+            marked
+            and symbol == ""
+            and mark_outline == app.theme.mark
+            and noted
+            and note_outline == app.theme.note
+            and spot not in game.marks | game.notes
+            and not app.canvas.find_withtag("mark"),
+            (symbol, mark_outline, note_outline),
+        )
+        # The middle button cycles the same way, on the press.
+        seen = []
+        for _ in range(3):
+            app.press(MouseButton.MIDDLE, smoke.event(spot))
+            app.release(MouseButton.MIDDLE, smoke.event(spot))
+            seen.append((spot in game.marks, spot in game.notes))
+        smoke.check(
+            "the middle button cycles mark, note, hidden",
+            seen == [(True, False), (False, True), (False, False)],
+            seen,
+        )
+        smoke.check(
+            "marks and notes are no flags and leave the counter alone",
+            game.mines_left == counter and spot not in game.flags,
+        )
+        kinds = [m.kind for m in game.moves[-4:]]
+        smoke.check(
+            "marks and notes are recorded as moves",
+            kinds == [MoveKind.MARK, MoveKind.UNMARK, MoveKind.NOTE, MoveKind.UNNOTE],
+            kinds,
+        )
+        # With the option on, right-click goes hidden, flag, mark, hidden.
+        app.apply_settings(
+            replace(app.settings, mouse=replace(app.settings.mouse, cycle_mark=True))
+        )
+        steps = []
+        for _ in range(4):
+            smoke.click(spot, RIGHT)
+            steps.append((spot in game.flags, spot in game.marks))
+        smoke.check(
+            "right click cycles hidden, flag, mark, hidden",
+            steps == [(True, False), (False, True), (False, False), (True, False)],
+            steps,
+        )
+        smoke.click(spot, RIGHT)
+        smoke.click(spot, RIGHT)  # flag, then mark: end hidden again
+        app.apply_settings(
+            replace(app.settings, mouse=replace(app.settings.mouse, cycle_mark=False))
+        )
+        smoke.check("the cycle is undone", spot not in game.marks | game.flags)
+
+        # Effective numbers: clue minus adjacent flags, red when negative.
+        number = next(
+            c
+            for c, clue in game.revealed.items()
+            if clue > 0
+            and sum(1 for n in grid.neighbors(c) if n not in game.revealed) > clue
+        )
+        around = [n for n in grid.neighbors(number) if n not in game.revealed]
+        clue = game.revealed[number]
+        label = app.board_view._items[number][1]
+        app.flag_cell(around[0])
+        smoke.check(
+            "numbers show the clue until the option is on",
+            smoke.item(label, "text") == str(clue),
+        )
+        app.show_effective.set(True)
+        app._effective_changed()
+        smoke.check(
+            "effective numbers subtract the adjacent flags and are saved",
+            smoke.item(label, "text") == str(clue - 1)
+            and SettingsStore(app.settings_store.path).settings.effective_numbers,
+            smoke.item(label, "text"),
+        )
+        app.mark_cell(around[-1])
+        smoke.check(
+            "marks do not count in effective numbers",
+            smoke.item(label, "text") == str(clue - 1),
+        )
+        app.mark_cell(around[-1])
+        for cell in around[1 : clue + 1]:
+            app.flag_cell(cell)
+        text = smoke.item(label, "text")
+        smoke.check(
+            "too many flags show a negative number in the warning color",
+            text == str(clue - len(around[: clue + 1]))
+            and int(text) < 0
+            and smoke.item(label, "fill") == app.theme.warning,
+            text,
+        )
+
+        # The flag check outlines wrong flags and over-flagged numbers.
+        smoke.check(
+            "no outline while the flag check is off",
+            not app.canvas.find_withtag("warning") and not app.session.stats.assisted,
+        )
+        app.warn_flags.set(True)
+        app.draw(keep_highlight=True)
+        colors = {smoke.item(i, "outline") for i in app.canvas.find_withtag("warning")}
+        smoke.check(
+            "an over-flagged number is outlined",
+            WARN_NUMBER[0] in colors and app.session.stats.assisted,
+            colors,
+        )
+        for cell in around[: clue + 1]:
+            app.flag_cell(cell)  # take the flags away again
+        safe = sorted(proven_safe(game) - game.flags)
+        app.flag_cell(safe[0])
+        outlined = [
+            i
+            for i in app.canvas.find_withtag("warning")
+            if smoke.item(i, "outline") == WARN_FLAG[0]
+        ]
+        smoke.check(
+            "a flag the numbers prove safe is outlined and the game is assisted",
+            len(outlined) == 1
+            and AssistKind.FLAG_CHECK in app.session.stats.assists
+            and app.session.stats.assisted,
+            len(outlined),
+        )
+        app.flag_cell(safe[0])
+        smoke.check(
+            "removing the flag removes the outline",
+            not app.canvas.find_withtag("warning"),
+        )
+        # Leave the defaults as they were found.
+        app.warn_flags.set(False)
+        app.show_effective.set(False)
+        app._effective_changed()
+        smoke.check(
+            "the flag check is not saved and the numbers return",
+            smoke.item(label, "text") == str(clue)
+            and not app.canvas.find_withtag("warning")
+            and not game.flags
+            and not game.marks,
+        )
+
+    def pause_checks() -> None:
+        from ui.app import GAME_MENU, PAUSE_LABEL
+        from ui.menus import DarkMenuBar, NativeMenuBar
+
+        game = app.game
+        autosave = smoke.workdir / "autosave.json"
+        smoke.check("a game in progress is autosaved", autosave.is_file())
+        button = app.status_bar.pause_button
+        smoke.check(
+            "Pause is offered during play",
+            bool(button.winfo_ismapped()) and button.cget("text") == "Pause",
+        )
+        opened = dict(game.revealed)
+        smoke.key("F3")
+        app.root.update()
+        smoke.check(
+            "the pause key hides the board and stops the clock",
+            app.session.paused
+            and len(app.canvas.find_all()) == 2
+            and "Paused" in app.status.get()
+            and button.cget("text") == "Resume"
+            and app.paused.get(),
+            app.status.get(),
+        )
+        cover = app.canvas.find_all()[-1]
+        smoke.check(
+            "the cover says how to resume",
+            "press F3 to resume" in smoke.item(cover, "text"),
+            smoke.item(cover, "text"),
+        )
+        hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+        smoke.key("f")  # cell actions are ignored while paused
+        smoke.click(hidden)
+        smoke.check(
+            "a click on the cover resumes and plays nothing",
+            not app.session.paused
+            and dict(game.revealed) == opened
+            and not game.flags
+            and len(app.canvas.find_all()) >= 2 * game.grid.size,
+        )
+        button.invoke()
+        paused = app.session.paused
+        button.invoke()
+        smoke.check(
+            "the Pause button pauses and resumes",
+            paused and not app.session.paused,
+        )
+        bar = app.menu_bar
+        if isinstance(bar, NativeMenuBar):
+            key = str(bar.menus[GAME_MENU].entrycget(PAUSE_LABEL, "accelerator"))
+        else:
+            assert isinstance(bar, DarkMenuBar)
+            key = bar.accelerators.get((GAME_MENU, PAUSE_LABEL), "")
+        smoke.check("Game > Pause shows its key", key == "F3", key)
+        app.paused.set(True)  # what the menu's check item does before calling
+        app.toggle_pause()
+        smoke.check("Game > Pause pauses", app.session.paused and app.paused.get())
+        app.toggle_pause()
+
+        def unmap(widget: tk.Misc) -> None:
+            app._on_unmap(cast("tk.Event[tk.Misc]", SimpleNamespace(widget=widget)))
+
+        # Auto-pause, from Preferences.
+        prefs = app.show_preferences()
+        prefs.pause_check.invoke()
+        smoke.check(
+            "the pause option is saved",
+            app.settings.pause_on_focus_loss,
+        )
+        unmap(app.canvas)
+        smoke.check("a child unmapping does not pause", not app.session.paused)
+        unmap(app.root)
+        smoke.check("minimizing pauses", app.session.paused)
+        app.toggle_pause()
+        app.root.focus_force()
+        app.root.update()
+        app._pause_if_away()
+        smoke.check("focus inside the app does not pause", not app.session.paused)
+        has_focus = app._has_focus
+        app._has_focus = lambda: False  # type: ignore[method-assign]
+        app._pause_if_away()
+        smoke.check("focus leaving the app pauses", app.session.paused)
+        app._has_focus = has_focus  # type: ignore[method-assign]
+        app.toggle_pause()
+        prefs.pause_check.invoke()
+        # The assist question can be turned off; nothing is asked then.
+        asked: list[str] = []
+
+        def record(question: str) -> bool:
+            asked.append(question)
+            return True
+
+        app.ask_assist = record
+        prefs.assist_check.invoke()
+        smoke.check(
+            "with the assist question off, an assist asks nothing",
+            not app.settings.confirm_assists
+            and app.allow_assist("A hint", before_start=True)
+            and not asked,
+        )
+        prefs.assist_check.invoke()
+        smoke.check("the assist question is on again", app.settings.confirm_assists)
+        prefs.close()
+        smoke.check(
+            "the pause option is off again", not app.settings.pause_on_focus_loss
+        )
+        unmap(app.root)
+        smoke.check(
+            "with the option off, minimizing does not pause", not app.session.paused
+        )
+
+        # Offer the autosave back, as a new run would.
+        smoke.autosaved = autosave.read_text(encoding="utf-8")
+        smoke.snapshot = (dict(game.revealed), game.flags, "")
+        app.new_game()
+        smoke.check("a new game removes the autosave", not autosave.exists())
+        autosave.write_text(smoke.autosaved, encoding="utf-8")
+
+        def yes(question: str) -> bool:
+            smoke.questions.append(question)
+            return True
+
+        app.ask_resume = yes
+        app.offer_resume()
+
+    def resumed() -> None:
+        assert smoke.snapshot is not None
+        question = smoke.questions[-1] if smoke.questions else ""
+        smoke.check(
+            "the unfinished game is offered",
+            question.startswith("An unfinished Beginner game: ")
+            and "recorded as abandoned" in question,
+            question,
+        )
+        smoke.check(
+            "resuming restores the game, not as a loaded one",
+            dict(app.game.revealed) == smoke.snapshot[0]
+            and app.game.status.value == "playing"
+            and not app.session.stats.assists
+            and "Game resumed." in smoke.panel(),
+            smoke.panel(),
+        )
+        autosave = smoke.workdir / "autosave.json"
+        app.new_game()
+        records = len(list(app.session.stats.history.records()))
+        autosave.write_text(smoke.autosaved, encoding="utf-8")
+        app.ask_resume = lambda _question: False
+        app.offer_resume()
+        outcomes = [r.outcome.value for r in app.session.stats.history.records()]
+        smoke.check(
+            "declining records the game as abandoned",
+            len(outcomes) == records + 1
+            and outcomes[-1] == "abandoned"
+            and not autosave.exists(),
+            outcomes[-3:],
+        )
+
+    def editor_event(cell: int) -> tk.Event[tk.Canvas]:
+        editor = smoke.editor
+        assert editor is not None
+        size = editor.board_view.cell_size
+        x, y = editor.editor.grid.coords(cell)
+        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        return cast("tk.Event[tk.Canvas]", fake)
+
+    def wait_for_check(then: Callable[[], None]) -> Callable[[], None]:
+        # Run ``then`` once the editor's background check has finished.
+        def waiting() -> None:
+            editor = smoke.editor
+            assert editor is not None
+            editor.window.update()
+            if editor.editor.checking and smoke.waits < 300:
+                smoke.waits += 1
+                time.sleep(0.02)
+                smoke.steps.insert(0, waiting)
+                return
+            smoke.waits = 0
+            then()
+
+        waiting.__name__ = then.__name__
+        return waiting
+
+    def editor_window() -> None:
+        from ui.app import EDITOR_LABEL, GAME_MENU
+
+        smoke.check(
+            "the Game menu offers the board editor",
+            app.menu_bar.is_enabled(GAME_MENU, EDITOR_LABEL),
+        )
+        window = app.show_editor()
+        smoke.editor = window
+        window.window.update()
+        canvas = window.board_view.canvas
+        size = window.board_view.cell_size
+        smoke.check(
+            "the editor opens on an empty 9 by 9 board",
+            int(canvas.cget("width")) == 9 * size
+            and window.text.get().startswith("9 by 9, 0 mines. Right-click")
+            and window.saved.get() == "No saved boards"
+            and str(window.open_button.cget("state")) == "disabled"
+            and str(window.play_button.cget("state")) == "disabled"
+            and str(window.proof_button.cget("state")) == "disabled",
+            window.text.get(),
+        )
+        window.width.set("5")
+        window.height.set("5")
+        window.resize()
+        # A layout the solver cannot finish (see tests/game/test_custom.py).
+        for cell in (2, 10, 12, 14, 19, 22, 24):
+            window._left(editor_event(cell))
+        window._right(editor_event(4))
+        smoke.check(
+            "the editor resizes, takes mines and the first click, and checks",
+            int(canvas.cget("width")) == 5 * size
+            and window.editor.mines == {2, 10, 12, 14, 19, 22, 24}
+            and window.editor.first_click == 4
+            and window.text.get().startswith("5 by 5, 7 mines."),
+            window.text.get(),
+        )
+        smoke.steps.insert(0, wait_for_check(editor_stuck))
+
+    def editor_stuck() -> None:
+        window = smoke.editor
+        assert window is not None
+        verdict = window.editor.verdict
+        canvas = window.board_view.canvas
+        # Each stuck cell and the first click is outlined; each mine is a dot.
+        outlines = canvas.find_withtag("editor")
+        shaded = window.editor.picture().shaded
+        rect = window.board_view._items[min(shaded)][0] if shaded else 0
+        fill = str(canvas.itemcget(rect, "fill"))  # type: ignore[no-untyped-call]
+        smoke.check(
+            "a board that needs a guess shows where the solver stops",
+            verdict is not None
+            and not verdict.no_guess
+            and "Not no-guess" in window.text.get()
+            and len(outlines) == len(verdict.stuck) + 1 + 7
+            and bool(shaded)
+            and fill == app.theme.hidden
+            and str(window.play_button.cget("state")) == "disabled"
+            and str(window.proof_button.cget("state")) == "normal",
+            window.text.get(),
+        )
+        window.play()
+        smoke.check(
+            "Play is refused for it",
+            "Only a no-guess board can be played." in window.text.get(),
+        )
+        window.clear()
+        window.width.set("6")
+        window.height.set("4")
+        window.resize()
+        window.toggle_mine(13)
+        window.set_first_click(18)
+        smoke.steps.insert(0, wait_for_check(editor_no_guess))
+
+    def editor_no_guess() -> None:
+        window = smoke.editor
+        assert window is not None
+        smoke.check(
+            "a no-guess board names its highest rule",
+            "No-guess. The highest rule it needs is Global (tier 3)"
+            in window.text.get()
+            and str(window.play_button.cget("state")) == "normal",
+            window.text.get(),
+        )
+        verdict = window.editor.verdict
+        proof = window.show_proof()
+        assert proof is not None and verdict is not None
+        listbox = next(w for w in _walk(proof) if isinstance(w, tk.Listbox))
+        listbox.selection_set(0)
+        listbox.event_generate("<<ListboxSelect>>")
+        proof.update()
+        canvas = window.board_view.canvas
+        smoke.check(
+            "choosing a proof step outlines it in the editor",
+            listbox.size() == len(verdict.proof.steps)
+            and bool(canvas.find_withtag("highlight")),
+            listbox.get(0),
+        )
+        proof.destroy()
+        window.name.set("Smoke board")
+        saved = window.save()
+        smoke.check(
+            "the board is saved in the library",
+            saved
+            and app.boards.names == ["Smoke board"]
+            and window.saved.get() == "Smoke board"
+            and (smoke.workdir / "boards.json").exists(),
+            app.boards.names,
+        )
+        window.play()
+        game = app.game
+        start = game.start_cell
+        smoke.check(
+            "Play starts a custom game that marks its first click",
+            game.custom is not None
+            and start == 18
+            and app.root.title().endswith(": Custom: Smoke board")
+            and len(app.canvas.find_withtag("start")) == 1
+            and app.session.stats.mode is not None
+            and app.session.stats.mode.key == "custom:Smoke board",
+            app.root.title(),
+        )
+        smoke.click(0)
+        smoke.check(
+            "another cell cannot start it",
+            app.game.generated is None and "starts at its first click" in smoke.panel(),
+            smoke.panel()[-80:],
+        )
+        smoke.click(18)
+
+    def custom_recorded() -> None:
+        from game import mode_choices
+
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        choices = [c.label for c in mode_choices(app.session.stats.history.records())]
+        smoke.check(
+            "a custom game is recorded under its own mode, with its own charts",
+            app.game.status is GameStatus.WON
+            and record.mode.key == "custom:Smoke board"
+            and record.level is None
+            and not app.canvas.find_withtag("start")
+            and "Custom: Smoke board" in choices,
+            choices,
+        )
+        app.new_game()
+        smoke.check(
+            "New Game plays the custom board again",
+            app.game.custom is not None and app.game.start_cell == 18,
+        )
+        window = smoke.editor
+        assert window is not None
+        window.clear()
+        window.saved.set("Smoke board")
+        window.open_saved()
+        smoke.check(
+            "a saved board opens in the editor",
+            window.width.get() == "6"
+            and window.height.get() == "4"
+            and window.name.get() == "Smoke board"
+            and window.editor.mines == {13},
+            window.text.get(),
+        )
+        window.toggle_mine(0)
+        asked: list[str] = []
+
+        def refuse(question: str) -> bool:
+            asked.append(question)
+            return False
+
+        window._confirm = refuse
+        refused = not window.save()
+        kept = app.boards.get("Smoke board")
+        smoke.check(
+            "saving a different board under a taken name asks first",
+            refused
+            and asked == ["A different board is saved as Smoke board. Replace it?"]
+            and kept is not None
+            and kept.mines == frozenset({13}),
+            asked,
+        )
+        window.delete()
+        smoke.check("Delete removes it from the library", app.boards.names == [])
+        window.close()
+        app.new_game(Level.BEGINNER)
+
+    def no_chord_on() -> None:
+        from ui.app import GAME_MENU, NO_CHORD_LABEL
+
+        smoke.check(
+            "Game menu has No chording, off by default",
+            app.menu_bar.is_enabled(GAME_MENU, NO_CHORD_LABEL)
+            and not app.no_chord.get(),
+        )
+        app.no_chord.set(True)  # as the menu's check does
+        app._no_chord_changed()
+        mode = app.session.stats.mode
+        smoke.check(
+            "No chording starts a Beginner game in its own mode",
+            app.session.no_chord
+            and app.no_chord.get()
+            and mode is not None
+            and mode.key == "nochord:beginner"
+            and app.root.title().endswith(": Beginner, no chording"),
+            app.root.title(),
+        )
+
+    def no_chord_played() -> None:
+        game, board = app.game, app.game.board
+        assert board is not None
+        target = None
+        for cell, clue in sorted(game.revealed.items()):
+            hidden = [n for n in game.grid.neighbors(cell) if n not in game.revealed]
+            mines = [n for n in hidden if board.is_mine(n)]
+            if clue and mines and len(hidden) > len(mines):
+                for mine in mines:
+                    smoke.click(mine, RIGHT)
+                target = cell
+                break
+        smoke.check("found a number to try a chord on", target is not None)
+        assert target is not None
+        before = len(game.revealed)
+        smoke.click(target)
+        smoke.check(
+            "a chord is refused without chording, and the panel says why",
+            len(game.revealed) == before and "Chording is off" in smoke.panel(),
+            smoke.panel()[-80:],
+        )
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        smoke.check(
+            "the game is recorded under nochord:beginner, outside the statistics",
+            record.mode.key == "nochord:beginner"
+            and record.level is None
+            and app.session.stats.stats.level(Level.BEGINNER).won == 0,
+            record.mode,
+        )
+        window = app.show_stats()
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check(
+            "Statistics shows the records of every mode",
+            "Records" in texts
+            and "Fewest clicks" in texts
+            and "Beginner, no chording" in texts
+            and "Custom: Smoke board" in texts,
+            [t for t in texts if "," in t or ":" in t][:6],
+        )
+        window.destroy()
+        app.no_chord.set(False)
+        app._no_chord_changed()
+        smoke.check(
+            "turning it off plays level games with chording again",
+            not app.session.no_chord
+            and app.session.chording
+            and app.session.stats.mode is not None
+            and app.session.stats.mode.key == "level:beginner",
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -1043,7 +2584,9 @@ def build_steps(smoke: Smoke) -> None:
         save_before_start,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
+        assist_question,
         hint,
+        why_not_main,
         confirm_risky,
         overlay,
         flag,
@@ -1073,6 +2616,13 @@ def build_steps(smoke: Smoke) -> None:
         sitting_analyzed,
         sitting_summary,
         charts_window,
+        ratings_window,
+        puzzle_find,
+        puzzle_quiz,
+        puzzle_review,
+        probability_training,
+        lessons_window,
+        week_window,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
@@ -1080,15 +2630,41 @@ def build_steps(smoke: Smoke) -> None:
         expert_graph,
         keyboard_start,
         keyboard_flag,
+        marks_and_overlays,
+        preferences,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        pause_checks,
+        resumed,
+        editor_window,
+        custom_recorded,
+        no_chord_on,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        no_chord_played,
     ]
+
+
+def app_mod_state() -> int:
+    """Return the key event state of the platform's main modifier."""
+    return 0x8 if sys.platform == "darwin" else 0x4  # Command, or Control
 
 
 def main() -> int:
     from ui import App
 
+    # A Windows console may not encode every symbol a check prints (such
+    # as the safe mark); escape those rather than fail the run.
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(errors="backslashreplace")
     with tempfile.TemporaryDirectory() as tmp:
         # Statistics go to a temporary file, never the user's real one.
         app = App(stats_path=Path(tmp) / "stats.json")
+        # Steps that are not about the assist question answer it with yes,
+        # so no dialog waits for a person.
+        app.ask_assist = lambda question: True
+        # A losing click that looks like a misclick is kept as a plain loss.
+        app.ask_misclick = lambda question: False
         smoke = Smoke(app, Path(tmp))
         build_steps(smoke)
         smoke.run()

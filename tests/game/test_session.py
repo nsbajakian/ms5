@@ -22,12 +22,13 @@ from game import (
     status_line,
 )
 from game.assists import AssistKind
-from game.history import Mode
+from game.history import Mode, Outcome
 from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
     LADDER,
     LOADING,
+    MISCLICK_NOTED,
     NO_BOARD_YET,
     NO_HINT,
     NO_RECOMMENDATION,
@@ -62,6 +63,8 @@ class StepExecutor(Executor):
     def run(self) -> None:
         queue, self.queue = self.queue, []
         for future, work in queue:
+            if future.cancelled():
+                continue
             try:
                 future.set_result(work())
             except Exception as error:
@@ -85,6 +88,7 @@ class Harness:
         tmp_path: Path,
         level: Level = Level.BEGINNER,
         engine: ProbabilityEngine | None = None,
+        autosave: Path | None = None,
     ) -> None:
         self.executor = StepExecutor()
         self.clock = Clock()
@@ -102,6 +106,7 @@ class Harness:
             seeds=itertools.count(1).__next__,
             level=level,
             engine=engine,
+            autosave=autosave,
         )
 
     def first_click(self) -> None:
@@ -245,7 +250,9 @@ def test_a_loss_records_no_notice(tmp_path: Path) -> None:
     board = game.board
     assert board is not None
     mine = next(c for c in game.grid.cells() if board.is_mine(c))
+    h.clock.now += 1.0  # not so soon that it looks like a misclick
     h.session.open_cell(mine)
+    assert h.session.misclick is None
     h.session.update()
     assert game.status is GameStatus.LOST
     assert h.session.notice == ""
@@ -347,6 +354,27 @@ def test_assists_are_ignored_while_busy(tmp_path: Path) -> None:
     assert session.proof() is None
     assert h.said == []
     assert not session.stats.assisted
+
+
+def test_which_assists_would_first_mark_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    # Before the first click only an assist that keeps working counts.
+    assert not session.would_mark_assisted()
+    assert session.would_mark_assisted(before_start=True)
+    assert session.open_cell(0)
+    assert not session.would_mark_assisted(before_start=True)
+    h.executor.run()
+    assert session.poll()
+    assert session.would_mark_assisted()
+    session.hint()
+    assert not session.would_mark_assisted(before_start=True)
+
+
+def test_a_finished_game_would_not_be_marked(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    assert not h.session.would_mark_assisted(before_start=True)
 
 
 def test_a_hint_marks_the_game_and_explains_itself(tmp_path: Path) -> None:
@@ -676,7 +704,8 @@ def test_a_win_notice_gives_splits_then_the_gap_to_the_best(tmp_path: Path) -> N
     h.clock.now += 50.0
     h.finish()
     h.session.update()
-    assert h.session.notice.endswith(" s on your best")
+    assert " s on your best; min " in h.session.notice
+    assert h.session.notice.endswith("%")
     assert "New best" not in h.session.notice
 
 
@@ -826,3 +855,201 @@ def test_the_ghost_races_the_best_of_a_drill(tmp_path: Path) -> None:
     assert h.session.new_game()
     h.first_click()
     assert h.session.ghost() is not None
+
+
+def test_why_not_needs_a_board_and_marks_a_game_in_progress(tmp_path: Path) -> None:
+    from game.session import ASK_WHY_NOT
+    from game.whynot import Verdict
+
+    h = Harness(tmp_path)
+    session = h.session
+    assert not session.ask_why_not()
+    assert h.said[-1] == NO_BOARD_YET
+    assert session.why_not(0) is None
+    session.open_cell(0)
+    assert not session.ask_why_not()  # busy generating
+    assert session.why_not(0) is None
+    h.executor.run()
+    session.poll()
+    assert session.ask_why_not()
+    assert session.asking and h.said[-1] == ASK_WHY_NOT
+    answer = session.why_not(0)
+    assert answer is not None and answer[0].verdict is Verdict.OPEN
+    assert not session.asking
+    assert AssistKind.WHY_NOT in session.stats.assists
+    h.finish()
+    session.new_game()
+    h.first_click()
+    h.finish()
+    assert session.why_not(0) is not None
+    assert not session.stats.assists  # asked after the game ended
+
+
+def test_marks_and_cycles_go_to_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    game = session.game
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    assert session.mark_cell(hidden)
+    assert game.marks == {hidden}
+    assert session.cycle_cell(hidden)  # a mark steps back to hidden
+    assert not game.marks and not game.flags
+    assert session.cycle_cell(hidden)
+    assert game.flags == {hidden}
+    assert not session.stats.assisted  # marks are no assist
+
+
+def test_marks_and_cycles_are_ignored_while_busy(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.open_cell(0)
+    assert not h.session.mark_cell(1)
+    assert not h.session.cycle_cell(1)
+    h.executor.run()
+    h.session.poll()
+
+
+def test_the_flag_check_marks_the_game_and_finds_wrong_flags(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.flag_check = True
+    assert session.flag_warnings() is None  # before the first click
+    assert not session.stats.assisted
+    h.first_click()
+    game = session.game
+    safe = min(proven_safe(game))
+    session.flag_cell(safe)
+    found = session.flag_warnings()
+    assert found is not None and safe in found.wrong_flags
+    assert AssistKind.FLAG_CHECK in session.stats.assists
+    session.flag_cell(safe)
+    clean = session.flag_warnings()
+    assert clean is not None and clean.empty
+
+
+def test_the_flag_check_is_off_by_default_and_skips_busy_and_finished(
+    tmp_path: Path,
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    assert session.flag_warnings() is None
+    assert AssistKind.FLAG_CHECK not in session.stats.assists
+    session.flag_check = True
+    h.finish()
+    assert session.flag_warnings() is None  # the game is over
+    h2 = Harness(tmp_path / "busy")
+    h2.session.flag_check = True
+    h2.session.open_cell(0)
+    assert h2.session.flag_warnings() is None
+    h2.executor.run()
+    h2.session.poll()
+
+
+def _edge_mine(h: Harness) -> tuple[int, tuple[float, float]]:
+    # A mine next to a hidden cell the view proves safe, and a point
+    # near the mine's edge toward that cell.
+    game = h.session.game
+    board = game.board
+    assert board is not None
+    safe = proven_safe(game) - game.revealed.keys()
+    grid = game.grid
+    for cell in sorted(safe):
+        for mine in grid.neighbors(cell):
+            if board.is_mine(mine) and mine not in game.flags:
+                (sx, sy), (mx, my) = grid.coords(cell), grid.coords(mine)
+                return mine, (0.5 + 0.45 * (sx - mx), 0.5 + 0.45 * (sy - my))
+    raise AssertionError("no mine beside a proven-safe cell")
+
+
+def test_a_click_at_the_edge_of_a_safe_cell_asks_about_a_misclick(
+    tmp_path: Path,
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, where = _edge_mine(h)
+    h.clock.now += 5.0
+    assert session.open_cell(mine, where)
+    misclick = session.misclick
+    assert misclick is not None and misclick.safe and misclick.gap is None
+    assert "edge of" in misclick.question()
+    session.update()
+    assert not session.stats.recorded
+    session.answer_misclick(True)
+    assert session.misclick is None
+    record = session.stats.last_record
+    assert record is not None and record.misclick
+    assert h.said[-1] == MISCLICK_NOTED
+    assert session.stats.stats.level(Level.BEGINNER).lost == 1
+    session.answer_misclick(True)  # nothing is waiting: no change
+    assert session.stats.stats.level(Level.BEGINNER).lost == 1
+
+
+def test_a_click_near_the_center_is_no_misclick(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    mine, _ = _edge_mine(h)
+    h.clock.now += 5.0
+    assert h.session.open_cell(mine, (0.5, 0.5))
+    assert h.session.misclick is None
+
+
+def test_a_fast_losing_click_asks_and_no_keeps_a_plain_loss(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, _ = _edge_mine(h)
+    h.clock.now += 0.05
+    assert session.open_cell(mine)
+    misclick = session.misclick
+    assert misclick is not None and not misclick.safe and misclick.gap is not None
+    session.answer_misclick(False)
+    record = session.stats.last_record
+    assert record is not None and not record.misclick
+
+
+def test_a_losing_chord_can_look_like_a_misclick(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    game = session.game
+    board = game.board
+    assert board is not None
+    # Flag a safe neighbor of a number beside a mine, then chord it.
+    number = next(
+        c
+        for c in sorted(game.revealed)
+        if game.revealed[c] == 1
+        and any(
+            n not in game.revealed and not board.is_mine(n)
+            for n in game.grid.neighbors(c)
+        )
+    )
+    wrong = next(
+        n
+        for n in game.grid.neighbors(number)
+        if n not in game.revealed and not board.is_mine(n)
+    )
+    session.flag_cell(wrong)
+    assert session.open_cell(number)
+    assert game.status is GameStatus.LOST
+    assert session.misclick is not None and not session.misclick.safe
+
+
+@pytest.mark.parametrize("leave", ["new_game", "undo", "close"])
+def test_leaving_a_pending_misclick_records_a_plain_loss(
+    tmp_path: Path, leave: str
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, _ = _edge_mine(h)
+    assert session.open_cell(mine)
+    assert session.misclick is not None
+    record_count = len(list(session.stats.history.records()))
+    getattr(session, leave)()
+    assert session.misclick is None
+    records = list(session.stats.history.records())
+    assert len(records) == record_count + 1
+    assert records[-1].outcome is Outcome.LOST and not records[-1].misclick

@@ -14,6 +14,7 @@ from game import (
     ReplayAnalyzer,
     ReplayBoard,
     Verdict,
+    describe_clicks,
     narrate,
     narrate_summary,
     summarize,
@@ -360,3 +361,40 @@ def test_the_suggestion_is_the_safe_cell_nearest_the_move(
     suggestion = list(analyzer.analyze_all())[1].suggestion
     assert suggestion is not None
     assert suggestion.cell == grid.cell(*near)
+
+
+def test_click_summary_compares_with_the_minimum() -> None:
+    won = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1)
+    assert describe_clicks(ONE_TWO_ONE, won.moves) == (
+        "Clicks: 2 against a minimum of 2 (100% efficient)."
+    )
+    lost = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0)
+    assert describe_clicks(ONE_TWO_ONE, lost.moves) == (
+        "Clicks: 2; opening every safe cell takes at least 2."
+    )
+    assert describe_clicks(ONE_TWO_ONE, ()) == ""
+
+
+def marked(board: Board, click: int, *cells: int) -> Game:
+    """Play a click, then toggle a safe mark on each cell given."""
+    game = play(board, click)
+    for cell in cells:
+        game.toggle_mark(cell, 0.0)
+    return game
+
+
+def test_marks_and_notes_are_left_out_of_the_replay() -> None:
+    game = marked(COIN, COIN_CLICK, 0, 1)
+    game.cycle_mark(2, 0.0)
+    game.cycle_mark(2, 0.0)
+    assert game.board is not None
+    plain = play(COIN, COIN_CLICK)
+    items = analyses(game)
+    assert [item.move for item in items] == list(plain.moves)
+    summary = summarize(items)
+    assert (summary.moves, summary.guesses, summary.flags) == (1, 0, 0)
+    board = ReplayBoard(game.board, game.moves)
+    assert board.length == len(plain.moves)
+    for position in range(board.length + 1):
+        board.show(position)
+        assert board.marks == board.notes == frozenset()

@@ -14,7 +14,7 @@ from enum import StrEnum
 from fractions import Fraction
 from types import MappingProxyType
 
-from analysis import Explanation, cell_name, explain
+from analysis import Explanation, cell_name, efficiency, explain, minimum_clicks
 from board import Board, Grid
 from solver import (
     KnowledgeState,
@@ -30,6 +30,7 @@ from .moves import (
     Move,
     MoveKind,
     opened_cells,
+    without_marks,
 )
 
 
@@ -41,6 +42,11 @@ class Verdict(StrEnum):
     GUESS = "guess"
     UNKNOWN = "unknown"
     RETRACTED = "retracted"
+
+
+# Moves that are not judged: those that take something back. Safe marks
+# and notes never reach the replay (see ``without_marks``).
+RETRACTING_KINDS = frozenset({MoveKind.UNFLAG, MoveKind.UNDO})
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,7 +112,11 @@ class ReplaySummary:
 
 
 class ReplayAnalyzer:
-    """Judge each move of a game against the solver and the probabilities."""
+    """Judge each move of a game against the solver and the probabilities.
+
+    Safe marks and notes are a scratchpad, so they are left out: the
+    indexes of the analyses count the other moves only.
+    """
 
     def __init__(
         self,
@@ -119,12 +129,13 @@ class ReplayAnalyzer:
 
         Args:
             board: The game's board.
-            moves: The game's moves, oldest first.
+            moves: The game's moves, oldest first; marks and notes are
+                dropped.
             engine: Probability engine; a default one if omitted.
             solver: Solver for suggestions; a default one if omitted.
         """
         self._board = board
-        self._moves = tuple(moves)
+        self._moves = without_marks(moves)
         self._engine = engine if engine is not None else ProbabilityEngine()
         self._solver = solver if solver is not None else Solver()
 
@@ -150,7 +161,7 @@ class ReplayAnalyzer:
     def _analyze(
         self, index: int, move: Move, revealed: Mapping[int, int]
     ) -> MoveAnalysis:
-        if move.kind in (MoveKind.UNFLAG, MoveKind.UNDO):
+        if move.kind in RETRACTING_KINDS:
             return MoveAnalysis(index, move, Verdict.RETRACTED)
         flagging = move.kind is MoveKind.FLAG
         if not revealed and not flagging:
@@ -345,12 +356,33 @@ def narrate_summary(summary: ReplaySummary) -> str:
     return text
 
 
+def describe_clicks(board: Board, moves: Sequence[Move]) -> str:
+    """Compare a game's clicks with the fewest that would have sufficed.
+
+    Args:
+        board: The game's board.
+        moves: The game's moves, oldest first.
+
+    Returns:
+        A sentence for the end of the replay; empty when no click was made.
+    """
+    clicks = sum(m.kind in (MoveKind.REVEAL, MoveKind.CHORD) for m in moves)
+    minimum = minimum_clicks(board)
+    ratio = efficiency(minimum, clicks)
+    if ratio is None:
+        return ""
+    if moves and moves[-1].exploded is not None:
+        return f"Clicks: {clicks}; opening every safe cell takes at least {minimum}."
+    return f"Clicks: {clicks} against a minimum of {minimum} ({ratio:.0%} efficient)."
+
+
 class ReplayBoard:
     """A board position that moves through a game, for drawing replays.
 
     It has the read-only view of a game that the board canvas draws.
     Position ``p`` shows the board before move ``p``; the last position
-    shows the finished board.
+    shows the finished board. Safe marks and notes are a scratchpad, so
+    they are left out of the moves and never shown.
     """
 
     def __init__(self, board: Board, moves: Sequence[Move]) -> None:
@@ -358,10 +390,11 @@ class ReplayBoard:
 
         Args:
             board: The game's board.
-            moves: The game's moves, oldest first.
+            moves: The game's moves, oldest first; marks and notes are
+                dropped.
         """
         self._board = board
-        self._moves = tuple(moves)
+        self._moves = without_marks(moves)
         self.position = 0
         self._revealed: Mapping[int, int] = MappingProxyType({})
         self._flags: frozenset[int] = frozenset()
@@ -438,6 +471,24 @@ class ReplayBoard:
             Flagged cells.
         """
         return self._flags
+
+    @property
+    def marks(self) -> frozenset[int]:
+        """Return the safe marks to draw: none, since replay leaves them out.
+
+        Returns:
+            An empty set.
+        """
+        return frozenset()
+
+    @property
+    def notes(self) -> frozenset[int]:
+        """Return the notes to draw: none, since replay leaves them out.
+
+        Returns:
+            An empty set.
+        """
+        return frozenset()
 
     @property
     def exploded(self) -> int | None:

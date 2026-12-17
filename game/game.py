@@ -17,7 +17,8 @@ from generator import (
 )
 from solver import KnowledgeState, ProofStep, Solver
 
-from .moves import Move, MoveKind, opened_cells
+from .custom import CustomBoard, VerifiedBoard
+from .moves import Move, MoveKind, marked_cells, noted_cells, opened_cells
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -45,10 +46,18 @@ class Hint:
 
 
 class Game:
-    """Pure game rules: reveal, flag, chord, win and loss.
+    """Pure game rules: reveal, flag, mark, chord, win and loss.
+
+    A mark is the player's "I think this is safe", the third state of a
+    hidden cell. A note is a fourth state with no meaning of its own (the
+    player's reminder). A cell holds at most one of a flag, a mark and a
+    note, opening it clears its mark or note, and marks and notes change
+    neither chords nor the counter.
 
     The board is generated on the first reveal, so the first click is
-    always safe. Times are supplied by the caller in seconds.
+    always safe. A custom board from the editor has its own first click:
+    until it is opened, reveals of other cells are ignored. Times are
+    supplied by the caller in seconds.
     """
 
     def __init__(
@@ -68,6 +77,8 @@ class Game:
         self._generated: GeneratedBoard | None = None
         self._revealed: dict[int, int] = {}
         self._flags: set[int] = set()
+        self._marks: set[int] = set()
+        self._notes: set[int] = set()
         self._status = GameStatus.READY
         self._exploded: int | None = None
         self._started_at: float | None = None
@@ -76,6 +87,8 @@ class Game:
         self._moves: list[Move] = []
         # False once moves were played that the record does not cover.
         self._complete = True
+        # The editor's board this game plays, if it is a custom game.
+        self._custom: VerifiedBoard | None = None
 
     @classmethod
     def for_level(
@@ -125,6 +138,28 @@ class Game:
         return cls(preset.width, preset.height, preset.mines, factory)
 
     @classmethod
+    def for_custom(cls, verified: VerifiedBoard) -> Game:
+        """Create a game of a no-guess board from the editor.
+
+        It starts only at the board's own first click.
+
+        Args:
+            verified: The board and its checked proof.
+
+        Returns:
+            New game.
+        """
+        custom = verified.board
+        generated = verified.generated
+
+        def factory(_click: int) -> GeneratedBoard:
+            return generated
+
+        game = cls(custom.width, custom.height, len(custom.mines), factory)
+        game._custom = verified
+        return game
+
+    @classmethod
     def restore(
         cls,
         generated: GeneratedBoard,
@@ -136,6 +171,7 @@ class Game:
         started_at: float,
         now: float,
         moves: Sequence[Move] = (),
+        custom: CustomBoard | None = None,
     ) -> Game:
         """Rebuild a game in progress from saved state.
 
@@ -148,6 +184,8 @@ class Game:
             started_at: Start time on the caller's clock.
             now: Current time; a finished game ends here.
             moves: Recorded moves; empty for a save without a history.
+            custom: The editor's board, when ``generated`` was built
+                from it.
 
         Returns:
             Restored game.
@@ -176,13 +214,38 @@ class Game:
         game._generated = generated
         game._revealed = {cell: board.clue(cell) for cell in revealed}
         game._flags = set(flags)
+        game._marks = set(marked_cells(moves)) - game._flags - set(revealed)
+        game._notes = set(noted_cells(moves)) - game._flags - set(revealed)
         game._status = status
         game._exploded = exploded
         game._started_at = started_at
         game._ended_at = now if game.finished else None
         game._moves = list(moves)
         game._complete = bool(moves)
+        if custom is not None:
+            game._custom = VerifiedBoard(custom, generated)
         return game
+
+    @property
+    def custom(self) -> VerifiedBoard | None:
+        """Return the editor's board this game plays.
+
+        Returns:
+            The board and its proof, or None for a generated board.
+        """
+        return self._custom
+
+    @property
+    def start_cell(self) -> int | None:
+        """Return the cell the game must start from, before it starts.
+
+        Returns:
+            A custom board's first click while the game is ready; None
+            otherwise, when any cell may be opened.
+        """
+        if self._custom is None or self._status is not GameStatus.READY:
+            return None
+        return self._custom.board.first_click
 
     @property
     def grid(self) -> Grid:
@@ -237,6 +300,24 @@ class Game:
             Flagged cells.
         """
         return frozenset(self._flags)
+
+    @property
+    def marks(self) -> frozenset[int]:
+        """Return cells marked as safe.
+
+        Returns:
+            Marked cells.
+        """
+        return frozenset(self._marks)
+
+    @property
+    def notes(self) -> frozenset[int]:
+        """Return cells that carry a note.
+
+        Returns:
+            Noted cells.
+        """
+        return frozenset(self._notes)
 
     @property
     def exploded(self) -> int | None:
@@ -303,8 +384,9 @@ class Game:
     def resume_clock(self, paused_at: float, now: float) -> None:
         """Exclude the time between ``paused_at`` and ``now`` from play.
 
-        Used after loading a save: the clock is restored as of the moment
-        loading began, and regenerating the board must not count as play.
+        Used after loading a save (the clock is restored as of the moment
+        loading began, and regenerating the board must not count as play)
+        and when a paused game resumes.
 
         Args:
             paused_at: When the clock stopped counting.
@@ -332,6 +414,9 @@ class Game:
             Cells opened by this action.
         """
         if self.finished or cell in self._flags or cell in self._revealed:
+            return frozenset()
+        start = self.start_cell
+        if start is not None and cell != start:
             return frozenset()
         if self._generated is None:
             self._generated = self._factory(cell)
@@ -363,6 +448,8 @@ class Game:
     def toggle_flag(self, cell: int, now: float) -> bool:
         """Flag or unflag an unopened cell.
 
+        Flagging a marked or noted cell takes its mark or note away first.
+
         Args:
             cell: Cell to toggle.
             now: Current time in seconds.
@@ -372,14 +459,90 @@ class Game:
         """
         if self.finished or cell in self._revealed:
             return False
-        at = self.elapsed(now)
         if cell in self._flags:
-            self._flags.remove(cell)
-            self._moves.append(Move(MoveKind.UNFLAG, cell, (cell,), (), None, at))
+            self._record(MoveKind.UNFLAG, cell, now)
             return False
-        self._flags.add(cell)
-        self._moves.append(Move(MoveKind.FLAG, cell, (cell,), (), None, at))
+        self._clear_mark(cell, now)
+        self._record(MoveKind.FLAG, cell, now)
         return True
+
+    def toggle_mark(self, cell: int, now: float) -> bool:
+        """Mark or unmark an unopened cell as safe.
+
+        Marking a flagged or noted cell takes its flag or note away first.
+
+        Args:
+            cell: Cell to toggle.
+            now: Current time in seconds.
+
+        Returns:
+            True when the cell is now marked.
+        """
+        if self.finished or cell in self._revealed:
+            return False
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+            return False
+        if cell in self._flags:
+            self._record(MoveKind.UNFLAG, cell, now)
+        self._clear_mark(cell, now)
+        self._record(MoveKind.MARK, cell, now)
+        return True
+
+    def cycle_mark(self, cell: int, now: float) -> None:
+        """Step an unopened cell through mark, note and back to hidden.
+
+        A flagged cell is marked, losing its flag.
+
+        Args:
+            cell: Cell to change.
+            now: Current time in seconds.
+        """
+        if self.finished or cell in self._revealed:
+            return
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+            self._record(MoveKind.NOTE, cell, now)
+        elif cell in self._notes:
+            self._record(MoveKind.UNNOTE, cell, now)
+        else:
+            self.toggle_mark(cell, now)
+
+    def _clear_mark(self, cell: int, now: float) -> None:
+        # A cell carries one marking at a time.
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+        elif cell in self._notes:
+            self._record(MoveKind.UNNOTE, cell, now)
+
+    def cycle(self, cell: int, now: float) -> None:
+        """Step an unopened cell through hidden, flag, mark, hidden.
+
+        Args:
+            cell: Cell to change.
+            now: Current time in seconds.
+        """
+        if cell in self._flags or cell in self._marks:
+            self.toggle_mark(cell, now)
+        else:
+            self.toggle_flag(cell, now)
+
+    def _record(self, kind: MoveKind, cell: int, now: float) -> None:
+        # Flags and marks change one cell's state and open nothing.
+        states = {
+            MoveKind.FLAG: (self._flags, True),
+            MoveKind.UNFLAG: (self._flags, False),
+            MoveKind.MARK: (self._marks, True),
+            MoveKind.UNMARK: (self._marks, False),
+            MoveKind.NOTE: (self._notes, True),
+            MoveKind.UNNOTE: (self._notes, False),
+        }
+        cells, add = states[kind]
+        if add:
+            cells.add(cell)
+        else:
+            cells.remove(cell)
+        self._moves.append(Move(kind, cell, (cell,), (), None, self.elapsed(now)))
 
     def hint(self) -> Hint:
         """Find the simplest useful deduction from what the player has seen.
@@ -497,6 +660,8 @@ class Game:
                 break
             clue = board.clue(current)
             self._revealed[current] = clue
+            self._marks.discard(current)
+            self._notes.discard(current)
             opened.append(current)
             if clue == 0:
                 stack.extend(self._grid.neighbors(current))

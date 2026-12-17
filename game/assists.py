@@ -22,3 +22,5 @@ class AssistKind(StrEnum):
     PROOF = "proof"
     UNDO = "undo"
     SAFETY_CHECK = "safety_check"
+    WHY_NOT = "why_not"
+    FLAG_CHECK = "flag_check"

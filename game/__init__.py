@@ -10,6 +10,16 @@ from .bests import (
     progress_curve,
     split_times,
 )
+from .bindings import (
+    ACTION_LABELS,
+    CURSOR_STEPS,
+    Action,
+    BindingError,
+    Bindings,
+    key_from_event,
+    key_label,
+    normalize_key,
+)
 from .charts import (
     Chart,
     ChartKind,
@@ -18,7 +28,7 @@ from .charts import (
     build_charts,
     mode_choices,
 )
-from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
+from .cursor import KeyboardCursor
 from .export import export_history, write_csv
 from .game import BoardFactory, Game, GameStatus, Hint
 from .goals import Goal, GoalKind, GoalStore, Progress, goals_path, parse_goal, progress
@@ -30,9 +40,23 @@ from .history import (
     ModeKind,
     Outcome,
     Summary,
+    describe_efficiency,
+    mean_efficiencies,
 )
 from .levels import level_for
-from .moves import Move, MoveKind
+from .mode_records import ModeRecords, RecordBook, describe_records
+from .mouse import Click, MouseAction, MouseButton, MouseController, MouseOptions
+from .moves import Move, MoveKind, without_marks
+from .overlays import FlagWarnings, effective_numbers, flag_warnings
+from .proof_run import (
+    OrderDifference,
+    ProofBoard,
+    describe_difference,
+    differences,
+    player_stages,
+    proof_cells_at,
+    proof_stages,
+)
 from .replay import (
     MoveAnalysis,
     ReplayAnalyzer,
@@ -40,25 +64,33 @@ from .replay import (
     ReplaySummary,
     Suggestion,
     Verdict,
+    describe_clicks,
     narrate,
     narrate_summary,
     summarize,
 )
 from .save import SaveError, dumps, loads
 from .session import Session, describe, status_line
+from .settings import Settings, SettingsStore, settings_path
 from .skills import Sitting, SkillReport, SkillTracker
 from .stats import LevelStats, Recorded, Stats, StatsRecorder
+from .thinking import Heat, heat, pauses
 
 __all__ = [
-    "CURSOR_KEYS",
-    "AKey",
+    "ACTION_LABELS",
+    "CURSOR_STEPS",
+    "Action",
     "AssistKind",
     "BestBook",
     "BestComparison",
+    "BindingError",
+    "Bindings",
     "BoardFactory",
     "BoardRecord",
     "Chart",
     "ChartKind",
+    "Click",
+    "FlagWarnings",
     "Game",
     "GameRecord",
     "GameStatus",
@@ -66,6 +98,7 @@ __all__ = [
     "Goal",
     "GoalKind",
     "GoalStore",
+    "Heat",
     "Hint",
     "HistoryStore",
     "KeyboardCursor",
@@ -73,13 +106,21 @@ __all__ = [
     "Mode",
     "ModeChoice",
     "ModeKind",
+    "ModeRecords",
+    "MouseAction",
+    "MouseButton",
+    "MouseController",
+    "MouseOptions",
     "Move",
     "MoveAnalysis",
     "MoveKind",
+    "OrderDifference",
     "Outcome",
     "PersonalBest",
     "Progress",
     "ProgressCurve",
+    "ProofBoard",
+    "RecordBook",
     "Recorded",
     "ReplayAnalyzer",
     "ReplayBoard",
@@ -87,6 +128,8 @@ __all__ = [
     "SaveError",
     "Series",
     "Session",
+    "Settings",
+    "SettingsStore",
     "Sitting",
     "SkillReport",
     "SkillTracker",
@@ -95,24 +138,41 @@ __all__ = [
     "Suggestion",
     "Summary",
     "Verdict",
-    "a_key_action",
     "build_charts",
     "describe",
+    "describe_clicks",
     "describe_comparison",
+    "describe_difference",
+    "describe_efficiency",
+    "describe_records",
+    "differences",
     "dumps",
+    "effective_numbers",
     "export_history",
+    "flag_warnings",
     "ghost_state",
     "goals_path",
+    "heat",
+    "key_from_event",
+    "key_label",
     "level_for",
     "loads",
+    "mean_efficiencies",
     "mode_choices",
     "narrate",
     "narrate_summary",
+    "normalize_key",
     "parse_goal",
+    "pauses",
+    "player_stages",
     "progress",
     "progress_curve",
+    "proof_cells_at",
+    "proof_stages",
+    "settings_path",
     "split_times",
     "status_line",
     "summarize",
+    "without_marks",
     "write_csv",
 ]
