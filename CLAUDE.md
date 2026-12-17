@@ -53,8 +53,9 @@ an agent at any time.
 
 Waves A, B and C (Phases 1, 4, 3a, 2, 5a, 3b and 5b) and Phase 6
 (release v0.2.0: `game/version.py` and the `CHANGELOG.md` section) are
-merged into `main` (0400bb7, not pushed); CI and the smoke test pass on
-`main`. Next: tag v0.2.0 and push, only after the user approves. Training lives in `game/training.py` (Training menu) and charts
+merged into `main` (0400bb7); CI and the smoke test pass on `main`.
+v0.2.0 (f05c930) was tagged, pushed and published on 2026-12-16 with the
+Windows zip; the release workflow passed. The feature plan is complete. Training lives in `game/training.py` (Training menu) and charts
 in `game/charts.py` and `ui/charts_window.py`.
 
 ## Status (2026-12-16)

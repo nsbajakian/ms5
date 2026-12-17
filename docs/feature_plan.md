@@ -28,7 +28,7 @@
 ## Status (2026-12-16)
 - All phases are done. Waves A, B and C and Phase 6 are merged into `main`; CI and smoke pass there.
 - Phase 6 set the version to 0.2.0 and wrote its `CHANGELOG.md` section (merge 0400bb7).
-- Next: tag v0.2.0 and push, after your approval.
+- v0.2.0 (f05c930) is tagged, pushed and published with the Windows zip; the release workflow passed. The plan is complete.
 
 ## Wave A (in parallel)
 - **Phase 1, history, by a Sonnet subagent.**
