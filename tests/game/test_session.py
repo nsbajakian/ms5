@@ -22,19 +22,24 @@ from game import (
     status_line,
 )
 from game.assists import AssistKind
+from game.history import Mode
 from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
+    LADDER,
     LOADING,
     NO_BOARD_YET,
     NO_HINT,
+    NO_RECOMMENDATION,
     ODDS_UNAVAILABLE,
     REPLAY_NO_MOVES,
     REPLAY_TOO_EARLY,
 )
 from game.skills import SkillTracker
+from game.training import DRILLS, RUNGS
 from generator import Generator, Level
-from solver import ProbabilityEngine, ProbabilityStatus
+from solver import ProbabilityEngine, ProbabilityStatus, Rule
+from tests.game.test_training import analyzed
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -705,3 +710,119 @@ def test_the_ghost_races_the_best_run_of_the_level(tmp_path: Path) -> None:
     h.session.stats.start(game, None)
     assert h.session.ghost() is None
     assert h.session.stats.level is None
+
+
+# Training: drills, the ladder and the recommended drill.
+
+
+def test_a_drill_plays_its_boards_until_a_level_is_chosen(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    drill = DRILLS[Rule.SUBSET]
+    assert h.session.course is None
+    assert h.session.start_drill(Rule.SUBSET)
+    assert h.session.training is drill and h.session.course == "Subset drill"
+    assert h.session.stats.mode == drill.mode and h.session.stats.level is None
+    assert h.said[-1].startswith("Subset drill: 9 by 9 boards with 14 mines")
+    assert "at least 6 times" in h.said[-1]
+    h.win()
+    h.session.update()
+    assert h.session.notice.startswith("  New best time! ")
+    (record,) = h.session.stats.history.records()
+    assert record.mode == drill.mode
+    assert h.session.stats.stats.levels == {}
+
+    # New Game deals another drill board, without a new intro.
+    said = len(h.said)
+    assert h.session.new_game()
+    assert h.session.stats.mode == drill.mode and len(h.said) == said
+    # A level leaves the drill.
+    assert h.session.new_game(Level.EXPERT)
+    assert h.session.training is None and h.session.course is None
+    assert h.session.stats.mode == Mode.of_level(Level.EXPERT)
+
+
+def test_a_one_step_drill_says_once(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_drill(Rule.GLOBAL)
+    assert "Global at least once." in h.said[-1]
+
+
+def test_the_ladder_moves_with_each_rung_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_ladder()
+    assert h.session.training == LADDER
+    assert h.session.course == "Rung 1 of 9 (Beginner)"
+    assert h.said[-1].startswith("Rung 1 of 9 (Beginner)\nThe ladder: ")
+    h.win()
+    h.session.update()
+    assert h.said[-1] == "Up to Rung 2 of 9."
+    # The finished game is still the one shown until New Game.
+    assert h.session.course == "Rung 1 of 9 (Beginner)"
+    assert h.session.new_game()
+    assert h.session.stats.mode == RUNGS[1].mode
+    assert h.said[-1] == "Rung 2 of 9"
+
+    # Abandoning a started rung counts as a loss, said before the next rung.
+    h.first_click()
+    assert h.session.new_game()
+    assert h.said[-1].startswith("One more loss in a row moves you down a rung.\n")
+    h.first_click()
+    assert h.session.start_ladder()
+    assert h.said[-1].startswith("Down to Rung 1 of 9 (Beginner).\nRung 1 of 9")
+    assert h.session.stats.mode == RUNGS[0].mode
+
+
+def test_leaving_a_rung_for_a_level_still_moves_the_ladder(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_ladder()
+    h.first_click()
+    assert h.session.new_game(Level.BEGINNER)
+    assert h.said[-1] == "One more loss in a row moves you down a rung."
+    assert h.session.stats.ladder.state.losses == 1
+
+
+def test_the_recommended_drill(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert not h.session.start_recommended()
+    assert h.said[-1] == NO_RECOMMENDATION
+    assert h.session.training is None
+
+    h.session.stats.history.append(analyzed(1, Subset=(4, 1), Overlap=(1, 1)))
+    assert h.session.start_recommended()
+    assert h.session.training is DRILLS[Rule.OVERLAP]
+    assert h.said[-1].startswith(
+        "Recommended for you: the rule you miss most is Overlap.\nOverlap drill: "
+    )
+
+
+def test_training_waits_while_busy(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    grid = h.session.game.grid
+    assert h.session.open_cell(grid.cell(0, 0))
+    assert not h.session.start_drill(Rule.ZERO)
+    assert not h.session.start_ladder()
+    assert not h.session.start_recommended()
+    assert not h.session.new_game(Level.EXPERT)
+    assert h.session.training is None and h.session.level is Level.BEGINNER
+
+
+def test_loading_a_save_leaves_training(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    path = tmp_path / "game.ms5.json"
+    assert h.session.save(path)
+    assert h.session.start_drill(Rule.ZERO)
+    assert h.session.load(path)
+    h.executor.run()
+    assert h.session.poll()
+    assert h.session.training is None
+
+
+def test_the_ghost_races_the_best_of_a_drill(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_drill(Rule.ZERO)
+    h.win()
+    h.session.update()
+    assert h.session.new_game()
+    h.first_click()
+    assert h.session.ghost() is not None
