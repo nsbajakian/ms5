@@ -53,10 +53,9 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 
 v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
 features in four waves). All four waves (Phases 1 to 12) are merged
-into the integration branch `feature/learning`; the release (Phase 13)
-is next.
-The release steps are in the `release` skill
-(`.claude/skills/release/SKILL.md`).
+into the integration branch `feature/learning`, and so is the release
+prep (Phase 13). Merging into `main` and tagging v0.3.0 are next, after
+the user's go-ahead.
 
 ## Facts the code does not explain
 
