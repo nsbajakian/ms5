@@ -1,18 +1,22 @@
-"""Colors and fonts shared by every UI component."""
+"""Colors and fonts shared by every UI component.
+
+The palette is muted and low-contrast on purpose, so the window sits
+quietly beside other dark-mode apps.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
 
 NUMBER_COLORS = {
-    1: "#6CA6FF",
-    2: "#6FCF7F",
-    3: "#FF7A7A",
-    4: "#B48CFF",
-    5: "#FFB347",
-    6: "#4FD1C5",
-    7: "#E6E6E6",
-    8: "#A0A0A0",
+    1: "#7891B0",
+    2: "#76A07E",
+    3: "#B07A7A",
+    4: "#9384AE",
+    5: "#B0946A",
+    6: "#6FA39C",
+    7: "#A8ACB2",
+    8: "#7C8086",
 }
 
 # Outline color and width per highlight layer, drawn in this order.
@@ -39,9 +43,9 @@ class Theme:
     hidden: str = "#1A1D22"
     opened: str = "#262A31"
     outline: str = "#333840"
-    text: str = "#E6E6E6"
-    flag: str = "#FFB347"
-    mine: str = "#FF5C5C"
+    text: str = "#9DA2A9"
+    flag: str = "#B0946A"
+    mine: str = "#B86A6A"
 
 
 def risk_color(probability: float) -> str:

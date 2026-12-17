@@ -23,7 +23,7 @@ from .theme import (
 
 CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
-CURSOR_COLOR = "#FFFFFF"
+CURSOR_COLOR = "#8C929A"
 
 # A cell's appearance: fill, text, text color, font.
 _Font = tuple[str, int] | tuple[str, int, str]

@@ -56,6 +56,7 @@ class Assistant:
             bg=theme.hidden,
             fg=theme.text,
             relief="flat",
+            highlightthickness=0,
             padx=6,
             pady=4,
         )
