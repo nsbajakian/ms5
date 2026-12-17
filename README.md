@@ -61,6 +61,7 @@ python main.py
 | Flag the cursor cell | F |
 | Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
 | Statistics and best times | Game > Statistics… (assisted games are counted separately) |
+| What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 
 On Windows the menu bar and title bars are dark to match the board;
 macOS and Linux use the native menus.

@@ -516,6 +516,29 @@ decides, so Caps Lock does not start auto-play).
   and a chord that relied on a wrong flag is called out. The analysis runs in a background thread. It
   is refused while a game is in progress, because it would act as a
   hint.
+- **Skill analysis and the sitting summary** (`game/skills.py`). Every
+  recorded game with its moves is judged on a background thread by the
+  replay analysis, and a `SkillReport` is stored in the record's
+  `analysis`, so it survives pruning. Per proof rule it counts moves
+  *found* (forced moves, credited to the rule that proves them), chances
+  *missed* (guesses made while a safe cell was provable, charged to the
+  rule that proves the replay's suggestion) and the thinking time before
+  found moves (the gap since the previous move). The rule a cell needs is
+  that of the first solver step that decides it, raised to the highest
+  tier in the chain of earlier steps it relies on: the middle of a 1-2-1
+  is decided by Zero, but needs Subset. Guesses with no provable
+  alternative and moves too large to judge are counted apart; the
+  opening and auto steps are not judged. The worker only reads the
+  history: `SkillTracker.poll`, run on the app's tick, writes results
+  with `HistoryStore.set_analysis` (which rewrites the file holding the
+  record and leaves the stamp alone), so it never races an append. A
+  game whose analysis was cut short by quitting is picked up on the next
+  start (the newest 50 unanalyzed records). Totals and the weakest rule
+  (highest miss rate; Phase 3b's "Recommended" uses it) count unassisted
+  games only. **Game > Sitting summary…** describes the games recorded
+  since the app started: counts and best time per mode, the per-rule
+  results and the weakest rule. It is also shown once when you quit,
+  after at least one game was recorded; closing it finishes quitting.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
