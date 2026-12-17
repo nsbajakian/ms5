@@ -1,35 +1,40 @@
 # Phase 6: marks and overlays
 
-Status: in progress
+Status: ready for review
 Updated: 2026-12-17
 Branch / worktree: phase-6-marks at /home/user/ms5-wt/phase-6
 
 ## Done
-- Steps 1-6 done (game layer, replay, bindings/mouse/settings, overlays, session, UI); tools/ci.py passes
+- Game layer: MoveKind.MARK/UNMARK, Game.marks/toggle_mark/cycle, restore folds marks from moves
+- Replay judges marks (mirrored flags); history, bests and skills ignore marks
+- Binding mark_cell (M), MouseOptions.cycle_mark + MouseAction.CYCLE, settings effective_numbers
+- game/overlays.py (effective_numbers, flag_warnings), AssistKind.FLAG_CHECK, Session.flag_warnings/mark_cell/cycle_cell
+- UI: board view marks/numbers/warnings, menus, preferences checkbox, theme colors
+- tools/ui_smoke.py step marks_and_overlays; README and overall_plan.md
 
 ## Current step
-Step 7: tools/ui_smoke.py, README, overall_plan.md; then smoke and final CI.
+None.
 
 ## Next
-1. Moves and Game marks (+ tests)
-2. Replay judging of marks; history/bests ignore marks
-3. Bindings (mark_cell, key m), MouseOptions.cycle_mark, settings
-4. game/effective.py (effective numbers) + settings toggle
-5. FLAG_CHECK assist (Session.flag_warnings)
-6. UI: board_view, app menus, preferences, theme
-7. tools/ui_smoke.py, README, overall_plan.md
-8. CI + smoke
+Review and merge.
 
 ## Decisions
-- Marks are not a save field: they are folded from the recorded moves
-  (a mark on a flagged cell records UNFLAG then MARK, and the reverse
-  records UNMARK then FLAG, so existing flag folds stay correct; opening
-  a cell clears its mark without a move).
+- Marks are not a save field: they are folded from the recorded moves.
+  A mark on a flagged cell records UNFLAG then MARK (and the reverse),
+  so existing flag folds stay correct; opening a cell clears its mark
+  without a move.
 - Mouse: with the cycle option the flag button emits MouseAction.CYCLE;
   Game.cycle decides hidden -> flag -> mark -> hidden.
+- A save without moves (old format) restores no marks.
+- Effective numbers show "0" for a satisfied number; an opened zero shows
+  only when a flag touches it (then negative).
+- FLAG_CHECK is marked each time the check runs in a game in progress
+  (like the probability overlay), and reuses the safety check's cached
+  proven-safe set.
 
 ## Open questions
-- None yet.
+- None.
 
 ## Last CI
-not run yet
+`python tools/ci.py`: passed (lint, types, tests at 100% coverage, kernel).
+`xvfb-run -a python tools/ci.py smoke`: passed.
