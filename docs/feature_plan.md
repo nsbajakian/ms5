@@ -52,7 +52,7 @@ of its phases.
 - **Wave A: high.** Phase 1 high; Phase 2 high; Phase 3 medium. Done.
 - **Wave B: high.** Phase 4 high; Phase 5 high; Phase 6 medium. Done.
 - **Wave C: high.** Phase 7 high; Phase 8 medium; Phase 9 high. Done.
-- **Wave D: high.**
+- **Wave D: high.** Done.
   - Phase 10, skill rating and weekly plan: high. The rating's design
     and its folding from the history need care.
   - Phase 11, board editor: high. It touches the save format (a layout
@@ -63,9 +63,9 @@ of its phases.
 - Small fixes between phases (such as a control change): medium.
 
 ## Status (2026-12-17)
-- Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9), Phase 10 and
-  Phase 11 are merged into `feature/learning`; CI and smoke pass there.
-  Phase 12 (records and no-chord) is next.
+- Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9) and Wave D
+  (Phases 10 to 12) are merged into `feature/learning`; CI and smoke
+  pass there. Phase 13 (release v0.3.0) is next.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
@@ -153,6 +153,28 @@ of its phases.
     deal comes back empty (about one Beginner board in ten has no
     undecided cell at the points tried); that check failed at random
     before.
+
+- Phase 12 (records and no-chord) is done on `feature/phase-12` and
+  merged into `feature/learning`. Choices made there:
+  - Records come from unassisted games of every mode (`RecordBook` in
+    `game/mode_records.py`, kept like the bests): fewest clicks of a
+    win, best efficiency of a win, and the longest run of wins without
+    a flag placed, shown with the current run. Any other unassisted
+    game ends the run. A win whose summary is unknown sets no click
+    record and ends the run.
+  - Statistics has a Records table, one row per mode with an
+    unassisted game (levels, then levels without chording, then the
+    rest as first played), with won/played and the best time too, so
+    the modes outside the main statistics have their numbers there.
+  - Beating an earlier record is told in the panel; the first record
+    of a mode is not news (the best time has its own notice).
+  - Game > No chording is a check that starts a game at the current
+    level, as choosing a level does. It applies to level games only:
+    drills, rungs and custom boards keep chording. A refused chord says
+    why in the panel. The option is not saved between runs; a loaded
+    level game follows it, and a resumed autosave sets it from the
+    game's mode. The window title names the mode ("Beginner, no
+    chording").
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
@@ -245,7 +267,7 @@ of its phases.
     needs. If it isn't no-guess, it shows where the solver gets stuck.
     It shows the proof, saves the board with a layout in place of a
     seed, and plays it as a custom game.
-- **Phase 12, records and no-chord, by a Sonnet subagent (medium, medium).**
+- **Phase 12, records and no-chord, by a Sonnet subagent (medium, medium).** Done.
   - **43:** per-mode records beyond time: fewest clicks, best efficiency
     and the longest run of wins without flags. Shown in Statistics.
   - **37:** Game > No chording: chording is off, and the games go to

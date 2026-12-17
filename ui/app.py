@@ -93,6 +93,7 @@ REPLAY_LABEL = "Replay analysis…"
 GAME_MENU = "Game"
 VIEW_MENU = "View"
 UNDO_LABEL = "Undo losing move"
+NO_CHORD_LABEL = "No chording"
 PAUSE_LABEL = "Pause"
 NEW_GAME_LABEL = "New Game"
 SAVE_LABEL = "Save…"
@@ -269,6 +270,8 @@ class App:
         self.warn_flags = tk.BooleanVar(value=False)
         # Game > Pause's check mark, kept in step with the session.
         self.paused = tk.BooleanVar(value=False)
+        # Game > No chording's check mark, kept in step with the session.
+        self.no_chord = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
@@ -389,6 +392,7 @@ class App:
             for level in Level
         ]
         game += [
+            MenuEntry(NO_CHORD_LABEL, self._no_chord_changed, variable=self.no_chord),
             MenuEntry(EDITOR_LABEL, self.show_editor),
             SEPARATOR,
             MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
@@ -623,6 +627,7 @@ class App:
                 efficiencies=lambda: mean_efficiencies(stats.history.records()),
                 ratings=lambda: rate(stats.history.records()),
                 rating_chart=self.show_ratings,
+                records=lambda: stats.records.rows(),
             )
         return open_stats_window(
             self.root,
@@ -635,6 +640,7 @@ class App:
             lambda: mean_efficiencies(stats.history.records()),
             lambda: rate(stats.history.records()),
             self.show_ratings,
+            lambda: stats.records.rows(),
         )
 
     def show_ratings(self) -> RatingWindow:
@@ -1021,6 +1027,20 @@ class App:
         if self.session.new_game(level):
             self.draw()
 
+    def set_no_chord(self, on: bool) -> None:
+        """Play level games with chording off or on, starting one now.
+
+        Ignored while background work is pending.
+
+        Args:
+            on: True to turn chording off.
+        """
+        self.session.set_no_chord(on)
+        self.draw()
+
+    def _no_chord_changed(self) -> None:
+        self.set_no_chord(self.no_chord.get())
+
     def start_drill(self, rule: Rule) -> None:
         """Play drill boards that need one rule.
 
@@ -1304,6 +1324,7 @@ class App:
         self.session.flag_check = self.warn_flags.get()
         game = self.game
         self.paused.set(self.session.paused)
+        self.no_chord.set(self.session.no_chord)
         if self.session.paused:
             key = self.settings.bindings.label(Action.PAUSE)
             self.board_view.cover(game.grid, PAUSED_COVER.format(key=key))

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from functools import partial
 from tkinter import messagebox
 
@@ -18,6 +18,7 @@ from game import (
     parse_goal,
     progress,
 )
+from game.mode_records import RECORD_COLUMNS
 from game.rating import PAR, RATING_COLUMNS, Ratings
 from generator import Level
 
@@ -46,6 +47,12 @@ NOTE = (
     "saved clicks).\n"
     "Assisted: loaded from a save, or used a hint, auto step/play, the\n"
     "probability overlay or the proof view. Assisted games never set records."
+)
+
+RECORDS_NOTE = (
+    "Records of every mode, from unassisted games. Fewest clicks and best\n"
+    "efficiency are over wins. No-flag wins: the longest run of wins without\n"
+    "placing a flag, and the run you are on."
 )
 
 
@@ -128,6 +135,7 @@ def open_stats_window(
     efficiencies: Callable[[], Mapping[str, float]] = dict,
     ratings: Callable[[], Ratings] = Ratings,
     rating_chart: Callable[[], object] | None = None,
+    records: Callable[[], Sequence[Sequence[str]]] = list,
 ) -> tk.Toplevel:
     """Open the statistics table.
 
@@ -146,6 +154,8 @@ def open_stats_window(
             default.
         rating_chart: Opens the rating chart; without it there is no
             chart button.
+        records: Gives one row of records per mode (``RECORD_COLUMNS``),
+            read again each time the table is filled; none by default.
 
     Returns:
         The new window.
@@ -156,6 +166,16 @@ def open_stats_window(
     enable_dark_title_bar(window)
     table = tk.Frame(window, bg=theme.background)
     table.pack(padx=8, pady=8)
+    record_table = tk.Frame(window, bg=theme.background)
+    record_table.pack(padx=8, pady=(0, 4), anchor="w")
+    tk.Label(
+        window,
+        text=RECORDS_NOTE,
+        justify="left",
+        bg=theme.background,
+        fg=theme.text,
+        font=("TkDefaultFont", 10),
+    ).pack(padx=8, pady=(0, 8), anchor="w")
     rating_table = tk.Frame(window, bg=theme.background)
     rating_table.pack(padx=8, pady=(0, 4), anchor="w")
     tk.Label(
@@ -191,9 +211,30 @@ def open_stats_window(
                     font=("TkDefaultFont", 11, "bold" if r == 1 else "normal"),
                 ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
 
+    def fill_records() -> None:
+        for child in record_table.winfo_children():
+            child.destroy()
+        tk.Label(
+            record_table,
+            text="Records",
+            bg=theme.background,
+            fg=theme.text,
+            font=("TkDefaultFont", 11, "bold"),
+        ).grid(row=0, column=0, sticky="w")
+        for r, values in enumerate([RECORD_COLUMNS, *records()], start=1):
+            for c, value in enumerate(values):
+                tk.Label(
+                    record_table,
+                    text=value,
+                    bg=theme.background,
+                    fg=theme.text,
+                    font=("TkDefaultFont", 11, "bold" if r == 1 else "normal"),
+                ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
+
     def fill() -> None:
         for child in table.winfo_children():
             child.destroy()
+        fill_records()
         fill_ratings()
         held = bests()
         means = efficiencies()

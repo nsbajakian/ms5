@@ -855,6 +855,23 @@ Shift+A, so Caps Lock does not start auto-play.
   ratings, as every mode's do. Saving a custom game writes a layout
   request; loading one records it under its mode as assisted, and the
   autosave resumes it as the same game.
+- **Records and no chording** (`game/mode_records.py`, Statistics,
+  **Game > No chording**). Every mode keeps records beyond time from
+  its unassisted games: fewest clicks of a win (reveals and chords, as
+  in the summary), best efficiency of a win, and the longest run of
+  wins without placing a flag (any other unassisted game ends the run).
+  `RecordBook` folds them from the history once and then follows each
+  recorded game, like the bests; beating an earlier record (not setting
+  the first one) is told in the panel. Statistics lists a row per mode:
+  the levels, the levels without chording, then the other modes as
+  first played. No chording is a check in the Game menu that starts a
+  game at the current level, leaving training; while it is on, level
+  games refuse chords (the panel says why) and are recorded under
+  `nochord:<level>`, outside the statistics, with their own bests,
+  ghost, charts and records. Drills, rungs and custom boards are played
+  as usual. A loaded level game follows the option, and the autosave
+  resumes a game without chording as one. The option is not saved
+  between runs, like the level.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

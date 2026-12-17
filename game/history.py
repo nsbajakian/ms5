@@ -64,14 +64,17 @@ class Outcome(StrEnum):
 class ModeKind(StrEnum):
     """What kind of game was played.
 
-    Only ``LEVEL`` games count in the statistics; drills, ladder rungs
-    and custom boards from the editor are stored, and left out of them.
+    Only ``LEVEL`` games count in the statistics; drills, ladder rungs,
+    custom boards from the editor and level games played without
+    chording (``NOCHORD``, named after the level) are stored, and left
+    out of them.
     """
 
     LEVEL = "level"
     DRILL = "drill"
     RUNG = "rung"
     CUSTOM = "custom"
+    NOCHORD = "nochord"
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,6 +95,18 @@ class Mode:
             The mode, named after the level.
         """
         return cls(ModeKind.LEVEL, level.value)
+
+    @classmethod
+    def without_chords(cls, level: Level) -> Mode:
+        """Return the mode of a preset-level game played without chording.
+
+        Args:
+            level: The level played.
+
+        Returns:
+            The ``nochord`` mode, named after the level.
+        """
+        return cls(ModeKind.NOCHORD, level.value)
 
     @property
     def key(self) -> str:

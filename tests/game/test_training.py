@@ -211,9 +211,9 @@ def test_an_assisted_drill_win_is_no_best(tmp_path: Path) -> None:
 def test_a_mode_is_only_for_drills_and_rungs(tmp_path: Path) -> None:
     rec = recorder(tmp_path)
     game = won_game(1.0)
-    with pytest.raises(ValueError, match="only for drills"):
+    with pytest.raises(ValueError, match="only for games without a level"):
         rec.start(game, Level.BEGINNER, mode=RUNGS[0].mode)
-    with pytest.raises(ValueError, match="only for drills"):
+    with pytest.raises(ValueError, match="only for games without a level"):
         rec.start(game, None, mode=Mode.of_level(Level.BEGINNER))
 
 

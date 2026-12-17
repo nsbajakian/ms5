@@ -70,15 +70,24 @@ class Autosave:
 
     @property
     def level(self) -> Level | None:
-        """Return the preset level of a level game.
+        """Return the preset level of a level game, with or without chording.
 
         Returns:
             The level, or None for any other game.
         """
         mode = self.mode
-        if mode is None or mode.kind is not ModeKind.LEVEL:
+        if mode is None or mode.kind not in (ModeKind.LEVEL, ModeKind.NOCHORD):
             return None
         return Level(mode.name)
+
+    @property
+    def no_chord(self) -> bool:
+        """Return whether the game is a level game played without chording.
+
+        Returns:
+            True for a ``nochord`` game.
+        """
+        return self.mode is not None and self.mode.kind is ModeKind.NOCHORD
 
     @property
     def drill(self) -> Drill | None:
@@ -108,6 +117,8 @@ class Autosave:
             name = f"{mode.name} drill game"
         elif mode.kind is ModeKind.CUSTOM:
             name = f"game of the custom board {mode.name}"
+        elif mode.kind is ModeKind.NOCHORD:
+            name = f"{mode.name.title()} game without chording"
         else:
             index = rung_of(mode)
             assert index is not None  # checked when read
@@ -223,8 +234,9 @@ def _parse(data: dict[str, Any]) -> Autosave:
 
 
 def _mode(key: object) -> Mode | None:
-    # A mode this version can play again: a level, a drill, a rung or a
-    # custom board (whose layout is in the save).
+    # A mode this version can play again: a level (with or without
+    # chording), a drill, a rung or a custom board (whose layout is in
+    # the save).
     if key is None:
         return None
     if not isinstance(key, str):
@@ -232,7 +244,7 @@ def _mode(key: object) -> Mode | None:
     kind, _, name = key.partition(":")
     mode = Mode(ModeKind(kind), name)
     # Each lookup raises ValueError or KeyError for a name it does not know.
-    if mode.kind is ModeKind.LEVEL:
+    if mode.kind in (ModeKind.LEVEL, ModeKind.NOCHORD):
         Level(name)
     elif mode.kind is ModeKind.DRILL:
         DRILLS[Rule(name)]

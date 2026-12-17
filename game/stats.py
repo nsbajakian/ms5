@@ -23,6 +23,8 @@ Rules:
 - Undoing a losing move changes nothing already counted: the loss stands,
   and however the retried game ends it is not counted again.
 - Custom boards (sizes that match no preset) are not recorded.
+- Level games played without chording are recorded under their own
+  mode (``nochord:<level>``), outside these numbers, like drills.
 """
 
 from __future__ import annotations
@@ -52,6 +54,7 @@ from .history import (
     Outcome,
     history_dir,
 )
+from .mode_records import RecordBook
 from .moves import Move
 from .training import Climb, Ladder
 
@@ -375,6 +378,11 @@ class StatsRecorder:
         # How the game recorded last moved you on the ladder, if a rung.
         self.last_climb: Climb | None = None
         self.listeners.append(self._note_climb)
+        # Records beyond time, read from the history when first needed.
+        self.records = RecordBook(self.history.records)
+        # The records the game recorded last beat, described.
+        self.last_records: tuple[str, ...] = ()
+        self.listeners.append(self._note_records)
 
     @property
     def level(self) -> Level | None:
@@ -431,8 +439,9 @@ class StatsRecorder:
             assisted: True for games loaded from a save.
             now: Current time in seconds; times an abandoned previous
                 game.
-            mode: The mode of a drill or rung, recorded in the history
-                only; None for a level game or a custom board.
+            mode: The mode of a drill, rung, editor board or game
+                without chording, recorded in the history only; None for
+                a level game or a board that is not recorded.
             assists: Assists the game has already had, for a game
                 resumed from its autosave.
 
@@ -444,7 +453,7 @@ class StatsRecorder:
                 a level mode.
         """
         if mode is not None and (level is not None or mode.kind is ModeKind.LEVEL):
-            raise ValueError("A mode is only for drills and rungs, without a level")
+            raise ValueError("A mode is only for games without a level")
         if level is not None:
             mode = Mode.of_level(level)
         previous = self.abandon(now)
@@ -525,6 +534,8 @@ class StatsRecorder:
         self.last_record = None
         self.ladder = Ladder(self.history.records)
         self.last_climb = None
+        self.records = RecordBook(self.history.records)
+        self.last_records = ()
         self.stats.reset()
         self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)
@@ -534,6 +545,9 @@ class StatsRecorder:
 
     def _note_climb(self, record: GameRecord) -> None:
         self.last_climb = self.ladder.add(record)
+
+    def _note_records(self, record: GameRecord) -> None:
+        self.last_records = self.records.add(record)
 
     def abandon(self, now: float) -> Recorded | None:
         """Record the current game as abandoned, if it was played.

@@ -2401,6 +2401,78 @@ def build_steps(smoke: Smoke) -> None:
         window.close()
         app.new_game(Level.BEGINNER)
 
+    def no_chord_on() -> None:
+        from ui.app import GAME_MENU, NO_CHORD_LABEL
+
+        smoke.check(
+            "Game menu has No chording, off by default",
+            app.menu_bar.is_enabled(GAME_MENU, NO_CHORD_LABEL)
+            and not app.no_chord.get(),
+        )
+        app.no_chord.set(True)  # as the menu's check does
+        app._no_chord_changed()
+        mode = app.session.stats.mode
+        smoke.check(
+            "No chording starts a Beginner game in its own mode",
+            app.session.no_chord
+            and app.no_chord.get()
+            and mode is not None
+            and mode.key == "nochord:beginner"
+            and app.root.title().endswith(": Beginner, no chording"),
+            app.root.title(),
+        )
+
+    def no_chord_played() -> None:
+        game, board = app.game, app.game.board
+        assert board is not None
+        target = None
+        for cell, clue in sorted(game.revealed.items()):
+            hidden = [n for n in game.grid.neighbors(cell) if n not in game.revealed]
+            mines = [n for n in hidden if board.is_mine(n)]
+            if clue and mines and len(hidden) > len(mines):
+                for mine in mines:
+                    smoke.click(mine, RIGHT)
+                target = cell
+                break
+        smoke.check("found a number to try a chord on", target is not None)
+        assert target is not None
+        before = len(game.revealed)
+        smoke.click(target)
+        smoke.check(
+            "a chord is refused without chording, and the panel says why",
+            len(game.revealed) == before and "Chording is off" in smoke.panel(),
+            smoke.panel()[-80:],
+        )
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        smoke.check(
+            "the game is recorded under nochord:beginner, outside the statistics",
+            record.mode.key == "nochord:beginner"
+            and record.level is None
+            and app.session.stats.stats.level(Level.BEGINNER).won == 0,
+            record.mode,
+        )
+        window = app.show_stats()
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check(
+            "Statistics shows the records of every mode",
+            "Records" in texts
+            and "Fewest clicks" in texts
+            and "Beginner, no chording" in texts
+            and "Custom: Smoke board" in texts,
+            [t for t in texts if "," in t or ":" in t][:6],
+        )
+        window.destroy()
+        app.no_chord.set(False)
+        app._no_chord_changed()
+        smoke.check(
+            "turning it off plays level games with chording again",
+            not app.session.no_chord
+            and app.session.chording
+            and app.session.stats.mode is not None
+            and app.session.stats.mode.key == "level:beginner",
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -2461,6 +2533,10 @@ def build_steps(smoke: Smoke) -> None:
         resumed,
         editor_window,
         custom_recorded,
+        no_chord_on,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        no_chord_played,
     ]
 
 
