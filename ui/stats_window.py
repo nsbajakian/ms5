@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from functools import partial
 from tkinter import messagebox
 
@@ -12,6 +12,8 @@ from game import (
     GoalKind,
     GoalStore,
     LevelStats,
+    Mode,
+    PersonalBest,
     Stats,
     parse_goal,
     progress,
@@ -31,6 +33,7 @@ COLUMNS = (
     "Streak",
     "Best streak",
     "Best time",
+    "Best splits 25/50/75%",
     "Assisted (won/played)",
 )
 
@@ -52,12 +55,30 @@ def _confirm(question: str) -> bool:
     return bool(messagebox.askyesno("Reset statistics", question))
 
 
-def row_values(level: Level, entry: LevelStats) -> tuple[str, ...]:
+def splits_text(best: PersonalBest | None) -> str:
+    """Format a best run's split times.
+
+    Args:
+        best: The level's best, if it has one.
+
+    Returns:
+        For example ``"6.1 / 14.0 / 27.5 s"``; ``-`` where unknown.
+    """
+    if best is None or all(split is None for split in best.splits):
+        return "-"
+    times = ("-" if s is None else f"{s:.1f}" for s in best.splits)
+    return f"{' / '.join(times)} s"
+
+
+def row_values(
+    level: Level, entry: LevelStats, run: PersonalBest | None = None
+) -> tuple[str, ...]:
     """Format one level's statistics for the table.
 
     Args:
         level: Difficulty level.
         entry: Its statistics.
+        run: The level's personal best run, for its split times.
 
     Returns:
         One string per column.
@@ -74,6 +95,7 @@ def row_values(level: Level, entry: LevelStats) -> tuple[str, ...]:
         str(entry.current_streak),
         str(entry.best_streak),
         "-" if best is None else f"{best:.1f} s",
+        splits_text(run),
         f"{entry.assisted_won}/{entry.assisted_played}",
     )
 
@@ -85,6 +107,7 @@ def open_stats_window(
     goals: GoalStore,
     on_reset: Callable[[], None],
     confirm: Callable[[str], bool] = _confirm,
+    bests: Callable[[], Mapping[str, PersonalBest]] = dict,
 ) -> tk.Toplevel:
     """Open the statistics table.
 
@@ -95,6 +118,8 @@ def open_stats_window(
         goals: The player's goals; added and removed here.
         on_reset: Clears the statistics after the user confirms.
         confirm: Asks a yes/no question; a dialog by default.
+        bests: Gives the personal bests by mode key, read again each time
+            the table is filled; none by default.
 
     Returns:
         The new window.
@@ -109,7 +134,14 @@ def open_stats_window(
     def fill() -> None:
         for child in table.winfo_children():
             child.destroy()
-        rows = [COLUMNS, *(row_values(lv, stats.level(lv)) for lv in Level)]
+        held = bests()
+        rows = [
+            COLUMNS,
+            *(
+                row_values(lv, stats.level(lv), held.get(Mode.of_level(lv).key))
+                for lv in Level
+            ),
+        ]
         for r, values in enumerate(rows):
             for c, value in enumerate(values):
                 tk.Label(

@@ -438,6 +438,8 @@ class StatsRecorder:
     def reset(self) -> None:
         """Forget all statistics and the whole history."""
         self.history.clear()
+        self.bests = BestBook(self.history.records)
+        self.last_comparison = None
         self.stats.reset()
         self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)

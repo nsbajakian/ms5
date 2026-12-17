@@ -36,6 +36,7 @@ from .assist import Assistant
 from .board_view import CELL, BoardView
 from .darkmode import enable_dark_title_bar
 from .files import ask_export_path, ask_open_path, ask_save_path
+from .ghost_strip import GhostStrip
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
@@ -60,6 +61,7 @@ GAME_MENU = "Game"
 UNDO_LABEL = "Undo losing move"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
+GHOST_LABEL = "Ghost of best run"
 CONFIRM_LABEL = "Confirm risky clicks"
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
@@ -113,6 +115,7 @@ class App:
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(self.root, self.theme, self.new_game, self.undo)
+        self.ghost_strip = GhostStrip(self.root, self.theme, self.status_bar.frame)
         self.board_view = BoardView(
             self.root, self.theme, cell_size(self.dpi, self.zoom_index)
         )
@@ -132,6 +135,8 @@ class App:
         self.show_probability = tk.BooleanVar(value=False)
         # Practice: ask before opening a cell the view does not prove safe.
         self.confirm_risky = tk.BooleanVar(value=False)
+        # View: race the best run of the level (not an assist).
+        self.show_ghost = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
@@ -270,6 +275,8 @@ class App:
             MenuEntry("Zoom In", self.zoom_in, f"{MOD_LABEL}++"),
             MenuEntry("Zoom Out", self.zoom_out, f"{MOD_LABEL}+-"),
             MenuEntry("Actual Size", self.reset_zoom, f"{MOD_LABEL}+0"),
+            SEPARATOR,
+            MenuEntry(GHOST_LABEL, self._show_status, variable=self.show_ghost),
         ]
         return [Menu(GAME_MENU, game), Menu(ASSIST_MENU, assist), Menu("View", view)]
 
@@ -330,10 +337,21 @@ class App:
         stats = self.session.stats
         if confirm is None:
             return open_stats_window(
-                self.root, self.theme, stats.stats, self.goals, stats.reset
+                self.root,
+                self.theme,
+                stats.stats,
+                self.goals,
+                stats.reset,
+                bests=lambda: stats.bests.bests(),
             )
         return open_stats_window(
-            self.root, self.theme, stats.stats, self.goals, stats.reset, confirm
+            self.root,
+            self.theme,
+            stats.stats,
+            self.goals,
+            stats.reset,
+            confirm,
+            lambda: stats.bests.bests(),
         )
 
     def export_history(self, path: Path | None = None) -> None:
@@ -449,6 +467,7 @@ class App:
         self.board_view.set_cell_size(size, grid)
         # The canvas has 8 pixels of padding on each side, like the bars.
         self.status_bar.set_width(grid.width * size + 16)
+        self.ghost_strip.set_width(grid.width * size + 16)
 
     def set_zoom(self, index: int) -> None:
         """Set the zoom level and redraw.
@@ -641,6 +660,9 @@ class App:
     def _show_status(self) -> None:
         lost = not self.session.busy and self.game.status is GameStatus.LOST
         self.status_bar.show(self.session.status_text(), lost, self.session.can_undo)
+        # The ghost only reads the clock and the cell count: no assist.
+        ghost = self.session.ghost() if self.show_ghost.get() else None
+        self.ghost_strip.show(ghost)
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the board and the status bar.
