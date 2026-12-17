@@ -466,7 +466,7 @@ class Session:
         return True
 
     def mark_cell(self, cell: int) -> bool:
-        """Toggle a safe mark, unless busy.
+        """Cycle a cell through safe mark, note and hidden, unless busy.
 
         Args:
             cell: Cell id.
@@ -476,7 +476,7 @@ class Session:
         """
         if self.blocked:
             return False
-        self._game.toggle_mark(cell, self._clock())
+        self._game.cycle_mark(cell, self._clock())
         return True
 
     def cycle_cell(self, cell: int) -> bool:

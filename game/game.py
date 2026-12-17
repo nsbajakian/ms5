@@ -17,7 +17,7 @@ from generator import (
 )
 from solver import KnowledgeState, ProofStep, Solver
 
-from .moves import Move, MoveKind, marked_cells, opened_cells
+from .moves import Move, MoveKind, marked_cells, noted_cells, opened_cells
 
 BoardFactory = Callable[[int], GeneratedBoard]
 
@@ -48,8 +48,10 @@ class Game:
     """Pure game rules: reveal, flag, mark, chord, win and loss.
 
     A mark is the player's "I think this is safe", the third state of a
-    hidden cell. A cell is never flagged and marked at once, opening it
-    clears its mark, and marks change neither chords nor the counter.
+    hidden cell. A note is a fourth state with no meaning of its own (the
+    player's reminder). A cell holds at most one of a flag, a mark and a
+    note, opening it clears its mark or note, and marks and notes change
+    neither chords nor the counter.
 
     The board is generated on the first reveal, so the first click is
     always safe. Times are supplied by the caller in seconds.
@@ -73,6 +75,7 @@ class Game:
         self._revealed: dict[int, int] = {}
         self._flags: set[int] = set()
         self._marks: set[int] = set()
+        self._notes: set[int] = set()
         self._status = GameStatus.READY
         self._exploded: int | None = None
         self._started_at: float | None = None
@@ -182,6 +185,7 @@ class Game:
         game._revealed = {cell: board.clue(cell) for cell in revealed}
         game._flags = set(flags)
         game._marks = set(marked_cells(moves)) - game._flags - set(revealed)
+        game._notes = set(noted_cells(moves)) - game._flags - set(revealed)
         game._status = status
         game._exploded = exploded
         game._started_at = started_at
@@ -252,6 +256,15 @@ class Game:
             Marked cells.
         """
         return frozenset(self._marks)
+
+    @property
+    def notes(self) -> frozenset[int]:
+        """Return cells that carry a note.
+
+        Returns:
+            Noted cells.
+        """
+        return frozenset(self._notes)
 
     @property
     def exploded(self) -> int | None:
@@ -379,7 +392,7 @@ class Game:
     def toggle_flag(self, cell: int, now: float) -> bool:
         """Flag or unflag an unopened cell.
 
-        Flagging a marked cell takes its mark away first.
+        Flagging a marked or noted cell takes its mark or note away first.
 
         Args:
             cell: Cell to toggle.
@@ -393,15 +406,14 @@ class Game:
         if cell in self._flags:
             self._record(MoveKind.UNFLAG, cell, now)
             return False
-        if cell in self._marks:
-            self._record(MoveKind.UNMARK, cell, now)
+        self._clear_mark(cell, now)
         self._record(MoveKind.FLAG, cell, now)
         return True
 
     def toggle_mark(self, cell: int, now: float) -> bool:
         """Mark or unmark an unopened cell as safe.
 
-        Marking a flagged cell takes its flag away first.
+        Marking a flagged or noted cell takes its flag or note away first.
 
         Args:
             cell: Cell to toggle.
@@ -417,8 +429,35 @@ class Game:
             return False
         if cell in self._flags:
             self._record(MoveKind.UNFLAG, cell, now)
+        self._clear_mark(cell, now)
         self._record(MoveKind.MARK, cell, now)
         return True
+
+    def cycle_mark(self, cell: int, now: float) -> None:
+        """Step an unopened cell through mark, note and back to hidden.
+
+        A flagged cell is marked, losing its flag.
+
+        Args:
+            cell: Cell to change.
+            now: Current time in seconds.
+        """
+        if self.finished or cell in self._revealed:
+            return
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+            self._record(MoveKind.NOTE, cell, now)
+        elif cell in self._notes:
+            self._record(MoveKind.UNNOTE, cell, now)
+        else:
+            self.toggle_mark(cell, now)
+
+    def _clear_mark(self, cell: int, now: float) -> None:
+        # A cell carries one marking at a time.
+        if cell in self._marks:
+            self._record(MoveKind.UNMARK, cell, now)
+        elif cell in self._notes:
+            self._record(MoveKind.UNNOTE, cell, now)
 
     def cycle(self, cell: int, now: float) -> None:
         """Step an unopened cell through hidden, flag, mark, hidden.
@@ -439,6 +478,8 @@ class Game:
             MoveKind.UNFLAG: (self._flags, False),
             MoveKind.MARK: (self._marks, True),
             MoveKind.UNMARK: (self._marks, False),
+            MoveKind.NOTE: (self._notes, True),
+            MoveKind.UNNOTE: (self._notes, False),
         }
         cells, add = states[kind]
         if add:
@@ -564,6 +605,7 @@ class Game:
             clue = board.clue(current)
             self._revealed[current] = clue
             self._marks.discard(current)
+            self._notes.discard(current)
             opened.append(current)
             if clue == 0:
                 stack.extend(self._grid.neighbors(current))

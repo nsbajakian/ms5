@@ -61,3 +61,17 @@ def test_mark_moves_round_trip_and_open_nothing() -> None:
     assert move_from_json(move_to_json(mark), 9) == mark
     with pytest.raises(ValueError):
         move_from_json(["mark", 0, [0], [3], None, 0.0], 9)
+
+
+def test_noted_cells_fold() -> None:
+    from game.moves import noted_cells
+
+    moves = [
+        Move(MoveKind.NOTE, 1, (1,), ()),
+        Move(MoveKind.NOTE, 2, (2,), ()),
+        Move(MoveKind.UNNOTE, 2, (2,), ()),
+        Move(MoveKind.NOTE, 3, (3,), ()),
+        Move(MoveKind.MARK, 4, (4,), ()),
+        Move(MoveKind.REVEAL, 3, (3,), (3, 5)),
+    ]
+    assert noted_cells(moves) == {1}

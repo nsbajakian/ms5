@@ -30,6 +30,7 @@ from .moves import (
     Move,
     MoveKind,
     marked_cells,
+    noted_cells,
     opened_cells,
 )
 
@@ -42,6 +43,13 @@ class Verdict(StrEnum):
     GUESS = "guess"
     UNKNOWN = "unknown"
     RETRACTED = "retracted"
+
+
+# Moves that are not judged: those that take something back, and notes,
+# which claim nothing about their cell.
+RETRACTING_KINDS = frozenset(
+    {MoveKind.UNFLAG, MoveKind.UNMARK, MoveKind.NOTE, MoveKind.UNNOTE, MoveKind.UNDO}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,7 +168,7 @@ class ReplayAnalyzer:
     def _analyze(
         self, index: int, move: Move, revealed: Mapping[int, int]
     ) -> MoveAnalysis:
-        if move.kind in (MoveKind.UNFLAG, MoveKind.UNMARK, MoveKind.UNDO):
+        if move.kind in RETRACTING_KINDS:
             return MoveAnalysis(index, move, Verdict.RETRACTED)
         flagging = move.kind is MoveKind.FLAG
         marking = move.kind is MoveKind.MARK
@@ -278,6 +286,10 @@ def _action(move: Move, grid: Grid) -> str:
         return f"marked {name} as safe"
     if move.kind is MoveKind.UNMARK:
         return f"removed the mark on {name}"
+    if move.kind is MoveKind.NOTE:
+        return f"put a note on {name}"
+    if move.kind is MoveKind.UNNOTE:
+        return f"removed the note on {name}"
     if move.kind is MoveKind.UNDO:
         return "undid the losing move"
     return f"opened {name}"
@@ -433,6 +445,7 @@ class ReplayBoard:
         self._revealed: Mapping[int, int] = MappingProxyType({})
         self._flags: frozenset[int] = frozenset()
         self._marks: frozenset[int] = frozenset()
+        self._notes: frozenset[int] = frozenset()
 
     @property
     def length(self) -> int:
@@ -471,6 +484,7 @@ class ReplayBoard:
                 flags.discard(move.cell)
         self._flags = frozenset(flags)
         self._marks = marked_cells(played)
+        self._notes = noted_cells(played)
 
     @property
     def grid(self) -> Grid:
@@ -516,6 +530,15 @@ class ReplayBoard:
             Marked cells.
         """
         return self._marks
+
+    @property
+    def notes(self) -> frozenset[int]:
+        """Return the player's notes at this position.
+
+        Returns:
+            Noted cells.
+        """
+        return self._notes
 
     @property
     def exploded(self) -> int | None:

@@ -289,6 +289,15 @@ class ProofBoard:
         return frozenset()
 
     @property
+    def notes(self) -> frozenset[int]:
+        """Return the notes, of which there are none.
+
+        Returns:
+            An empty set.
+        """
+        return frozenset()
+
+    @property
     def exploded(self) -> None:
         """Return the exploded mine, of which there is none.
 

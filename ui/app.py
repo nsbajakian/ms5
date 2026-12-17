@@ -1101,7 +1101,7 @@ class App:
             self.draw()
 
     def mark_cell(self, cell: int) -> None:
-        """Toggle a safe mark, unless background work is pending.
+        """Cycle a cell through safe mark, note and hidden, unless busy.
 
         Args:
             cell: Cell id.

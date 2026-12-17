@@ -53,6 +53,7 @@ class Theme:
     text: str = "#9DA2A9"
     flag: str = "#B0946A"
     mark: str = "#8A5252"
+    note: str = "#52708A"
     warning: str = "#E0705A"
     mine: str = "#B86A6A"
 

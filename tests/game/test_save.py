@@ -166,3 +166,14 @@ def test_marks_come_back_from_the_recorded_moves() -> None:
     assert restored.marks == {hidden[0]} == game.marks
     assert restored.flags == {hidden[1]}
     assert "mark" in json.loads(dumps(game, 130.0))["moves"][1][0]
+
+
+def test_marks_and_notes_survive_a_save() -> None:
+    game = _started()
+    hidden = [c for c in game.grid.cells() if c not in game.revealed][:2]
+    game.cycle_mark(hidden[0], 120.0)
+    game.cycle_mark(hidden[1], 120.0)
+    game.cycle_mark(hidden[1], 120.0)
+    restored = loads(dumps(game, 130.0), now=500.0)
+    assert restored.marks == {hidden[0]}
+    assert restored.notes == {hidden[1]}

@@ -61,6 +61,10 @@ class BoardState(Protocol):
         """Return the cells marked as safe."""
 
     @property
+    def notes(self) -> frozenset[int]:
+        """Return the cells that carry a note."""
+
+    @property
     def exploded(self) -> int | None:
         """Return the mine that ended the game, if any."""
 
@@ -241,7 +245,7 @@ class BoardView:
         show_mines = game.finished and board is not None
         exact = odds is not None and odds.status is ProbabilityStatus.EXACT
         revealed, flags, exploded = game.revealed, game.flags, game.exploded
-        marks = game.marks
+        marks = game.marks | game.notes
         looks: list[_Look] = []
         for cell in game.grid.cells():
             opened = cell in revealed
@@ -269,25 +273,31 @@ class BoardView:
         return looks
 
     def draw_marks(self, game: BoardState) -> None:
-        """Outline each safe mark with a faint border inset from the cell's edges.
+        """Outline each mark and note with a border inset from the cell's edges.
+
+        Safe marks are red-ish and notes blue-ish.
 
         Args:
-            game: Game whose marks to draw.
+            game: Game whose marks and notes to draw.
         """
         canvas, size = self.canvas, self.cell_size
         canvas.delete(MARK_TAG)
         inset = max(4, size // 5)
-        for cell in game.marks:
-            x, y = game.grid.coords(cell)
-            canvas.create_rectangle(
-                x * size + inset,
-                y * size + inset,
-                (x + 1) * size - inset,
-                (y + 1) * size - inset,
-                outline=self.theme.mark,
-                width=2,
-                tags=(MARK_TAG,),
-            )
+        for cells, color in (
+            (game.marks, self.theme.mark),
+            (game.notes, self.theme.note),
+        ):
+            for cell in cells:
+                x, y = game.grid.coords(cell)
+                canvas.create_rectangle(
+                    x * size + inset,
+                    y * size + inset,
+                    (x + 1) * size - inset,
+                    (y + 1) * size - inset,
+                    outline=color,
+                    width=2,
+                    tags=(MARK_TAG,),
+                )
 
     def draw_warnings(self, warnings: FlagWarnings, grid: Grid) -> None:
         """Outline the flags and numbers the flag check found wrong.

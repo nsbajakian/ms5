@@ -1768,7 +1768,7 @@ def build_steps(smoke: Smoke) -> None:
         hidden = [c for c in grid.cells() if c not in game.revealed]
         spot = hidden[0]
         counter = game.mines_left
-        # The M key marks and unmarks the cursor cell.
+        # The M key steps the cursor cell through mark, note and hidden.
         while app.cursor != spot:
             if app.cursor is None:
                 app.move_cursor(0, 0)
@@ -1776,39 +1776,49 @@ def build_steps(smoke: Smoke) -> None:
             x, y = grid.coords(app.cursor)
             tx, ty = grid.coords(spot)
             app.move_cursor((tx > x) - (tx < x), (ty > y) - (ty < y))
+
+        def border() -> str:
+            found = app.canvas.find_withtag("mark")
+            return smoke.item(found[0], "outline") if len(found) == 1 else ""
+
         smoke.key("m")
         marked = spot in game.marks
         symbol = smoke.item(app.board_view._items[spot][1], "text")
-        border = app.canvas.find_withtag("mark")
-        outline = smoke.item(border[0], "outline") if border else ""
+        mark_outline = border()
+        smoke.key("m")
+        noted = spot in game.notes and spot not in game.marks
+        note_outline = border()
         smoke.key("m")
         smoke.check(
-            "M marks and unmarks the cursor cell, drawn as an inset border",
+            "M cycles mark (red-ish border), note (blue-ish border), hidden",
             marked
             and symbol == ""
-            and len(border) == 1
-            and outline == app.theme.mark
-            and spot not in game.marks
+            and mark_outline == app.theme.mark
+            and noted
+            and note_outline == app.theme.note
+            and spot not in game.marks | game.notes
             and not app.canvas.find_withtag("mark"),
-            (symbol, outline),
+            (symbol, mark_outline, note_outline),
         )
-        # The middle button marks and unmarks too.
-        app.press(MouseButton.MIDDLE, smoke.event(spot))
-        app.release(MouseButton.MIDDLE, smoke.event(spot))
-        middle_marked = spot in game.marks
-        app.press(MouseButton.MIDDLE, smoke.event(spot))
+        # The middle button cycles the same way, on the press.
+        seen = []
+        for _ in range(3):
+            app.press(MouseButton.MIDDLE, smoke.event(spot))
+            app.release(MouseButton.MIDDLE, smoke.event(spot))
+            seen.append((spot in game.marks, spot in game.notes))
         smoke.check(
-            "the middle button marks and unmarks a cell",
-            middle_marked and spot not in game.marks,
+            "the middle button cycles mark, note, hidden",
+            seen == [(True, False), (False, True), (False, False)],
+            seen,
         )
         smoke.check(
-            "a mark is no flag and leaves the counter alone",
+            "marks and notes are no flags and leave the counter alone",
             game.mines_left == counter and spot not in game.flags,
         )
-        kinds = [m.kind for m in game.moves[-2:]]
+        kinds = [m.kind for m in game.moves[-4:]]
         smoke.check(
-            "marks are recorded as moves",
-            kinds == [MoveKind.MARK, MoveKind.UNMARK],
+            "marks and notes are recorded as moves",
+            kinds == [MoveKind.MARK, MoveKind.UNMARK, MoveKind.NOTE, MoveKind.UNNOTE],
             kinds,
         )
         # With the option on, right-click goes hidden, flag, mark, hidden.
