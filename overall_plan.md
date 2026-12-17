@@ -638,6 +638,23 @@ Shift+A, so Caps Lock does not start auto-play.
   log*, a `practice` directory beside the history with the same
   active-file-and-xz-segments layout (rolled every 1,000 attempts, never
   pruned). Puzzles never touch the statistics, bests or the ladder.
+- **Review** (`game/review.py`, **Training > Review due puzzles…**). A
+  Leitner schedule folded from the practice log, with no state of its
+  own. An item is a FIND or QUIZ key with at least one attempt that was
+  not correct. Folding its attempts oldest first, a wrong attempt puts it
+  in box 1 and a correct one moves it up (boxes 1 to 5, waiting 1, 2, 4,
+  8 and 16 days from the last attempt's `ended`); a correct attempt in
+  box 5 retires it until it is missed again. Keys only ever answered
+  correctly are never reviewed. A review rebuilds the puzzle from its
+  latest attempt's position, keeping kind and key, so answers fold back
+  into the same item; a quiz attempt now logs its `tier` (the level's
+  top tier, which decides the required cells), and one logged before that
+  is rebuilt at the full tier. The quiz keeps its 30 s limit. Review
+  attempts log `"review": true`. An item dealt in a sitting is not dealt
+  again in it, even if skipped. The window is the puzzle window with a
+  runner of kind `None`; when nothing is due it says when the next item
+  falls due. The menu cannot relabel an entry, so the label stays fixed
+  and does not show a due count.
 - **Settings** (`game/bindings.py`, `game/mouse.py`,
   `game/settings.py`, `ui/preferences_window.py`). **Game >
   Preferences…** (and the app menu's Preferences on macOS) rebinds every
