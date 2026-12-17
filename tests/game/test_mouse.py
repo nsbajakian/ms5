@@ -138,3 +138,16 @@ def test_set_options_applies_at_once() -> None:
     mouse.set_options(MouseOptions(swap_buttons=True))
     assert mouse.options.swap_buttons
     assert mouse.press(LEFT, 3, False) == Click(FLAG, 3)
+
+
+def test_the_flag_button_cycles_when_asked() -> None:
+    mouse = controller(cycle_mark=True)
+    assert mouse.press(RIGHT, 5, False) == Click(MouseAction.CYCLE, 5)
+    assert mouse.release(RIGHT, 5) is None
+    assert mouse.press(LEFT, 5, False) == Click(OPEN, 5)
+
+
+def test_cycling_follows_swapped_buttons_and_acts_on_release_for_chords() -> None:
+    mouse = controller(cycle_mark=True, swap_buttons=True, two_button_chord=True)
+    assert mouse.press(LEFT, 3, False) is None
+    assert mouse.release(LEFT, 3) == Click(MouseAction.CYCLE, 3)

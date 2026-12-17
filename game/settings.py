@@ -48,6 +48,7 @@ class Settings:
         zoom: The board's zoom factor (1.0 is actual size); the UI snaps
             it to the nearest zoom level it has.
         show_ghost: View > Ghost of best run.
+        effective_numbers: View > Effective numbers.
         pause_on_focus_loss: Pause when the window loses focus. Kept for
             the pause feature; nothing reads it yet.
     """
@@ -56,6 +57,7 @@ class Settings:
     mouse: MouseOptions = field(default_factory=MouseOptions)
     zoom: float = 1.0
     show_ghost: bool = False
+    effective_numbers: bool = False
     pause_on_focus_loss: bool = False
 
     def to_json(self) -> dict[str, Any]:
@@ -73,8 +75,13 @@ class Settings:
                 "open_on_release": self.mouse.open_on_release,
                 "two_button_chord": self.mouse.two_button_chord,
                 "swap_buttons": self.mouse.swap_buttons,
+                "cycle_mark": self.mouse.cycle_mark,
             },
-            "view": {"zoom": self.zoom, "show_ghost": self.show_ghost},
+            "view": {
+                "zoom": self.zoom,
+                "show_ghost": self.show_ghost,
+                "effective_numbers": self.effective_numbers,
+            },
             "pause": {"on_focus_loss": self.pause_on_focus_loss},
         }
 
@@ -98,9 +105,11 @@ class Settings:
                 open_on_release=_flag(mouse, "open_on_release"),
                 two_button_chord=_flag(mouse, "two_button_chord"),
                 swap_buttons=_flag(mouse, "swap_buttons"),
+                cycle_mark=_flag(mouse, "cycle_mark"),
             ),
             zoom=_zoom(view.get("zoom"), defaults.zoom),
             show_ghost=_flag(view, "show_ghost"),
+            effective_numbers=_flag(view, "effective_numbers"),
             pause_on_focus_loss=_flag(pause, "on_focus_loss"),
         )
 
@@ -224,12 +233,14 @@ class SettingsStore:
         *,
         zoom: float | None = None,
         show_ghost: bool | None = None,
+        effective_numbers: bool | None = None,
     ) -> bool:
         """Change the view settings and save.
 
         Args:
             zoom: New zoom factor, if it changes.
             show_ghost: New ghost toggle, if it changes.
+            effective_numbers: New effective-numbers toggle, if it changes.
 
         Returns:
             False when the file could not be written.
@@ -240,5 +251,10 @@ class SettingsStore:
                 current,
                 zoom=current.zoom if zoom is None else zoom,
                 show_ghost=current.show_ghost if show_ghost is None else show_ghost,
+                effective_numbers=(
+                    current.effective_numbers
+                    if effective_numbers is None
+                    else effective_numbers
+                ),
             )
         )

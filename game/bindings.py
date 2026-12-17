@@ -55,6 +55,7 @@ class Action(Enum):
     CURSOR_DOWN = "cursor_down"
     OPEN_CELL = "open_cell"
     FLAG_CELL = "flag_cell"
+    MARK_CELL = "mark_cell"
     ZOOM_IN = "zoom_in"
     ZOOM_OUT = "zoom_out"
     ZOOM_RESET = "zoom_reset"
@@ -75,6 +76,7 @@ ACTION_LABELS: dict[Action, str] = {
     Action.CURSOR_DOWN: "Cursor down",
     Action.OPEN_CELL: "Open or chord at cursor",
     Action.FLAG_CELL: "Flag at cursor",
+    Action.MARK_CELL: "Mark the cursor cell",
     Action.ZOOM_IN: "Zoom in",
     Action.ZOOM_OUT: "Zoom out",
     Action.ZOOM_RESET: "Actual size",
@@ -104,6 +106,7 @@ DEFAULT_KEYS: dict[Action, tuple[str, ...]] = {
     Action.CURSOR_DOWN: ("Down",),
     Action.OPEN_CELL: ("space", "Return"),
     Action.FLAG_CELL: ("f",),
+    Action.MARK_CELL: ("m",),
     Action.ZOOM_IN: ("Mod+plus", "Mod+equal"),
     Action.ZOOM_OUT: ("Mod+minus",),
     Action.ZOOM_RESET: ("Mod+0",),
