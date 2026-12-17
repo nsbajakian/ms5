@@ -34,7 +34,7 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 
 ## How the user wants work done
 
-- Ask before every merge into `main` and every push.
+- Ask before every merge into `main`. Pushing is at your discretion.
 - Subagents: only for the Sonnet phases of `docs/feature_plan.md`, as the
   user asked; otherwise do work directly.
 - Verify claims yourself (run CI and the smoke test) before reporting
