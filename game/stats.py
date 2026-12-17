@@ -39,6 +39,7 @@ from typing import Any
 from generator import Level
 
 from .assists import AssistKind
+from .bests import BestBook, BestComparison
 from .files import write_atomic
 from .game import Game, GameStatus
 from .history import (
@@ -352,6 +353,21 @@ class StatsRecorder:
         self._level: Level | None = None
         self._assists: set[AssistKind] = set()
         self._done = False
+        self.listeners: list[Callable[[GameRecord], None]] = []
+        # Personal bests, read from the history when first needed.
+        self.bests = BestBook(self.history.records)
+        # How the game recorded last compares with the best, if it won.
+        self.last_comparison: BestComparison | None = None
+        self.listeners.append(self._note_best)
+
+    @property
+    def level(self) -> Level | None:
+        """Return the preset level the current game is recorded under.
+
+        Returns:
+            The level, or None for a custom board or before any game.
+        """
+        return self._level
 
     @property
     def assisted(self) -> bool:
@@ -426,6 +442,9 @@ class StatsRecorder:
         self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)
 
+    def _note_best(self, record: GameRecord) -> None:
+        self.last_comparison = self.bests.add(record)
+
     def _abandon(self, now: float) -> Recorded | None:
         game = self._game
         if (
@@ -455,18 +474,19 @@ class StatsRecorder:
                 request.first_click,
             )
             moves = game.moves
-        self.history.append(
-            GameRecord.new(
-                mode=Mode.of_level(level),
-                level=level,
-                outcome=outcome,
-                seconds=seconds,
-                assists=self._assists,
-                ended=self._wall(),
-                board=board,
-                moves=moves,
-            )
+        record = GameRecord.new(
+            mode=Mode.of_level(level),
+            level=level,
+            outcome=outcome,
+            seconds=seconds,
+            assists=self._assists,
+            ended=self._wall(),
+            board=board,
+            moves=moves,
         )
+        self.history.append(record)
+        for listener in self.listeners:
+            listener(record)
         result = self.stats.record(
             level,
             outcome,
