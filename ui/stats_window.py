@@ -18,6 +18,7 @@ from game import (
     parse_goal,
     progress,
 )
+from game.rating import PAR, RATING_COLUMNS, Ratings
 from generator import Level
 
 from .darkmode import enable_dark_title_bar
@@ -45,6 +46,13 @@ NOTE = (
     "saved clicks).\n"
     "Assisted: loaded from a save, or used a hint, auto step/play, the\n"
     "probability overlay or the proof view. Assisted games never set records."
+)
+
+
+RATING_NOTE = (
+    "A rating per rule, from the deductions you found and missed in unassisted\n"
+    f"games of every kind. Each rule starts at {PAR:.0f}, where you find half; at\n"
+    "1900 you find about 9 in 10. Boards that needed the rule more count more."
 )
 
 
@@ -118,6 +126,8 @@ def open_stats_window(
     confirm: Callable[[str], bool] = _confirm,
     bests: Callable[[], Mapping[str, PersonalBest]] = dict,
     efficiencies: Callable[[], Mapping[str, float]] = dict,
+    ratings: Callable[[], Ratings] = Ratings,
+    rating_chart: Callable[[], object] | None = None,
 ) -> tk.Toplevel:
     """Open the statistics table.
 
@@ -132,6 +142,10 @@ def open_stats_window(
             the table is filled; none by default.
         efficiencies: Gives the mean efficiency by mode key, read the
             same way; none by default.
+        ratings: Gives the skill ratings, read the same way; none by
+            default.
+        rating_chart: Opens the rating chart; without it there is no
+            chart button.
 
     Returns:
         The new window.
@@ -142,10 +156,45 @@ def open_stats_window(
     enable_dark_title_bar(window)
     table = tk.Frame(window, bg=theme.background)
     table.pack(padx=8, pady=8)
+    rating_table = tk.Frame(window, bg=theme.background)
+    rating_table.pack(padx=8, pady=(0, 4), anchor="w")
+    tk.Label(
+        window,
+        text=RATING_NOTE,
+        justify="left",
+        bg=theme.background,
+        fg=theme.text,
+        font=("TkDefaultFont", 10),
+    ).pack(padx=8, anchor="w")
+    if rating_chart is not None:
+        tk.Button(window, text="Rating chart…", command=rating_chart).pack(
+            padx=8, pady=(4, 0), anchor="w"
+        )
+
+    def fill_ratings() -> None:
+        for child in rating_table.winfo_children():
+            child.destroy()
+        tk.Label(
+            rating_table,
+            text="Skill ratings",
+            bg=theme.background,
+            fg=theme.text,
+            font=("TkDefaultFont", 11, "bold"),
+        ).grid(row=0, column=0, sticky="w")
+        for r, values in enumerate([RATING_COLUMNS, *ratings().rows()], start=1):
+            for c, value in enumerate(values):
+                tk.Label(
+                    rating_table,
+                    text=value,
+                    bg=theme.background,
+                    fg=theme.text,
+                    font=("TkDefaultFont", 11, "bold" if r == 1 else "normal"),
+                ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
 
     def fill() -> None:
         for child in table.winfo_children():
             child.destroy()
+        fill_ratings()
         held = bests()
         means = efficiencies()
         rows = [

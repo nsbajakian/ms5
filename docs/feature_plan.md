@@ -63,8 +63,9 @@ of its phases.
 - Small fixes between phases (such as a control change): medium.
 
 ## Status (2026-12-17)
-- Waves A and B (Phases 1 to 6) and Wave C (Phases 7 to 9) are merged
-  into `feature/learning`; CI and smoke pass there. Wave D is next.
+- Waves A and B (Phases 1 to 6), Wave C (Phases 7 to 9) and Phase 10
+  are merged into `feature/learning`; CI and smoke pass there. Phase 11
+  (board editor) is next.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
@@ -105,6 +106,26 @@ of its phases.
   - Five different puzzles solved pass a lesson. The drill is offered
     at the end; its result is not part of the lesson's progress, which
     comes from the attempts log only. Lesson attempts are not reviewed.
+
+- Phase 10 (skill rating and weekly plan) is done on `feature/phase-10`
+  and merged into `feature/learning`. Choices made there:
+  - The rating is Elo-like, one per rule, starting at 1500 (half
+    found). Each unassisted game with a skill report, of any mode, is a
+    match against the rule: the score is the share of its chances found
+    (found plus missed are what the board needed), and the step is
+    weighted by chances / (chances + 10). Shown in Statistics (rating,
+    change over the last 10 games, games, share found) with a Rating
+    chart… button; the chart is `ChartKind.RATINGS`, outside the
+    per-mode charts window, since it spans every mode.
+  - The weekly plan is built from what was known on Monday at midnight
+    (local time), so it stays fixed all week. Focus: the two lowest
+    ratings below 2100, then rules not met yet. Tasks: 2 drill wins per
+    focus rule, its lesson (or 3 more lesson puzzles once passed), the
+    reviews due at the week's start (capped at 10, none if none), and a
+    level goal (3 wins at the hardest level won, or 1 win a level up
+    after half of at least 10 recent games won).
+  - Training > This week… is the first Training entry; each task's
+    button starts it.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
@@ -183,7 +204,7 @@ of its phases.
     rule's drill at the end. Progress comes from the attempts log.
 
 ## Wave D (in parallel)
-- **Phase 10, skill rating and weekly plan, by me (medium to large).**
+- **Phase 10, skill rating and weekly plan, by me (medium to large).** Done.
   - **40:** a rating per rule, rising and falling with how often you find
     the rule's deductions, weighted by how many the board needed. It is
     folded from the analyzed history, so it needs no state. Shown in

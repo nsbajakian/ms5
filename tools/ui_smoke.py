@@ -1185,6 +1185,118 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("one game still draws", bool(drawn(single)))
         single.close()
 
+    def ratings_window() -> None:
+        from game.rating import rate
+        from solver import Rule
+        from ui.chart_canvas import TAG
+
+        records = list(app.session.stats.history.records())
+        rated = rate(records).rules
+        smoke.check("the analyzed games give some rule a rating", bool(rated))
+        window = app.show_stats()
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check(
+            "Statistics lists a skill rating for every rule",
+            "Skill ratings" in texts
+            and all(rule.value in texts for rule in Rule)
+            and all(r.text in texts for r in rated.values()),
+            [t for t in texts if t and t[0].isdigit()][:8],
+        )
+        button = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Rating chart…"
+        )
+        button.invoke()
+        window.destroy()
+        chart = app.show_ratings()
+        chart.window.update()
+        kinds = [str(chart.canvas.type(i)) for i in chart.canvas.find_withtag(TAG)]
+        smoke.check(
+            "the rating chart draws a line per rated rule",
+            "line" in kinds and len(chart._chart.series) == len(rated),
+            kinds[:6],
+        )
+        chart.range_var.set(chart.range_labels[-1])
+        chart.refresh()
+        smoke.check(
+            "a range change redraws the rating chart",
+            bool(chart.canvas.find_withtag(TAG)),
+        )
+        chart.close()
+        smoke.check("the rating chart closes", not chart.window.winfo_exists())
+        for child in app.root.winfo_children():
+            if isinstance(child, tk.Toplevel) and child.title() == "Skill ratings":
+                child.destroy()
+
+    def week_window() -> None:
+        from game.weekly import TaskKind
+        from ui.app import TRAINING_MENU, WEEK_LABEL
+        from ui.lesson_window import LessonWindow
+        from ui.week_window import WeekWindow
+
+        smoke.check(
+            "the Training menu offers this week's plan",
+            app.menu_bar.is_enabled(TRAINING_MENU, WEEK_LABEL),
+        )
+        window = app.show_week()
+        window.window.update()
+        plan = window.plan
+        kinds = [task.kind for task in plan.tasks]
+        texts = [
+            w.cget("text") for w in _walk(window.window) if isinstance(w, tk.Label)
+        ]
+        smoke.check(
+            "the week's plan shows its focus, tasks and progress",
+            window.heading.get().startswith("Week of")
+            and len(plan.focus) == 2
+            and all(line in window.focus.get() for line in plan.focus_lines())
+            and all(t.text in texts and t.progress in texts for t in plan.tasks)
+            and kinds.count(TaskKind.DRILL) == 2
+            and kinds[-1] is TaskKind.LEVEL
+            and window.summary.get() == plan.summary,
+            [window.heading.get(), *(t.text for t in plan.tasks)],
+        )
+        window.refresh()
+        smoke.check(
+            "refreshing keeps a button per task",
+            [b.cget("text") for b in window.buttons] == [t.action for t in plan.tasks],
+        )
+        window.close()
+        started: list[object] = []
+        recorder = WeekWindow(app.root, app.theme, app.week_plan, started.append)
+        recorder.buttons[0].invoke()
+        smoke.check(
+            "a task's button hands the task to the app",
+            started == [recorder.plan.tasks[0]],
+        )
+        recorder.close()
+        # Nothing was played before this week, so no lesson was passed.
+        lesson = next(t for t in plan.tasks if t.kind is TaskKind.LESSON)
+        opened = app.start_task(lesson)
+        smoke.check(
+            "a lesson task opens its lesson",
+            isinstance(opened, LessonWindow)
+            and lesson.text == f"Pass {opened.title.get()}",
+            lesson.text,
+        )
+        assert isinstance(opened, LessonWindow)
+        opened.close()
+        drill = next(t for t in plan.tasks if t.kind is TaskKind.DRILL)
+        assert drill.rule is not None
+        app.start_task(drill)
+        smoke.check(
+            "a drill task starts the drill",
+            app.root.title().endswith(f": {drill.rule.value} drill"),
+            app.root.title(),
+        )
+        level = plan.tasks[-1]
+        app.start_task(level)
+        smoke.check(
+            "the level task starts a game at its level",
+            level.level is not None and app.session.level is level.level,
+        )
+
     def puzzle_find() -> None:
         from ui.app import FIND_LABEL, TRAINING_MENU
 
@@ -2105,11 +2217,13 @@ def build_steps(smoke: Smoke) -> None:
         sitting_analyzed,
         sitting_summary,
         charts_window,
+        ratings_window,
         puzzle_find,
         puzzle_quiz,
         puzzle_review,
         probability_training,
         lessons_window,
+        week_window,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
