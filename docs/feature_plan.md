@@ -24,7 +24,6 @@ decisions are in `overall_plan.md`.
 - Board editor games and no-chord games are modes of their own
   (`custom:<name>`, `nochord:<level>`), with bests, charts and records,
   outside the main statistics.
-
 - Existing history stays. New fields in the per-game summary (minimum
   clicks, efficiency) and in the skill report are read as unknown when
   an older record lacks them; there is no other migration code.
