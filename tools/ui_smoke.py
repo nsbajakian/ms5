@@ -320,6 +320,54 @@ def build_steps(smoke: Smoke) -> None:
             smoke.panel()[:80],
         )
 
+    def why_not_main() -> None:
+        from game import AssistKind
+        from game.whynot import Verdict, why_not
+        from ui.app import ASSIST_MENU, WHY_NOT_LABEL
+
+        smoke.check(
+            "the Assist menu offers Why not?",
+            app.menu_bar.is_enabled(ASSIST_MENU, WHY_NOT_LABEL),
+        )
+        state = app.game.knowledge()
+        undecided = [
+            c
+            for c in sorted(state.unknown)
+            if why_not(state, c).verdict is Verdict.UNDECIDED
+        ]
+        app.ask_why_not()
+        smoke.check("Why not? waits for a cell", app.session.asking)
+        cell = undecided[0]
+        opened = len(app.game.revealed)
+        app.open_cell(cell)
+        smoke.check(
+            "the next click asks instead of opening",
+            len(app.game.revealed) == opened and not app.session.asking,
+        )
+        smoke.check(
+            "asking during play marks the game assisted",
+            AssistKind.WHY_NOT in app.session.stats.assists,
+        )
+        app.session.ask_why_not()
+        window = app.answer_why_not(cell)
+        smoke.check(
+            "an undecided cell shows two layouts",
+            window is not None and len(window.views) == 2,
+        )
+        if window is not None:
+            window.close()
+        decided = [
+            c
+            for c in sorted(state.unknown)
+            if why_not(state, c).verdict is Verdict.SAFE
+        ]
+        if decided:
+            app.session.ask_why_not()
+            smoke.check(
+                "a decided cell is explained on the board",
+                app.answer_why_not(decided[0]) is None and app.highlight is not None,
+            )
+
     def confirm_risky() -> None:
         from ui.app import ASSIST_MENU, CONFIRM_LABEL
 
@@ -846,6 +894,17 @@ def build_steps(smoke: Smoke) -> None:
             "replay board can show probabilities and play",
             window.board_view.canvas.winfo_exists() == 1,
         )
+        window.go(1)
+        window.ask_why_not()
+        hidden = min(set(window.state.grid.cells()) - window.state.revealed.keys())
+        size = window.board_view.cell_size
+        x, y = window.state.grid.coords(hidden)
+        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        window._clicked(cast("tk.Event[tk.Canvas]", fake))
+        smoke.check("Why not? in replay answers a click", not window.asking)
+        answer = window.why_not(hidden)
+        smoke.check("its window opens", answer.window.winfo_exists() == 1)
+        answer.close()
         thread = window._thread
         window.window.destroy()
         app.root.update()
@@ -1167,6 +1226,13 @@ def build_steps(smoke: Smoke) -> None:
             runner.result is not None and runner.result.correct,
             window.text.get()[:60],
         )
+        hidden = min(puzzle.position.hidden)
+        window.ask_why_not()
+        smoke.check("Why not? is offered once graded", window.asking)
+        answer = window.why_not(hidden)
+        smoke.check("it explains a cell of the puzzle", answer is not None)
+        if answer is not None:
+            answer.close()
         logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
         smoke.check("the attempt is in the practice log", len(logged) == 1)
         window._relevel(Level.EXPERT.value)
@@ -1397,6 +1463,7 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         hint,
+        why_not_main,
         confirm_risky,
         overlay,
         flag,

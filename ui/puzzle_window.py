@@ -18,11 +18,13 @@ from typing import Final
 from board import Board, Grid
 from game.practice_log import PuzzleKind
 from game.puzzles import PuzzleRunner, Stage
+from game.whynot import why_not
 from generator import Level
 
 from .board_view import BoardView
 from .darkmode import enable_dark_title_bar
 from .theme import HIGHLIGHT_MINE, HIGHLIGHT_PREMISE, HIGHLIGHT_SAFE, Theme
+from .whynot_window import WhyNotWindow
 
 POLL_MS: Final = 100
 MARK_TAG: Final = "puzzle"
@@ -99,6 +101,10 @@ class PuzzleWindow:
         self.next_button = tk.Button(bar, text="Next", command=self.next)
         self.next_button.pack(side="left")
         self.done_button = tk.Button(bar, text="Done", command=self.done)
+        # "Why not?" is offered once a puzzle is graded, so it is no hint.
+        self.why_button = tk.Button(bar, text="Why not?", command=self.ask_why_not)
+        self.why_button.pack(side="right", padx=(6, 0))
+        self.asking = False
         if quiz:
             self.done_button.pack(side="left", padx=(6, 0))
             values = [level.value for level in Level]
@@ -139,8 +145,34 @@ class PuzzleWindow:
         if puzzle is None:
             return
         cell = self.board_view.cell_at(event.x, event.y, puzzle.position.grid)
-        if cell is not None:
+        if cell is not None and self.asking:
+            self.why_not(cell)
+        elif cell is not None:
             self.pick(cell)
+
+    def ask_why_not(self) -> None:
+        """Answer "why not?" for the next cell clicked, once graded."""
+        if self.runner.stage is Stage.GRADED:
+            self.asking = True
+            self.text.set("Click a hidden cell to see why it can or cannot be decided.")
+
+    def why_not(self, cell: int) -> WhyNotWindow | None:
+        """Explain a cell of the graded puzzle's position.
+
+        Args:
+            cell: The cell asked about.
+
+        Returns:
+            The answer's window, or None when no puzzle is graded.
+        """
+        self.asking = False
+        puzzle = self.runner.puzzle
+        if puzzle is None or self.runner.stage is not Stage.GRADED:
+            return None
+        state = puzzle.position.state()
+        size = self.board_view.cell_size
+        self.text.set(self.runner.text())
+        return WhyNotWindow(self.window, self.theme, why_not(state, cell), state, size)
 
     def _poll(self) -> None:
         if self.runner.poll():
@@ -160,6 +192,9 @@ class PuzzleWindow:
         self._draw_timer()
         self.done_button.configure(
             state="normal" if runner.stage is Stage.SHOWING else "disabled"
+        )
+        self.why_button.configure(
+            state="normal" if runner.stage is Stage.GRADED else "disabled"
         )
         puzzle = runner.puzzle
         canvas = self.board_view.canvas

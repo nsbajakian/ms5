@@ -55,6 +55,7 @@ python main.py
 | Hint (press again for more: region, then rule, then the full explanation; any move starts over) | H |
 | Ask before risky clicks (practice) | Assist > Confirm risky clicks (off by default): a click not proven safe by the opened cells asks first. The game counts as assisted |
 | Auto step / auto play | A / Shift+A |
+| Why not? Why a hidden cell cannot be decided yet, with two layouts that both fit (one with a mine there, one without); a decided cell is explained like a hint. During play it counts as assisted; after the game, in replay and in graded puzzles it is free | Assist > Why not?… or W, then click a cell; the Why not? button in replay and puzzles |
 | Step-by-step proof | Assist > Show proof… |
 | Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play. The end of the replay compares your clicks with the minimum |
 | Thinking-time heatmap in replay (each opened cell shaded by the pause before the move that opened it) | The Thinking time checkbox in the replay window |

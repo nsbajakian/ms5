@@ -69,6 +69,7 @@ from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
 from .status_bar import StatusBar
 from .theme import Theme
+from .whynot_window import WhyNotWindow
 
 __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
 
@@ -83,6 +84,7 @@ OPEN_LABEL = "Open…"
 PREFERENCES_LABEL = "Preferences…"
 PROBABILITY_LABEL = "Probability overlay"
 HINT_LABEL = "Hint"
+WHY_NOT_LABEL = "Why not?…"
 AUTO_STEP_LABEL = "Auto step"
 AUTO_PLAY_LABEL = "Auto play"
 ZOOM_IN_LABEL = "Zoom In"
@@ -96,6 +98,7 @@ ACCELERATED = (
     (GAME_MENU, OPEN_LABEL, Action.OPEN_FILE),
     (ASSIST_MENU, PROBABILITY_LABEL, Action.PROBABILITY),
     (ASSIST_MENU, HINT_LABEL, Action.HINT),
+    (ASSIST_MENU, WHY_NOT_LABEL, Action.WHY_NOT),
     (ASSIST_MENU, AUTO_STEP_LABEL, Action.AUTO_STEP),
     (ASSIST_MENU, AUTO_PLAY_LABEL, Action.AUTO_PLAY),
     (VIEW_MENU, ZOOM_IN_LABEL, Action.ZOOM_IN),
@@ -346,6 +349,7 @@ class App:
             MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
             SEPARATOR,
             MenuEntry(HINT_LABEL, self.show_hint, self._key(Action.HINT)),
+            MenuEntry(WHY_NOT_LABEL, self.ask_why_not, self._key(Action.WHY_NOT)),
             MenuEntry(AUTO_STEP_LABEL, self.auto_step, self._key(Action.AUTO_STEP)),
             MenuEntry(
                 AUTO_PLAY_LABEL, self.toggle_autoplay, self._key(Action.AUTO_PLAY)
@@ -393,6 +397,7 @@ class App:
             Action.SAVE: self.save_dialog,
             Action.OPEN_FILE: self.open_dialog,
             Action.HINT: self.show_hint,
+            Action.WHY_NOT: self.ask_why_not,
             Action.PROBABILITY: lambda: self._toggle(self.show_probability),
             Action.AUTO_STEP: self.auto_step,
             Action.AUTO_PLAY: self.toggle_autoplay,
@@ -477,6 +482,37 @@ class App:
     def show_hint(self) -> None:
         """Highlight and explain the next deduction."""
         self.assist.show_hint()
+
+    def ask_why_not(self) -> None:
+        """Answer "why not?" for the next cell picked."""
+        self.session.ask_why_not()
+
+    def answer_why_not(self, cell: int) -> WhyNotWindow | None:
+        """Explain why a cell can or cannot be decided.
+
+        A cell the solver decides is highlighted on the board like a
+        hint; otherwise a window shows the answer and its two layouts.
+
+        Args:
+            cell: The cell asked about.
+
+        Returns:
+            The window, or None when the answer is on the board or there
+            is none.
+        """
+        answer = self.session.why_not(cell)
+        if answer is None:
+            return None
+        result, state = answer
+        self.draw()
+        if result.explanation is not None:
+            self.assist.highlight = result.explanation
+            self.say(result.text(state))
+            self.draw(keep_highlight=True)
+            return None
+        return WhyNotWindow(
+            self.root, self.theme, result, state, self.board_view.cell_size
+        )
 
     def auto_step(self) -> None:
         """Play the next deduction."""
@@ -843,6 +879,9 @@ class App:
         Args:
             cell: Cell id.
         """
+        if self.session.asking:
+            self.answer_why_not(cell)
+            return
         self.session.confirm_risky = self.confirm_risky.get()
         if self.session.needs_confirmation(cell) and not self.ask_risky(RISKY_QUESTION):
             return

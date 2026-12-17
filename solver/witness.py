@@ -17,6 +17,7 @@ per count, and combines them to fit the mine total.
 
 from __future__ import annotations
 
+import random
 from collections.abc import Sequence
 from dataclasses import dataclass
 from enum import StrEnum
@@ -163,7 +164,10 @@ def find_layout(
         raise ValueError("Only an unknown cell can be fixed")
     constraints = list(state.clue_constraints())
     frontier: frozenset[int] = frozenset().union(*(c.cells for c in constraints))
+    # Interior mines go to cells in a fixed shuffled order, so a layout
+    # looks natural and the two answers for one cell share it.
     interior = sorted(state.unknown - frontier - {cell})
+    random.Random(cell).shuffle(interior)
     fixed = 0
     if cell in frontier:
         constraints.append(Constraint(frozenset({cell}), int(mine), Source.clue(cell)))

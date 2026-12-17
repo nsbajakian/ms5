@@ -660,6 +660,21 @@ Shift+A, so Caps Lock does not start auto-play.
   other-version file gives the defaults, with no migration code; bad
   bindings reset together and any other bad value on its own. Saves are
   atomic (temporary file, then replace).
+- **Why not? and counterexamples** (`solver/witness.py`,
+  `game/whynot.py`, `ui/whynot_window.py`). Assist > Why not?… (W), then a
+  click on a hidden cell, answers why it can or cannot be decided from
+  the open cells. If the Python `Solver` decides it, the deduction is
+  highlighted as a hint. Otherwise `find_layout` looks for a whole layout
+  with a mine on the cell and one without: frontier regions are searched
+  independently (any model first; if the mine total does not fit, one
+  model per count, combined like a knapsack), interior mines go to a fixed
+  shuffled order, and a node budget (200,000) bounds the search. Both
+  found: undecided, and the window draws the two layouts. One found: the
+  clues decide it beyond the solver's rules. Budget spent: unknown. It is
+  checked against brute force with Hypothesis and agreed with the exact
+  probabilities on Expert and Master positions (720 searches, worst
+  0.2 s). Asking during play marks the game assisted (`WHY_NOT`); after
+  the game, in replay and in a graded puzzle it is free.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

@@ -73,8 +73,7 @@ def test_the_mine_count_decides_interior_cells() -> None:
     with_mine = find_layout(state, 3, True)
     assert with_mine.mines == {3}
     without = find_layout(state, 3, False)
-    assert without.mines is not None and 3 not in without.mines
-    assert len(without.mines) == 1
+    assert without.mines in ({2}, {4})
 
 
 def test_region_counts_are_combined_to_fit_the_total() -> None:

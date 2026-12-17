@@ -31,6 +31,8 @@ from game import (
     proof_stages,
     summarize,
 )
+from game.whynot import why_not
+from solver import KnowledgeState
 
 from .board_view import BoardView
 from .theme import (
@@ -42,6 +44,7 @@ from .theme import (
     REPLAY_OPENING,
     Theme,
 )
+from .whynot_window import WhyNotWindow
 
 NO_DIFFERENCE: Final = "The proof's order and yours do not differ much."
 PROOF_CELL_MIN: Final = 8
@@ -109,6 +112,9 @@ class ReplayWindow:
         self.board_view = BoardView(self.body, theme, cell_size)
         self.board_view.canvas.pack_configure(side="left", anchor="n")
         self.board_view.resize(self.state.grid)
+        self.board_view.canvas.bind("<Button-1>", self._clicked)
+        # "Why not?": the next click on the board asks about that cell.
+        self.asking = False
         self._build_proof_column(max(PROOF_CELL_MIN, cell_size // 2))
         self.legend = self._build_legend()
         self.panel = tk.Text(
@@ -191,10 +197,39 @@ class ReplayWindow:
                 activebackground=theme.background,
                 activeforeground=theme.text,
             ).pack(side="left")
+        tk.Button(bar, text="Why not?", command=self.ask_why_not).pack(
+            side="left", padx=(6, 0)
+        )
         self.status = tk.Label(
             bar, text="", bg=theme.background, fg=theme.text, anchor="e"
         )
         self.status.pack(side="right")
+
+    def ask_why_not(self) -> None:
+        """Answer "why not?" for the next cell clicked on the board."""
+        self.asking = True
+        self.status.configure(text="Click a hidden cell")
+
+    def _clicked(self, event: tk.Event[tk.Canvas]) -> None:
+        cell = self.board_view.cell_at(event.x, event.y, self.state.grid)
+        if self.asking and cell is not None:
+            self.why_not(cell)
+
+    def why_not(self, cell: int) -> WhyNotWindow:
+        """Explain a cell of the position shown; replay is never an assist.
+
+        Args:
+            cell: The cell asked about.
+
+        Returns:
+            The answer's window.
+        """
+        self.asking = False
+        self.status.configure(text="")
+        board = self.state.board
+        state = KnowledgeState(self.state.grid, board.mine_count, self.state.revealed)
+        size = self.board_view.cell_size
+        return WhyNotWindow(self.window, self.theme, why_not(state, cell), state, size)
 
     def _build_proof_column(self, cell_size: int) -> None:
         # The proof's run: a small board and the list of differences,
