@@ -26,11 +26,11 @@
 - I read the progress files across the worktrees to report status to you. Each progress file is deleted when its phase merges, and its decisions move to `overall_plan.md`.
 
 ## Status (2026-12-16)
-- Waves A, B and C are done and merged into `feature/practice` (Phases 1, 4, 3a, 2, 5a, 3b and 5b); CI and smoke pass. `feature/practice` is not yet merged into `main` or pushed.
+- Waves A, B and C are done and merged into `feature/practice` (Phases 1, 4, 3a, 2, 5a, 3b and 5b); CI and smoke pass. `feature/practice` is merged into `main` (57420f4); CI and smoke pass there. Not pushed.
 - Notes for Phase 6:
   - New since v0.1.0: game history, metrics, goals and CSV export; the hint ladder and the safety check; per-rule scoring and drill focus; skill analysis and the sitting summary; personal bests, splits and the ghost; drills, the ladder and "Recommended" (Training menu); charts (Game > Charts…). `overall_plan.md` under Game Features describes each.
   - Old saves and the old `stats.json` are dropped with no migration (see Decided).
-- Next: Phase 6 (release v0.2.0, by a Sonnet subagent at medium effort), after `feature/practice` is merged into `main` (I'll ask first).
+- Next: Phase 6 (release v0.2.0, by a Sonnet subagent at medium effort), branched from `main`.
 
 ## Wave A (in parallel)
 - **Phase 1, history, by a Sonnet subagent.**
