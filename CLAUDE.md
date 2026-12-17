@@ -51,10 +51,10 @@ phases, run in parallel. Every phase keeps `docs/progress/phase-<n>.md`
 (protocol in `docs/progress/README.md`) because usage limits can stop
 an agent at any time.
 
-Waves A, B and C (Phases 1, 4, 3a, 2, 5a, 3b and 5b) are merged into
-`feature/practice`, which is merged into `main` (57420f4, not pushed);
-CI and the smoke test pass on `main`. Next is Phase 6 (release v0.2.0,
-Sonnet subagent at medium effort), branched from `main`. Training lives in `game/training.py` (Training menu) and charts
+Waves A, B and C (Phases 1, 4, 3a, 2, 5a, 3b and 5b) and Phase 6
+(release v0.2.0: `game/version.py` and the `CHANGELOG.md` section) are
+merged into `main` (0400bb7, not pushed); CI and the smoke test pass on
+`main`. Next: tag v0.2.0 and push, only after the user approves. Training lives in `game/training.py` (Training menu) and charts
 in `game/charts.py` and `ui/charts_window.py`.
 
 ## Status (2026-12-16)
