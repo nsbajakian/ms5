@@ -16,22 +16,26 @@ class MoveKind(StrEnum):
     AUTO = "auto"
     FLAG = "flag"
     UNFLAG = "unflag"
+    MARK = "mark"
+    UNMARK = "unmark"
     UNDO = "undo"
 
 
 FLAG_KINDS = frozenset({MoveKind.FLAG, MoveKind.UNFLAG})
-NON_OPENING_KINDS = FLAG_KINDS | {MoveKind.UNDO}
+MARK_KINDS = frozenset({MoveKind.MARK, MoveKind.UNMARK})
+NON_OPENING_KINDS = FLAG_KINDS | MARK_KINDS | {MoveKind.UNDO}
 
 
 @dataclass(frozen=True, slots=True)
 class Move:
-    """One action: opening cells, placing or removing a flag, or an undo.
+    """One action: opening cells, placing or removing a flag or a safe mark, or an undo.
 
-    The solver ignores flags, but a replay judges them as assumptions.
+    The solver ignores flags and marks, but a replay judges them as
+    assumptions.
     For an opening action, ``targets`` are the cells it asked to open (a
     click, a chord's unflagged neighbors, an auto step's safe cells) and
     ``opened`` the cells it actually opened, cascades included. A flag
-    action has the flagged cell as its only target and opens nothing.
+    or mark action has its cell as the only target and opens nothing.
     An undo takes back the losing move just before it: its only target is
     the mine that move hit, and it opens nothing.
 
@@ -65,6 +69,30 @@ def opened_cells(moves: Sequence[Move]) -> list[int]:
         else:
             opened.extend(move.opened)
     return opened
+
+
+def marked_cells(moves: Sequence[Move]) -> frozenset[int]:
+    """List the cells that carry a safe mark after some moves.
+
+    A mark ends with an unmark and when its cell is opened. Placing a
+    flag on a marked cell records an unmark first, so flags need no
+    handling here.
+
+    Args:
+        moves: Moves in order.
+
+    Returns:
+        The marked cells.
+    """
+    marks: set[int] = set()
+    for move in moves:
+        if move.kind is MoveKind.MARK:
+            marks.add(move.cell)
+        elif move.kind is MoveKind.UNMARK:
+            marks.discard(move.cell)
+        else:
+            marks.difference_update(move.opened)
+    return frozenset(marks)
 
 
 def move_to_json(move: Move) -> list[Any]:
@@ -116,5 +144,7 @@ def move_from_json(data: Any, size: int) -> Move:
     if move.kind in NON_OPENING_KINDS and (
         len(targets) != 1 or opened or exploded is not None
     ):
-        raise ValueError("A saved flag or undo must target one cell and open none")
+        raise ValueError(
+            "A saved flag, mark or undo must target one cell and open none"
+        )
     return move

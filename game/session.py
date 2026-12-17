@@ -34,6 +34,7 @@ from .bests import Ghost, describe_comparison, ghost_state
 from .game import Game, GameStatus, Hint
 from .history import Mode, describe_efficiency
 from .levels import level_for
+from .overlays import FlagWarnings, flag_warnings
 from .practice import (
     HintLevel,
     describe_region,
@@ -118,7 +119,8 @@ class Session:
 
     A game is marked assisted (see ``game.stats``) when a hint or an
     auto step is used while it is in progress, when the probability
-    overlay analyzes it, and when its proof is shown. Undoing a losing
+    overlay analyzes it, when the flag check looks at it, and when its
+    proof is shown. Undoing a losing
     move marks it too; the loss stays recorded as it was.
     """
 
@@ -171,6 +173,8 @@ class Session:
         self.confirm_risky = False
         # "Why not?": the next cell picked is asked about, not opened.
         self.asking = False
+        # Assist > Warn on wrong flags: outline flags the view disproves.
+        self.flag_check = False
         self._safe: tuple[tuple[Game, int], frozenset[int]] | None = None
         # The hint ladder: the last level shown and where it was shown.
         self._ladder: tuple[tuple[Game, int], HintLevel] | None = None
@@ -375,6 +379,34 @@ class Session:
         self._game.toggle_flag(cell, self._clock())
         return True
 
+    def mark_cell(self, cell: int) -> bool:
+        """Toggle a safe mark, unless busy.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy.
+        """
+        if self.busy:
+            return False
+        self._game.toggle_mark(cell, self._clock())
+        return True
+
+    def cycle_cell(self, cell: int) -> bool:
+        """Step a cell through hidden, flag, safe mark, unless busy.
+
+        Args:
+            cell: Cell id.
+
+        Returns:
+            False when ignored because the session is busy.
+        """
+        if self.busy:
+            return False
+        self._game.cycle(cell, self._clock())
+        return True
+
     @property
     def can_undo(self) -> bool:
         """Return whether the losing move can be taken back now.
@@ -545,13 +577,35 @@ class Session:
         targets = open_targets(game, cell)
         if not targets:
             return False
-        key = (game, len(game.revealed))
-        if self._safe is None or self._safe[0] != key:
-            self._safe = (key, proven_safe(game))
-        if targets <= self._safe[1]:
+        if targets <= self._proven_safe():
             return False
         self.stats.mark_assisted(AssistKind.SAFETY_CHECK)
         return True
+
+    def _proven_safe(self) -> frozenset[int]:
+        # The player's view only changes when cells open, so one run of
+        # the solver serves every check until then.
+        game = self._game
+        key = (game, len(game.revealed))
+        if self._safe is None or self._safe[0] != key:
+            self._safe = (key, proven_safe(game))
+        return self._safe[1]
+
+    def flag_warnings(self) -> FlagWarnings | None:
+        """Find the flags the opened numbers contradict, for the overlay.
+
+        Looking marks the game as assisted, as the probability overlay
+        does, whether or not anything is found.
+
+        Returns:
+            The warnings, or None when the check is off, the game is not
+            in progress or the session is busy.
+        """
+        game = self._game
+        if not self.flag_check or self.busy or game.status is not GameStatus.PLAYING:
+            return None
+        self.stats.mark_assisted(AssistKind.FLAG_CHECK)
+        return flag_warnings(game.grid, game.revealed, game.flags, self._proven_safe())
 
     def auto_step(self) -> Hint | None:
         """Play the next deduction and tell the player about it.

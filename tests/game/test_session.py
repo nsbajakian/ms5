@@ -855,3 +855,64 @@ def test_why_not_needs_a_board_and_marks_a_game_in_progress(tmp_path: Path) -> N
     h.finish()
     assert session.why_not(0) is not None
     assert not session.stats.assists  # asked after the game ended
+
+
+def test_marks_and_cycles_go_to_the_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    game = session.game
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    assert session.mark_cell(hidden)
+    assert game.marks == {hidden}
+    assert session.cycle_cell(hidden)  # a mark steps back to hidden
+    assert not game.marks and not game.flags
+    assert session.cycle_cell(hidden)
+    assert game.flags == {hidden}
+    assert not session.stats.assisted  # marks are no assist
+
+
+def test_marks_and_cycles_are_ignored_while_busy(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.open_cell(0)
+    assert not h.session.mark_cell(1)
+    assert not h.session.cycle_cell(1)
+    h.executor.run()
+    h.session.poll()
+
+
+def test_the_flag_check_marks_the_game_and_finds_wrong_flags(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.flag_check = True
+    assert session.flag_warnings() is None  # before the first click
+    assert not session.stats.assisted
+    h.first_click()
+    game = session.game
+    safe = min(proven_safe(game))
+    session.flag_cell(safe)
+    found = session.flag_warnings()
+    assert found is not None and safe in found.wrong_flags
+    assert AssistKind.FLAG_CHECK in session.stats.assists
+    session.flag_cell(safe)
+    clean = session.flag_warnings()
+    assert clean is not None and clean.empty
+
+
+def test_the_flag_check_is_off_by_default_and_skips_busy_and_finished(
+    tmp_path: Path,
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    assert session.flag_warnings() is None
+    assert AssistKind.FLAG_CHECK not in session.stats.assists
+    session.flag_check = True
+    h.finish()
+    assert session.flag_warnings() is None  # the game is over
+    h2 = Harness(tmp_path / "busy")
+    h2.session.flag_check = True
+    h2.session.open_cell(0)
+    assert h2.session.flag_warnings() is None
+    h2.executor.run()
+    h2.session.poll()

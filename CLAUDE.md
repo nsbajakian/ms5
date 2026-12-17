@@ -44,8 +44,8 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 ## State (2026-12-17)
 
 v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
-features in four waves). Wave A is merged into the integration branch
-`feature/learning`; Wave B is next. The release steps are in the
+features in four waves). Waves A and B are merged into the integration
+branch `feature/learning`; Wave C is next. The release steps are in the
 `release` skill (`.claude/skills/release/SKILL.md`).
 
 ## Facts the code does not explain

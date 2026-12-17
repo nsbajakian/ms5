@@ -39,12 +39,13 @@ PICK_COLOR: Final = "#6CA6FF"
 
 @dataclass(frozen=True, slots=True)
 class PuzzleBoard:
-    """What the board view draws for a puzzle: its open cells, no flags."""
+    """What the board view draws for a puzzle: its open cells, no flags or marks."""
 
     grid: Grid
     board: Board | None
     revealed: Mapping[int, int]
     flags: frozenset[int] = frozenset()
+    marks: frozenset[int] = frozenset()
     exploded: int | None = None
     finished: bool = False
 

@@ -20,7 +20,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .history import GameRecord, Outcome
-from .moves import Move, MoveKind
+from .moves import FLAG_KINDS, MARK_KINDS, Move, MoveKind
 
 SPLIT_PERCENTS = (25, 50, 75)
 
@@ -100,7 +100,7 @@ def progress_curve(record: GameRecord) -> ProgressCurve | None:
             count -= len(moves[index - 1].opened)
         else:
             count += len(move.opened)
-        if move.kind in (MoveKind.FLAG, MoveKind.UNFLAG):
+        if move.kind in FLAG_KINDS | MARK_KINDS:
             continue
         times.append(move.at)
         fractions.append(count / safe)

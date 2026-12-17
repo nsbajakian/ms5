@@ -1,7 +1,7 @@
 """Mouse play's decisions, kept apart from any widgets so they can be tested.
 
 The UI reports each button press and release with the cell under the
-pointer; ``MouseController`` answers with what to do. Three options
+pointer; ``MouseController`` answers with what to do. Four options
 change the answer:
 
 - *Swapped buttons*: the left button flags and the right one opens, for
@@ -13,6 +13,8 @@ change the answer:
   chords an opened number. To tell that from two single clicks, both
   buttons then act on release instead of on press, and a chord cancels
   the single clicks it was made of.
+- *Cycle through a safe mark*: the flag button asks for a cycle instead
+  of a flag, and ``Game.cycle`` takes the cell from there.
 """
 
 from __future__ import annotations
@@ -35,6 +37,7 @@ class MouseAction(Enum):
 
     OPEN = "open"
     FLAG = "flag"
+    CYCLE = "cycle"
     CHORD = "chord"
 
 
@@ -60,11 +63,15 @@ class MouseOptions:
             down.
         two_button_chord: Pressing both buttons chords an opened number.
         swap_buttons: The left button flags and the right one opens.
+        cycle_mark: The flag button steps a cell through hidden, flag,
+            safe mark and hidden again; the cell's state decides the
+            step, so ``CYCLE`` is only a request.
     """
 
     open_on_release: bool = False
     two_button_chord: bool = False
     swap_buttons: bool = False
+    cycle_mark: bool = False
 
 
 class MouseController:
@@ -131,6 +138,11 @@ class MouseController:
         self._down[role] = cell
         if cell is None or self._on_release(role):
             return None
+        return self._click(role, cell)
+
+    def _click(self, role: MouseAction, cell: int) -> Click:
+        if role is MouseAction.FLAG and self.options.cycle_mark:
+            return Click(MouseAction.CYCLE, cell)
         return Click(role, cell)
 
     def release(self, button: MouseButton, cell: int | None) -> Click | None:
@@ -152,4 +164,4 @@ class MouseController:
             self._chorded = False
         if chorded or pressed is None or pressed != cell or not self._on_release(role):
             return None
-        return Click(role, cell)
+        return self._click(role, cell)

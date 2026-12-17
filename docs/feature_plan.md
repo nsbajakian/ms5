@@ -46,8 +46,10 @@ decisions are in `overall_plan.md`.
   30–80, large more.
 
 ## Status (2026-12-17)
-- Wave A (Phases 1, 2 and 3) is merged into `feature/learning`; CI and
-  smoke pass there. Wave B is next.
+- Waves A and B (Phases 1 to 6) are merged into `feature/learning`; CI
+  and smoke pass there. Wave C is next.
+- Phase 5: the Review menu entry has a fixed label (the menu bar cannot
+  relabel entries), so it shows no due count.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base

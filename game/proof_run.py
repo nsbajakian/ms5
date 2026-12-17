@@ -280,6 +280,15 @@ class ProofBoard:
         return frozenset()
 
     @property
+    def marks(self) -> frozenset[int]:
+        """Return the safe marks, of which there are none.
+
+        Returns:
+            An empty set.
+        """
+        return frozenset()
+
+    @property
     def exploded(self) -> None:
         """Return the exploded mine, of which there is none.
 

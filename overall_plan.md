@@ -460,6 +460,32 @@ Shift+A, so Caps Lock does not start auto-play.
   dropped. Mouse and keyboard share `App.open_cell`. `SAFETY_CHECK` is
   marked only when the question is asked; nothing is checked before the
   first click.
+- **Safe mark.** A third state of a hidden cell next to the flag: "I
+  think this is safe" (not an assist). `Game` keeps `marks`; a mark and a
+  flag exclude each other, opening a cell clears its mark, and marks
+  change neither chords nor the mine counter. `MoveKind.MARK` and
+  `UNMARK` are recorded like flags (they open nothing); placing a flag on
+  a marked cell records an unmark first, and the reverse records an
+  unflag first, so every fold over flags stays correct. Marks are not a
+  save field: `Game.restore` folds them from the moves
+  (`moves.marked_cells`). Input is the bindable action `mark_cell` (key
+  M) and the mouse option `cycle_mark`: the flag button then asks for
+  `MouseAction.CYCLE` and `Game.cycle` steps hidden, flag, mark, hidden.
+  Replay judges a mark like a flag, mirrored: provably safe is forced,
+  unproven is an assumption, on a mine is wrong (`wrong_marks`, and the
+  `marks` counts in `ReplaySummary`). Game summaries, progress curves and
+  skill analysis ignore marks.
+- **Effective numbers.** View > Effective numbers (saved in
+  `settings.json`, not an assist): each opened number is drawn as its
+  clue minus its adjacent flags, in a warning color when negative. The
+  computation is the pure `game.overlays.effective_numbers`.
+- **Wrong-flag warning.** Assist > Warn on wrong flags (not saved).
+  `Session.flag_warnings` returns, from the solver's safe conclusions on
+  `game.knowledge()`, the flags on proven-safe cells and the numbers with
+  more adjacent flags than their clue; the view outlines them in red.
+  `AssistKind.FLAG_CHECK` marks the game assisted whenever the check
+  runs while the game is in progress, as the probability overlay does.
+  It shares the cached safe set with the safety check.
 - **Explain move.** Show the premises as highlighted cells with their
   constraints, the rule, and the conclusion in plain language.
 - **Probability overlay.** Mine % per unknown cell from the probability

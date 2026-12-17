@@ -196,3 +196,13 @@ def test_the_ghost_races_the_best_curve() -> None:
     unreached = ghost_state(short, 6, 7, 1.0)
     assert unreached is not None
     assert unreached.text == "You 86%  Ghost 50%"
+
+
+def test_safe_marks_make_no_step_in_the_curve() -> None:
+    plain = make()
+    assert plain.moves is not None
+    marked = replace(
+        plain,
+        moves=(Move(MoveKind.MARK, 2, (2,), (), None, 1.0), *plain.moves),
+    )
+    assert progress_curve(marked) == progress_curve(plain)

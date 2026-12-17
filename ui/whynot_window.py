@@ -34,6 +34,7 @@ class LayoutBoard:
     board: Board | None
     revealed: Mapping[int, int]
     flags: frozenset[int] = frozenset()
+    marks: frozenset[int] = frozenset()
     exploded: int | None = None
     finished: bool = True
 

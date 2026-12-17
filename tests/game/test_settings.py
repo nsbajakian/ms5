@@ -17,9 +17,12 @@ from game.settings import SETTINGS_VERSION, load_settings, save_settings
 def custom() -> Settings:
     return Settings(
         bindings=Bindings().rebound(Action.HINT, "Ctrl+Shift+h"),
-        mouse=MouseOptions(open_on_release=True, two_button_chord=True),
+        mouse=MouseOptions(
+            open_on_release=True, two_button_chord=True, cycle_mark=True
+        ),
         zoom=1.5,
         show_ghost=True,
+        effective_numbers=True,
         pause_on_focus_loss=True,
     )
 
@@ -174,7 +177,10 @@ def test_store_change_updates_the_view_settings(tmp_path: Path) -> None:
     store = SettingsStore(tmp_path / "settings.json")
     assert store.change(zoom=1.3)
     assert store.change(show_ghost=True)
-    assert store.settings == replace(Settings(), zoom=1.3, show_ghost=True)
+    assert store.change(effective_numbers=True)
+    assert store.settings == replace(
+        Settings(), zoom=1.3, show_ghost=True, effective_numbers=True
+    )
     assert SettingsStore(store.path).settings == store.settings
 
 

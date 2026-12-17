@@ -519,3 +519,14 @@ def test_mean_efficiency_counts_unassisted_wins_by_mode() -> None:
     half = replace(slower, summary=replace(slower.summary, efficiency=0.5))
     means = mean_efficiencies([fast, half, *others])
     assert means == {BEGINNER.key: 0.75, drill.key: 1.0}
+
+
+def test_safe_marks_change_no_metric() -> None:
+    noted = (
+        Move(MoveKind.MARK, 2, (2,), (), None, 0.5),
+        *MOVES,
+        Move(MoveKind.UNMARK, 2, (2,), (), None, 99.0),
+    )
+    assert summarize(noted, BOARD.mines, Outcome.WON) == summarize(
+        MOVES, BOARD.mines, Outcome.WON
+    )

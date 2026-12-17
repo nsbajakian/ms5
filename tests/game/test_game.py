@@ -167,3 +167,55 @@ def test_following_hints_alone_wins(level: Level) -> None:
         while not game.finished:
             assert game.auto_step(1.0).step is not None
         assert game.status is GameStatus.WON
+
+
+def test_marks_are_a_third_state_that_excludes_flags() -> None:
+    game = new_game()
+    assert game.toggle_mark(1, 0.0)
+    assert game.marks == {1}
+    assert game.toggle_flag(1, 1.0)  # flagging takes the mark away
+    assert game.marks == frozenset() and game.flags == {1}
+    assert game.toggle_mark(1, 2.0)  # marking takes the flag away
+    assert game.marks == {1} and game.flags == frozenset()
+    assert game.mines_left == 2
+    assert not game.toggle_mark(1, 3.0)
+    assert [m.kind.value for m in game.moves] == [
+        "mark",
+        "unmark",
+        "flag",
+        "unflag",
+        "mark",
+        "unmark",
+    ]
+    assert all(m.opened == () and m.targets == (m.cell,) for m in game.moves)
+    assert [m.at for m in game.moves] == [0.0] * 6  # before the first click
+
+
+def test_cycle_goes_hidden_flag_mark_hidden() -> None:
+    game = new_game()
+    game.cycle(1, 0.0)
+    assert game.flags == {1} and not game.marks
+    game.cycle(1, 0.0)
+    assert game.marks == {1} and not game.flags
+    game.cycle(1, 0.0)
+    assert not game.marks and not game.flags
+
+
+def test_marks_cascade_away_and_blocked_when_open() -> None:
+    game = new_game()
+    game.toggle_mark(7, 0.0)
+    game.reveal(8, 1.0)  # the cascade opens the marked cell
+    assert game.marks == frozenset()
+    assert not game.toggle_mark(7, 2.0)  # already open
+    game.cycle(7, 2.0)
+    assert game.moves[-1].kind.value == "reveal"
+
+
+def test_chord_opens_a_marked_neighbor_and_clears_its_mark() -> None:
+    game = new_game()
+    game.reveal(7, 0.0)
+    game.toggle_flag(0, 0.0)
+    game.toggle_mark(1, 0.0)
+    assert game.mines_left == 1  # marks never touch the counter
+    assert game.chord(3, 1.0) == frozenset({1})
+    assert game.marks == frozenset()
