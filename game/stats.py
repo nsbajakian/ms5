@@ -366,6 +366,7 @@ class StatsRecorder:
         self._level: Level | None = None
         self._mode: Mode | None = None
         self._assists: set[AssistKind] = set()
+        self._misclick = False
         self._done = False
         # Personal bests, read from the history when first needed.
         self.bests = BestBook(self.history.records)
@@ -460,6 +461,7 @@ class StatsRecorder:
         self._game, self._level, self._mode = game, level, mode
         self._assists = set(assists) | ({AssistKind.LOADED} if assisted else set())
         self._done = False
+        self._misclick = False
         return previous
 
     @property
@@ -502,6 +504,13 @@ class StatsRecorder:
         return self._append(
             mode, level, Outcome.ABANDONED, seconds, frozenset(assists), board, moves
         )
+
+    def mark_misclick(self) -> None:
+        """Note that the current game's losing move was a misclick.
+
+        Only a loss recorded after this keeps the mark.
+        """
+        self._misclick = True
 
     def mark_assisted(self, kind: AssistKind) -> None:
         """Note that an assist was used in the current game.
@@ -590,7 +599,14 @@ class StatsRecorder:
             )
             moves = game.moves
         return self._append(
-            mode, self._level, outcome, seconds, frozenset(self._assists), board, moves
+            mode,
+            self._level,
+            outcome,
+            seconds,
+            frozenset(self._assists),
+            board,
+            moves,
+            misclick=self._misclick,
         )
 
     def _append(
@@ -602,6 +618,7 @@ class StatsRecorder:
         assists: frozenset[AssistKind],
         board: BoardRecord | None,
         moves: Sequence[Move] | None,
+        misclick: bool = False,
     ) -> Recorded:
         record = GameRecord.new(
             mode=mode,
@@ -612,6 +629,7 @@ class StatsRecorder:
             ended=self._wall(),
             board=board,
             moves=moves,
+            misclick=misclick,
         )
         self.history.append(record)
         self.last_record = record

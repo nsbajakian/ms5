@@ -48,6 +48,7 @@ from .custom import VerifiedBoard
 from .game import Game, GameStatus, Hint
 from .history import Mode, ModeKind, describe_efficiency
 from .levels import level_for
+from .misclick import Misclick, edge_neighbors
 from .mode_records import describe_records
 from .overlays import FlagWarnings, flag_warnings
 from .practice import (
@@ -90,6 +91,10 @@ PAUSED = "Paused"
 START_HERE = "A custom board starts at its first click: open the marked cell."
 NO_CHORDING = "Chording is off in this game: open the cells one at a time."
 RESUMED = "Game resumed."
+MISCLICK_NOTED = (
+    "Kept as a misclick: the loss counts, but the losing move is not judged "
+    "as a missed deduction."
+)
 AUTOSAVE_UNREADABLE = "The autosaved game could not be read, so it was discarded."
 AUTOSAVE_FAILED = "The game could not be autosaved: {error}"
 LADDER: Final = "ladder"
@@ -198,6 +203,9 @@ class Session:
         self.confirm_risky = False
         # "Why not?": the next cell picked is asked about, not opened.
         self.asking = False
+        # A losing click that looks like a misclick, until the player
+        # says whether it was one; the loss is recorded after that.
+        self.misclick: Misclick | None = None
         # Assist > Warn on wrong flags: outline flags the view disproves.
         self.flag_check = False
         self._safe: tuple[tuple[Game, int], frozenset[int]] | None = None
@@ -492,13 +500,17 @@ class Session:
         state = game.knowledge()
         return why_not(state, cell), state
 
-    def open_cell(self, cell: int) -> bool:
+    def open_cell(self, cell: int, where: tuple[float, float] | None = None) -> bool:
         """Reveal a cell, or chord it when it is an opened number.
 
-        The first click generates the board as background work.
+        The first click generates the board as background work. A losing
+        click that looks like a misclick is kept in ``misclick``, and the
+        loss waits for ``answer_misclick`` before it is recorded.
 
         Args:
             cell: Cell id.
+            where: Where in the cell a mouse click landed, each
+                coordinate from 0 to 1; None for the keyboard.
 
         Returns:
             False when ignored because the session is busy or paused.
@@ -516,12 +528,51 @@ class Session:
                 self._say(NO_CHORDING)
                 return False
             game.chord(cell, now)
+            self._judge_loss(cell, frozenset())
         elif game.status is GameStatus.READY:
             # Errors (generation failing) surface when ``poll`` finishes.
             self._submit(partial(game.reveal, cell, now), GENERATING, Future.result)
         else:
+            safe = self._edge_safe(cell, where)
             game.reveal(cell, now)
+            self._judge_loss(cell, safe)
         return True
+
+    def _edge_safe(
+        self, cell: int, where: tuple[float, float] | None
+    ) -> frozenset[int]:
+        # The proven-safe neighbors a click about to hit a mine may have
+        # been meant for, from the view before the click.
+        game = self._game
+        board = game.board
+        if where is None or board is None or not board.is_mine(cell):
+            return frozenset()
+        near = edge_neighbors(game.grid, cell, where) - game.revealed.keys()
+        return near & self._proven_safe() if near else frozenset()
+
+    def _judge_loss(self, cell: int, safe: frozenset[int]) -> None:
+        game = self._game
+        if game.status is not GameStatus.LOST or self.stats.recorded:
+            return
+        moves = game.moves
+        gap = moves[-1].at - moves[-2].at if len(moves) > 1 else None
+        self.misclick = Misclick.find(game.grid, cell, safe, gap)
+
+    def answer_misclick(self, misclick: bool) -> None:
+        """Record the loss waiting on the misclick question.
+
+        Args:
+            misclick: The player's answer: True keeps the loss as a
+                misclick, so its losing move is not judged.
+        """
+        if self.misclick is None:
+            return
+        self.misclick = None
+        if misclick:
+            self.stats.mark_misclick()
+        self.update()
+        if misclick:
+            self._say(MISCLICK_NOTED)
 
     def flag_cell(self, cell: int) -> bool:
         """Toggle a flag, unless busy.
@@ -585,6 +636,8 @@ class Session:
         """
         if not self.can_undo:
             return False
+        # The loss is recorded first, so a pending misclick question ends.
+        self.answer_misclick(False)
         self.update()
         self.stats.mark_assisted(AssistKind.UNDO)
         self._game.undo(self._clock())
@@ -609,7 +662,12 @@ class Session:
         return True
 
     def update(self) -> None:
-        """Record the game if it just ended, noting a new best time."""
+        """Record the game if it just ended, noting a new best time.
+
+        A loss waiting on the misclick question is not recorded yet.
+        """
+        if self.misclick is not None:
+            return
         record = self.stats.update(self._clock())
         comparison = self.stats.last_comparison
         if record is not None and comparison is not None:
@@ -1075,6 +1133,7 @@ class Session:
 
         The generator's workers are shut down too.
         """
+        self.answer_misclick(False)
         self.autosave(force=True)
         self.skills.close()
         self._executor.shutdown(wait=False, cancel_futures=True)
@@ -1110,6 +1169,8 @@ class Session:
         # ``level`` and ``mode`` are both None for boards that are not
         # recorded (a loaded drill or rung). The game being left was recorded (or
         # was not worth recording), so its autosave goes.
+        # A loss still waiting on the misclick question is recorded first.
+        self.answer_misclick(False)
         now = self._now()
         self._paused_at = None
         self.stats.start(

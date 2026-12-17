@@ -37,6 +37,7 @@ RECORD_COLUMNS: Final = (
     "Fewest clicks",
     "Best efficiency",
     "No-flag wins (best/now)",
+    "Misclicks",
 )
 
 
@@ -52,6 +53,7 @@ class ModeRecords:
     best_efficiency: float | None = None
     flagless_run: int = 0
     best_flagless_run: int = 0
+    misclicks: int = 0
 
     def add(self, record: GameRecord) -> tuple[str, ...]:
         """Count one unassisted game.
@@ -69,6 +71,7 @@ class ModeRecords:
         known = summary.clicks > 0
         if record.outcome is not Outcome.WON:
             self.flagless_run = 0
+            self.misclicks += record.misclick
             return ()
         self.won += 1
         if self.best_time is None or record.seconds < self.best_time:
@@ -113,6 +116,7 @@ class ModeRecords:
             "-" if clicks is None else str(clicks),
             "-" if ratio is None else f"{ratio:.0%}",
             f"{self.best_flagless_run}/{self.flagless_run}",
+            str(self.misclicks),
         )
 
 

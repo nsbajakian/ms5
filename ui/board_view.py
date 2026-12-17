@@ -136,6 +136,27 @@ class BoardView:
         column, row = x // self.cell_size, y // self.cell_size
         return grid.cell(column, row) if grid.contains(column, row) else None
 
+    def where_in(self, x: int, y: int, cell: int, grid: Grid) -> tuple[float, float]:
+        """Say where in a cell a canvas position is.
+
+        Args:
+            x: Canvas x in pixels.
+            y: Canvas y in pixels.
+            cell: The cell.
+            grid: Board geometry.
+
+        Returns:
+            Each coordinate from 0 (left or top edge) to 1 (right or
+            bottom), clamped for a position outside the cell.
+        """
+        column, row = grid.coords(cell)
+        size = self.cell_size
+
+        def share(pixel: int, start: int) -> float:
+            return min(1.0, max(0.0, (pixel - start * size) / size))
+
+        return share(x, column), share(y, row)
+
     def draw(
         self,
         game: BoardState,

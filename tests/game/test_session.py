@@ -22,12 +22,13 @@ from game import (
     status_line,
 )
 from game.assists import AssistKind
-from game.history import Mode
+from game.history import Mode, Outcome
 from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
     LADDER,
     LOADING,
+    MISCLICK_NOTED,
     NO_BOARD_YET,
     NO_HINT,
     NO_RECOMMENDATION,
@@ -249,7 +250,9 @@ def test_a_loss_records_no_notice(tmp_path: Path) -> None:
     board = game.board
     assert board is not None
     mine = next(c for c in game.grid.cells() if board.is_mine(c))
+    h.clock.now += 1.0  # not so soon that it looks like a misclick
     h.session.open_cell(mine)
+    assert h.session.misclick is None
     h.session.update()
     assert game.status is GameStatus.LOST
     assert h.session.notice == ""
@@ -941,3 +944,112 @@ def test_the_flag_check_is_off_by_default_and_skips_busy_and_finished(
     assert h2.session.flag_warnings() is None
     h2.executor.run()
     h2.session.poll()
+
+
+def _edge_mine(h: Harness) -> tuple[int, tuple[float, float]]:
+    # A mine next to a hidden cell the view proves safe, and a point
+    # near the mine's edge toward that cell.
+    game = h.session.game
+    board = game.board
+    assert board is not None
+    safe = proven_safe(game) - game.revealed.keys()
+    grid = game.grid
+    for cell in sorted(safe):
+        for mine in grid.neighbors(cell):
+            if board.is_mine(mine) and mine not in game.flags:
+                (sx, sy), (mx, my) = grid.coords(cell), grid.coords(mine)
+                return mine, (0.5 + 0.45 * (sx - mx), 0.5 + 0.45 * (sy - my))
+    raise AssertionError("no mine beside a proven-safe cell")
+
+
+def test_a_click_at_the_edge_of_a_safe_cell_asks_about_a_misclick(
+    tmp_path: Path,
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, where = _edge_mine(h)
+    h.clock.now += 5.0
+    assert session.open_cell(mine, where)
+    misclick = session.misclick
+    assert misclick is not None and misclick.safe and misclick.gap is None
+    assert "edge of" in misclick.question()
+    session.update()
+    assert not session.stats.recorded
+    session.answer_misclick(True)
+    assert session.misclick is None
+    record = session.stats.last_record
+    assert record is not None and record.misclick
+    assert h.said[-1] == MISCLICK_NOTED
+    assert session.stats.stats.level(Level.BEGINNER).lost == 1
+    session.answer_misclick(True)  # nothing is waiting: no change
+    assert session.stats.stats.level(Level.BEGINNER).lost == 1
+
+
+def test_a_click_near_the_center_is_no_misclick(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    mine, _ = _edge_mine(h)
+    h.clock.now += 5.0
+    assert h.session.open_cell(mine, (0.5, 0.5))
+    assert h.session.misclick is None
+
+
+def test_a_fast_losing_click_asks_and_no_keeps_a_plain_loss(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, _ = _edge_mine(h)
+    h.clock.now += 0.05
+    assert session.open_cell(mine)
+    misclick = session.misclick
+    assert misclick is not None and not misclick.safe and misclick.gap is not None
+    session.answer_misclick(False)
+    record = session.stats.last_record
+    assert record is not None and not record.misclick
+
+
+def test_a_losing_chord_can_look_like_a_misclick(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    game = session.game
+    board = game.board
+    assert board is not None
+    # Flag a safe neighbor of a number beside a mine, then chord it.
+    number = next(
+        c
+        for c in sorted(game.revealed)
+        if game.revealed[c] == 1
+        and any(
+            n not in game.revealed and not board.is_mine(n)
+            for n in game.grid.neighbors(c)
+        )
+    )
+    wrong = next(
+        n
+        for n in game.grid.neighbors(number)
+        if n not in game.revealed and not board.is_mine(n)
+    )
+    session.flag_cell(wrong)
+    assert session.open_cell(number)
+    assert game.status is GameStatus.LOST
+    assert session.misclick is not None and not session.misclick.safe
+
+
+@pytest.mark.parametrize("leave", ["new_game", "undo", "close"])
+def test_leaving_a_pending_misclick_records_a_plain_loss(
+    tmp_path: Path, leave: str
+) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    session = h.session
+    mine, _ = _edge_mine(h)
+    assert session.open_cell(mine)
+    assert session.misclick is not None
+    record_count = len(list(session.stats.history.records()))
+    getattr(session, leave)()
+    assert session.misclick is None
+    records = list(session.stats.history.records())
+    assert len(records) == record_count + 1
+    assert records[-1].outcome is Outcome.LOST and not records[-1].misclick

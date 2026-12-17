@@ -62,7 +62,7 @@ def test_wins_set_the_records_and_beating_them_is_news() -> None:
     entry = ModeRecords("Beginner")
     # The first win sets every record, but there is nothing to beat.
     assert entry.add(game(clicks=20, efficiency=0.8, seconds=40)) == ()
-    assert entry.row() == ("Beginner", "1/1", "40.0 s", "20", "80%", "1/1")
+    assert entry.row() == ("Beginner", "1/1", "40.0 s", "20", "80%", "1/1", "0")
     assert entry.add(game(clicks=15, efficiency=0.9, seconds=50)) == (
         "fewest clicks 15 (was 20)",
         "best efficiency 90% (was 80%)",
@@ -73,7 +73,7 @@ def test_wins_set_the_records_and_beating_them_is_news() -> None:
     assert entry.add(game(clicks=30, efficiency=0.5, seconds=20)) == (
         "3 wins in a row without flags",
     )
-    assert entry.row() == ("Beginner", "3/3", "20.0 s", "15", "90%", "3/3")
+    assert entry.row() == ("Beginner", "3/3", "20.0 s", "15", "90%", "3/3", "0")
     assert len(entry.row()) == len(RECORD_COLUMNS)
 
 
@@ -93,12 +93,12 @@ def test_unknown_summaries_set_no_click_records() -> None:
     entry.add(game())
     # A win without a known summary ends the run and sets no records.
     assert entry.add(game(clicks=0, efficiency=None)) == ()
-    assert entry.row() == ("Beginner", "2/2", "30.0 s", "20", "80%", "1/0")
+    assert entry.row() == ("Beginner", "2/2", "30.0 s", "20", "80%", "1/0", "0")
     # Efficiency is unknown in records from before it was kept.
     fresh = ModeRecords("Expert")
     assert fresh.add(game(efficiency=None)) == ()
     assert fresh.row()[3:5] == ("20", "-")
-    assert ModeRecords("Empty").row() == ("Empty", "0/0", "-", "-", "-", "0/0")
+    assert ModeRecords("Empty").row() == ("Empty", "0/0", "-", "-", "-", "0/0", "0")
 
 
 def test_the_book_reads_the_history_once_and_skips_assisted_games() -> None:
@@ -160,3 +160,10 @@ def test_the_recorder_keeps_the_book_and_reset_clears_it(tmp_path: Path) -> None
     recorder.reset()
     assert recorder.last_records == ()
     assert recorder.records.rows() == []
+
+
+def test_misclicks_are_counted_per_mode() -> None:
+    entry = ModeRecords("Beginner")
+    entry.add(replace(game(Outcome.LOST), misclick=True))
+    entry.add(game(Outcome.LOST))
+    assert entry.row()[-1] == "1"

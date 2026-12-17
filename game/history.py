@@ -301,6 +301,8 @@ class GameRecord:
     ``board`` and ``moves`` are both present (a full record) or both
     None (a pruned one). ``analysis`` is for results worked out later,
     such as per-rule replay results; the history never reads it.
+    ``misclick`` marks a loss the player said was a slip of the hand:
+    its losing move is not judged (see ``judged_moves``).
     """
 
     id: str
@@ -315,6 +317,7 @@ class GameRecord:
     moves: tuple[Move, ...] | None
     summary: Summary
     analysis: Mapping[str, Any] | None = None
+    misclick: bool = False
 
     def __post_init__(self) -> None:
         """Check the record is full or pruned.
@@ -340,6 +343,7 @@ class GameRecord:
         ended: float,
         board: BoardRecord | None,
         moves: Sequence[Move] | None,
+        misclick: bool = False,
     ) -> GameRecord:
         """Create a record for a game that just ended.
 
@@ -352,6 +356,8 @@ class GameRecord:
             ended: Wall-clock end time (epoch seconds).
             board: The board, or None for a pruned record.
             moves: The timed moves, or None for a pruned record.
+            misclick: The player said the losing move was a misclick;
+                only a loss keeps it.
 
         Returns:
             The record, with a new id and its summary.
@@ -375,6 +381,7 @@ class GameRecord:
             summary=Summary()
             if moves is None
             else summarize(moves, mines, outcome, minimum),
+            misclick=misclick and outcome is Outcome.LOST,
         )
 
     @property
@@ -385,6 +392,18 @@ class GameRecord:
             True when any assist was used.
         """
         return bool(self.assists)
+
+    @property
+    def judged_moves(self) -> tuple[Move, ...] | None:
+        """Return the moves a replay judges as the player's reasoning.
+
+        Returns:
+            The moves, without the losing one when it was a misclick;
+            None for a pruned record.
+        """
+        if self.moves is None or not self.misclick:
+            return self.moves
+        return self.moves[:-1]
 
     @property
     def full(self) -> bool:
@@ -433,7 +452,7 @@ class GameRecord:
             else [move_to_json(m) for m in self.moves],
             "summary": asdict(self.summary),
             "analysis": self.analysis,
-        }
+        } | ({"misclick": True} if self.misclick else {})
 
     @classmethod
     def from_json(cls, data: Any) -> GameRecord:
@@ -473,6 +492,9 @@ class GameRecord:
         analysis = data["analysis"]
         if analysis is not None and not isinstance(analysis, dict):
             raise ValueError("analysis must be a mapping or null")
+        misclick = data.get("misclick", False)
+        if type(misclick) is not bool:
+            raise ValueError("A record's misclick must be true or false")
         times = (data["started"], data["ended"], data["seconds"])
         if any(type(t) not in (int, float) for t in times):
             raise ValueError("A record's times must be numbers")
@@ -489,6 +511,7 @@ class GameRecord:
             moves=moves,
             summary=Summary.from_json(data["summary"]),
             analysis=analysis,
+            misclick=misclick,
         )
 
 
