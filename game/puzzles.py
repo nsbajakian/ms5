@@ -315,31 +315,48 @@ def quiz_dealer(
     Returns:
         A dealer; it gives None when no board could be generated.
     """
-    preset = PRESETS[level]
     making = generator or Generator()
     title = f"{level.value.capitalize()} quiz"
 
     def deal(_canceled: Canceled) -> Puzzle | None:
-        for _ in range(QUIZ_BOARDS):
-            seed = seeds()
-            rng = random.Random(seed)
-            request = GenerationRequest(
-                preset.width,
-                preset.height,
-                preset.mines,
-                rng.randrange(preset.width * preset.height),
-                preset.difficulty,
-                OpeningPolicy.OPENING,
-                seed=seed,
-            )
-            try:
-                generated = making.generate(request)
-            except GenerationFailed:
-                continue
-            return quiz_puzzle(generated, rng, title)
-        return None
+        fresh = fresh_board(level, seeds, making)
+        return None if fresh is None else quiz_puzzle(*fresh, title)
 
     return deal
+
+
+def fresh_board(
+    level: Level, seeds: Callable[[], int], generator: Generator
+) -> tuple[GeneratedBoard, random.Random] | None:
+    """Generate a board of a level, trying up to ``QUIZ_BOARDS`` seeds.
+
+    Args:
+        level: The level's size, mines and difficulty.
+        seeds: Seeds for the boards.
+        generator: Generator to use.
+
+    Returns:
+        The board and the random source its seed started (which chose
+        the first click), or None when every try failed.
+    """
+    preset = PRESETS[level]
+    for _ in range(QUIZ_BOARDS):
+        seed = seeds()
+        rng = random.Random(seed)
+        request = GenerationRequest(
+            preset.width,
+            preset.height,
+            preset.mines,
+            rng.randrange(preset.width * preset.height),
+            preset.difficulty,
+            OpeningPolicy.OPENING,
+            seed=seed,
+        )
+        try:
+            return generator.generate(request), rng
+        except GenerationFailed:
+            continue
+    return None
 
 
 def find_dealer(

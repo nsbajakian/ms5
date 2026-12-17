@@ -46,8 +46,8 @@ decisions are in `overall_plan.md`.
   30–80, large more.
 
 ## Status (2026-12-17)
-- Waves A and B (Phases 1 to 6) are merged into `feature/learning`; CI
-  and smoke pass there. Wave C is next.
+- Waves A and B (Phases 1 to 6) and Phases 7 and 8 of Wave C are merged
+  into `feature/learning`; CI and smoke pass there. Phase 9 is next.
 - No subagents for now (usage limit): this session does Waves C and D
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
@@ -64,6 +64,17 @@ decisions are in `overall_plan.md`.
     since that game was already recorded.
   - A resumed game whose board no longer verifies is recorded as
     abandoned, as if the offer had been declined.
+- Phase 8 (probability training) is done on `feature/phase-8` and
+  merged into `feature/learning`. Choices made there:
+  - Training > Probability training… deals from fresh boards of a level
+    chosen in the window, like the quiz. The exact chance is computed
+    after the solver decides what it can, so Expert and Master positions
+    stay within the probability engine's region cap.
+  - Within 10 points of the truth counts as correct in the practice
+    log. Probability attempts are not put on the review schedule.
+  - The calibration chart opens from the window's Calibration button,
+    not from the history's charts window, since it reads the practice
+    log. Both draw through `ui/chart_canvas.py`.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
@@ -127,7 +138,7 @@ decisions are in `overall_plan.md`.
   - **48:** autosave after each move and on quit, written atomically.
     On start, offer to resume. Declining records the game as abandoned.
     It works for levels, drills, rungs and custom games.
-- **Phase 8, probability training, by a Sonnet subagent (medium, medium).**
+- **Phase 8, probability training, by a Sonnet subagent (medium, medium).** Done.
   - **22:** a position and a cell that can't be decided. You set your
     estimate of its mine chance with a slider, then see the exact value.
     Scored by the error. A calibration chart (your estimates against

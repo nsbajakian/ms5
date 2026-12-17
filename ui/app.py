@@ -40,6 +40,7 @@ from game import (
     settings_path,
 )
 from game.autosave import autosave_path
+from game.estimation import EstimateRunner, estimate_dealer
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
 from game.review import review_runner
@@ -55,6 +56,7 @@ from .files import ask_export_path, ask_open_path, ask_save_path
 from .ghost_strip import GhostStrip
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .preferences_window import PreferencesWindow
+from .probability_window import ProbabilityWindow
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
 from .puzzle_window import PuzzleWindow
@@ -122,6 +124,7 @@ LADDER_LABEL = "Climb the ladder"
 FIND_LABEL = "Find the move…"
 QUIZ_LABEL = "Flash quiz…"
 REVIEW_LABEL = "Review due puzzles…"
+ESTIMATE_LABEL = "Probability training…"
 SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 RESUME_QUESTION = "{offer}\n\nResume it? If you do not, it is recorded as abandoned."
@@ -189,6 +192,7 @@ class App:
             self.session.stats.history.directory
         )
         self.puzzle_windows: list[PuzzleWindow] = []
+        self.probability_windows: list[ProbabilityWindow] = []
         # The game last drawn: a different one resets the view.
         self._shown: Game | None = None
         self._polling = False
@@ -425,6 +429,7 @@ class App:
             SEPARATOR,
             MenuEntry(FIND_LABEL, self.show_find),
             MenuEntry(QUIZ_LABEL, self.show_quiz),
+            MenuEntry(ESTIMATE_LABEL, self.show_estimates),
             MenuEntry(REVIEW_LABEL, self.show_review),
         ]
         return [
@@ -679,6 +684,28 @@ class App:
             The window.
         """
         return self._open_puzzles(None, self._review_runner)
+
+    def _estimate_runner(self, level: Level) -> EstimateRunner:
+        return EstimateRunner(estimate_dealer(level), self.practice)
+
+    def show_estimates(self) -> ProbabilityWindow:
+        """Open probability training at the current level.
+
+        Returns:
+            The window.
+        """
+        window = ProbabilityWindow(
+            self.root,
+            self.theme,
+            self._estimate_runner,
+            self.practice.attempts,
+            self.board_view.cell_size,
+            self.session.level,
+        )
+        self.probability_windows = [
+            w for w in self.probability_windows if w.window.winfo_exists()
+        ] + [window]
+        return window
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
@@ -1180,6 +1207,8 @@ class App:
         self._closed = True
         for window in self.puzzle_windows:
             window.runner.close()
+        for estimates in self.probability_windows:
+            estimates.runner.close()
         self.session.close()
         self.root.destroy()
 

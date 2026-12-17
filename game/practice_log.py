@@ -1,6 +1,6 @@
 """The practice log: every attempt at a position, kept like the history.
 
-Puzzles (find the move, the flash quiz, and later probability training,
+Puzzles (find the move, the flash quiz, probability training, and later
 lessons and reviews) are not games, so they stay out of the game history
 and never touch the statistics, bests or the ladder. Each attempt is one
 ``Attempt``: which puzzle it was (``kind`` and ``key``), the position,
@@ -42,6 +42,7 @@ class PuzzleKind(StrEnum):
 
     FIND = "find"
     QUIZ = "quiz"
+    PROBABILITY = "probability"
 
 
 @dataclass(frozen=True, slots=True)
