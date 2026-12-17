@@ -31,6 +31,7 @@ MOUSE_OPTIONS = (
     ("open_on_release", "Open on release instead of on press"),
     ("two_button_chord", "Pressing both buttons chords (clicks then act on release)"),
     ("swap_buttons", "Swap the buttons: left flags, right opens"),
+    ("cycle_mark", "Right-click cycles through a safe mark"),
 )
 
 

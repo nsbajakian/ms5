@@ -562,9 +562,7 @@ class Session:
         if not self.flag_check or self.busy or game.status is not GameStatus.PLAYING:
             return None
         self.stats.mark_assisted(AssistKind.FLAG_CHECK)
-        return flag_warnings(
-            game.grid, game.revealed, game.flags, self._proven_safe()
-        )
+        return flag_warnings(game.grid, game.revealed, game.flags, self._proven_safe())
 
     def auto_step(self) -> Hint | None:
         """Play the next deduction and tell the player about it.

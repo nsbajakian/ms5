@@ -395,7 +395,9 @@ def test_marking_a_provable_mine_is_a_bad_assumption() -> None:
     assert (item.verdict, item.risk, item.wrong_marks) == (Verdict.GUESS, 1, (0,))
     assert item.suggestion is None
     text = narrate(item, ONE_TWO_ONE.grid)
-    assert "A bad assumption: this cell was provably a mine. The mark was wrong." in text
+    assert (
+        "A bad assumption: this cell was provably a mine. The mark was wrong." in text
+    )
 
 
 def test_an_unprovable_mark_is_an_assumption() -> None:

@@ -8,6 +8,7 @@ from typing import Protocol
 
 from analysis import Explanation
 from board import Board, Grid
+from game import FlagWarnings
 from solver import ProbabilityResult, ProbabilityStatus
 
 from .scaling import BASE_CELL, number_font, small_font, symbol_font
@@ -17,12 +18,15 @@ from .theme import (
     HIGHLIGHT_SAFE,
     HIGHLIGHT_SOURCE,
     NUMBER_COLORS,
+    WARN_FLAG,
+    WARN_NUMBER,
     Theme,
     risk_color,
 )
 
 CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
+WARNING_TAG = "warning"
 CURSOR_COLOR = "#8C929A"
 
 # A cell's appearance: fill, text, text color, font.
@@ -52,12 +56,23 @@ class BoardState(Protocol):
         """Return the flagged cells."""
 
     @property
+    def marks(self) -> frozenset[int]:
+        """Return the cells marked as safe."""
+
+    @property
     def exploded(self) -> int | None:
         """Return the mine that ended the game, if any."""
 
     @property
     def finished(self) -> bool:
         """Report whether the game is over, so mines are shown."""
+
+
+def _number_color(value: int, theme: Theme) -> str:
+    # Effective numbers: below zero is too many flags, zero is done.
+    if value < 0:
+        return theme.warning
+    return NUMBER_COLORS[value] if value else theme.text
 
 
 class BoardView:
@@ -122,6 +137,8 @@ class BoardView:
         highlight: Explanation | None,
         cursor: int | None = None,
         fills: Mapping[int, str] | None = None,
+        numbers: Mapping[int, int] | None = None,
+        warnings: FlagWarnings | None = None,
     ) -> None:
         """Bring the canvas up to date, then redraw the highlight and cursor.
 
@@ -136,11 +153,16 @@ class BoardView:
             cursor: Keyboard cursor's cell, or None while hidden.
             fills: Fill colors that replace the opened color for some
                 opened cells, such as a replay's heatmap.
+            numbers: Numbers to show instead of the clues of some opened
+                cells, such as the effective numbers.
+            warnings: Flags and numbers to outline as wrong, if any.
         """
         if game is not self._game or len(self._items) != game.grid.size:
             self._rebuild(game)
         canvas = self.canvas
-        for cell, look in enumerate(self._looks(game, odds, fills or {})):
+        for cell, look in enumerate(
+            self._looks(game, odds, fills or {}, numbers or {})
+        ):
             if look == self._shown[cell]:
                 continue
             fill, text, color, font = look
@@ -151,6 +173,9 @@ class BoardView:
         canvas.delete(HIGHLIGHT_TAG)
         if highlight is not None:
             self.draw_highlight(highlight, game.grid)
+        canvas.delete(WARNING_TAG)
+        if warnings is not None:
+            self.draw_warnings(warnings, game.grid)
         self.draw_cursor(cursor, game.grid)
 
     def _rebuild(self, game: BoardState) -> None:
@@ -175,6 +200,7 @@ class BoardView:
         game: BoardState,
         odds: ProbabilityResult | None,
         fills: Mapping[int, str],
+        numbers: Mapping[int, int],
     ) -> list[_Look]:
         theme, size = self.theme, self.cell_size
         clue_font, odds_font, symbol = (
@@ -186,6 +212,7 @@ class BoardView:
         show_mines = game.finished and board is not None
         exact = odds is not None and odds.status is ProbabilityStatus.EXACT
         revealed, flags, exploded = game.revealed, game.flags, game.exploded
+        marks = game.marks
         looks: list[_Look] = []
         for cell in game.grid.cells():
             opened = cell in revealed
@@ -198,6 +225,11 @@ class BoardView:
                 text, color, font = "⚑", theme.flag, symbol
             elif show_mines and board is not None and board.is_mine(cell):
                 text, font = "●", symbol
+            elif cell in marks:
+                text, color, font = "✓", theme.mark, symbol
+            elif cell in numbers:
+                shown = numbers[cell]
+                text, color = str(shown), _number_color(shown, theme)
             elif opened and revealed[cell]:
                 clue = revealed[cell]
                 text, color = str(clue), NUMBER_COLORS[clue]
@@ -206,6 +238,31 @@ class BoardView:
                 text, color, font = f"{round(p * 100)}", risk_color(p), odds_font
             looks.append((fill, text, color, font))
         return looks
+
+    def draw_warnings(self, warnings: FlagWarnings, grid: Grid) -> None:
+        """Outline the flags and numbers the flag check found wrong.
+
+        Args:
+            warnings: What the check found.
+            grid: Board geometry.
+        """
+        size = self.cell_size
+        layers = (
+            (warnings.over_flagged, WARN_NUMBER),
+            (warnings.wrong_flags, WARN_FLAG),
+        )
+        for cells, (color, width) in layers:
+            for cell in cells:
+                x, y = grid.coords(cell)
+                self.canvas.create_rectangle(
+                    x * size + 2,
+                    y * size + 2,
+                    (x + 1) * size - 2,
+                    (y + 1) * size - 2,
+                    outline=color,
+                    width=width,
+                    tags=(WARNING_TAG,),
+                )
 
     def draw_cursor(self, cell: int | None, grid: Grid) -> None:
         """Outline the keyboard cursor's cell, replacing any earlier outline.

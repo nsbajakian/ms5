@@ -32,6 +32,7 @@ from game import (
     Settings,
     SettingsStore,
     StatsRecorder,
+    effective_numbers,
     export_history,
     goals_path,
     key_from_event,
@@ -103,7 +104,9 @@ ACCELERATED = (
     (VIEW_MENU, ZOOM_RESET_LABEL, Action.ZOOM_RESET),
 )
 GHOST_LABEL = "Ghost of best run"
+EFFECTIVE_LABEL = "Effective numbers"
 CONFIRM_LABEL = "Confirm risky clicks"
+FLAG_CHECK_LABEL = "Warn on wrong flags"
 SITTING_LABEL = "Sitting summary…"
 CHARTS_LABEL = "Charts…"
 TRAINING_MENU = "Training"
@@ -205,6 +208,10 @@ class App:
         self.confirm_risky = tk.BooleanVar(value=False)
         # View: race the best run of the level (not an assist).
         self.show_ghost = tk.BooleanVar(value=settings.show_ghost)
+        # View: each number minus its adjacent flags (not an assist).
+        self.show_effective = tk.BooleanVar(value=settings.effective_numbers)
+        # Assist: outline flags the opened numbers disprove; not saved.
+        self.warn_flags = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
@@ -344,6 +351,7 @@ class App:
                 variable=self.show_probability,
             ),
             MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
+            MenuEntry(FLAG_CHECK_LABEL, self.draw, variable=self.warn_flags),
             SEPARATOR,
             MenuEntry(HINT_LABEL, self.show_hint, self._key(Action.HINT)),
             MenuEntry(AUTO_STEP_LABEL, self.auto_step, self._key(Action.AUTO_STEP)),
@@ -361,6 +369,9 @@ class App:
             MenuEntry(ZOOM_RESET_LABEL, self.reset_zoom, self._key(Action.ZOOM_RESET)),
             SEPARATOR,
             MenuEntry(GHOST_LABEL, self._ghost_changed, variable=self.show_ghost),
+            MenuEntry(
+                EFFECTIVE_LABEL, self._effective_changed, variable=self.show_effective
+            ),
         ]
         training = [
             MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
@@ -398,6 +409,7 @@ class App:
             Action.AUTO_PLAY: self.toggle_autoplay,
             Action.OPEN_CELL: self.activate_cursor,
             Action.FLAG_CELL: self.flag_cursor,
+            Action.MARK_CELL: self.mark_cursor,
             Action.ZOOM_IN: self.zoom_in,
             Action.ZOOM_OUT: self.zoom_out,
             Action.ZOOM_RESET: self.reset_zoom,
@@ -660,6 +672,11 @@ class App:
             self.say(SAVE_FAILED)
         self._show_status()
 
+    def _effective_changed(self) -> None:
+        if not self.settings_store.change(effective_numbers=self.show_effective.get()):
+            self.say(SAVE_FAILED)
+        self.draw(keep_highlight=True)
+
     def _toggle(self, variable: tk.BooleanVar) -> None:
         variable.set(not variable.get())
         self.draw()
@@ -810,6 +827,8 @@ class App:
             return
         if click.action is MouseAction.FLAG:
             self.flag_cell(click.cell)
+        elif click.action is MouseAction.CYCLE:
+            self.cycle_cell(click.cell)
         else:
             # Opening a number chords it, so a chord is an open.
             self.open_cell(click.cell)
@@ -862,6 +881,26 @@ class App:
         if self.session.flag_cell(cell):
             self.draw()
 
+    def mark_cell(self, cell: int) -> None:
+        """Toggle a safe mark, unless background work is pending.
+
+        Args:
+            cell: Cell id.
+        """
+        if self.session.mark_cell(cell):
+            self.draw()
+
+    def cycle_cell(self, cell: int) -> None:
+        """Step a cell through hidden, flag and safe mark.
+
+        Ignored while background work is pending.
+
+        Args:
+            cell: Cell id.
+        """
+        if self.session.cycle_cell(cell):
+            self.draw()
+
     def on_motion(self, event: tk.Event[tk.Canvas]) -> None:
         """Remember the cell under the pointer and hide the keyboard cursor.
 
@@ -902,6 +941,11 @@ class App:
         if self.keyboard.cell is not None:
             self.flag_cell(self.keyboard.cell)
 
+    def mark_cursor(self) -> None:
+        """Mark or unmark the cell under the keyboard cursor as safe."""
+        if self.keyboard.cell is not None:
+            self.mark_cell(self.keyboard.cell)
+
     def _hide_cursor(self) -> None:
         if self.keyboard.hide():
             self._draw_cursor()
@@ -937,8 +981,22 @@ class App:
             self.highlight = None
         self.session.overlay = self.show_probability.get()
         self.session.confirm_risky = self.confirm_risky.get()
+        self.session.flag_check = self.warn_flags.get()
         odds = self.session.probabilities()
-        self.board_view.draw(self.game, odds, self.highlight, self.keyboard.cell)
+        game = self.game
+        numbers = (
+            effective_numbers(game.grid, game.revealed, game.flags)
+            if self.show_effective.get()
+            else None
+        )
+        self.board_view.draw(
+            game,
+            odds,
+            self.highlight,
+            self.keyboard.cell,
+            numbers=numbers,
+            warnings=self.session.flag_warnings(),
+        )
         self.session.update()
         self._show_status()
         self._sync_menus()

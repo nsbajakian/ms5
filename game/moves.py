@@ -144,5 +144,7 @@ def move_from_json(data: Any, size: int) -> Move:
     if move.kind in NON_OPENING_KINDS and (
         len(targets) != 1 or opened or exploded is not None
     ):
-        raise ValueError("A saved flag, mark or undo must target one cell and open none")
+        raise ValueError(
+            "A saved flag, mark or undo must target one cell and open none"
+        )
     return move

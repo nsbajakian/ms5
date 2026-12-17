@@ -5,11 +5,10 @@ Updated: 2026-12-17
 Branch / worktree: phase-6-marks at /home/user/ms5-wt/phase-6
 
 ## Done
-- (nothing yet)
+- Steps 1-6 done (game layer, replay, bindings/mouse/settings, overlays, session, UI); tools/ci.py passes
 
 ## Current step
-Step 1: moves + Game marks (MARK/UNMARK), then replay/history/skills, then
-bindings/mouse/settings, session, UI, smoke, docs.
+Step 7: tools/ui_smoke.py, README, overall_plan.md; then smoke and final CI.
 
 ## Next
 1. Moves and Game marks (+ tests)

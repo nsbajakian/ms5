@@ -25,6 +25,11 @@ HIGHLIGHT_SOURCE = ("#6CA6FF", 2)
 HIGHLIGHT_SAFE = ("#6FCF7F", 3)
 HIGHLIGHT_MINE = ("#FF5C5C", 3)
 
+# Flag check: outline of a flag the numbers disprove, and of a number
+# with too many flags around it.
+WARN_FLAG = ("#FF5C5C", 3)
+WARN_NUMBER = ("#FF5C5C", 2)
+
 # Replay window: outline color per kind of move, and the arrow to the
 # move that should have been played.
 REPLAY_OPENING = "#6CA6FF"
@@ -47,6 +52,8 @@ class Theme:
     outline: str = "#333840"
     text: str = "#9DA2A9"
     flag: str = "#B0946A"
+    mark: str = "#6FA39C"
+    warning: str = "#E0705A"
     mine: str = "#B86A6A"
 
 
