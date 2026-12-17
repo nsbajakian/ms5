@@ -318,8 +318,9 @@ class Game:
     def resume_clock(self, paused_at: float, now: float) -> None:
         """Exclude the time between ``paused_at`` and ``now`` from play.
 
-        Used after loading a save: the clock is restored as of the moment
-        loading began, and regenerating the board must not count as play.
+        Used after loading a save (the clock is restored as of the moment
+        loading began, and regenerating the board must not count as play)
+        and when a paused game resumes.
 
         Args:
             paused_at: When the clock stopped counting.

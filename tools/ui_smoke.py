@@ -4,7 +4,8 @@ Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
 the proof window, save/load including error paths, statistics, undoing a
 loss, the replay analysis window, safe marks (by key and by the
-right-click cycle), effective numbers and the flag check. Prints each
+right-click cycle), effective numbers, the flag check, pause and the
+autosave with its offer to resume. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -50,6 +51,8 @@ class Smoke:
         self.wrong_flag = -1
         self.rung = 0
         self.puzzle: PuzzleWindow | None = None
+        self.autosaved = ""
+        self.questions: list[str] = []
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -1716,6 +1719,146 @@ def build_steps(smoke: Smoke) -> None:
             and not game.marks,
         )
 
+    def pause_checks() -> None:
+        from ui.app import GAME_MENU, PAUSE_LABEL
+        from ui.menus import DarkMenuBar, NativeMenuBar
+
+        game = app.game
+        autosave = smoke.workdir / "autosave.json"
+        smoke.check("a game in progress is autosaved", autosave.is_file())
+        button = app.status_bar.pause_button
+        smoke.check(
+            "Pause is offered during play",
+            bool(button.winfo_ismapped()) and button.cget("text") == "Pause",
+        )
+        opened = dict(game.revealed)
+        smoke.key("F3")
+        app.root.update()
+        smoke.check(
+            "the pause key hides the board and stops the clock",
+            app.session.paused
+            and len(app.canvas.find_all()) == 2
+            and "Paused" in app.status.get()
+            and button.cget("text") == "Resume"
+            and app.paused.get(),
+            app.status.get(),
+        )
+        cover = app.canvas.find_all()[-1]
+        smoke.check(
+            "the cover says how to resume",
+            "press F3 to resume" in smoke.item(cover, "text"),
+            smoke.item(cover, "text"),
+        )
+        hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+        smoke.key("f")  # cell actions are ignored while paused
+        smoke.click(hidden)
+        smoke.check(
+            "a click on the cover resumes and plays nothing",
+            not app.session.paused
+            and dict(game.revealed) == opened
+            and not game.flags
+            and len(app.canvas.find_all()) >= 2 * game.grid.size,
+        )
+        button.invoke()
+        paused = app.session.paused
+        button.invoke()
+        smoke.check(
+            "the Pause button pauses and resumes",
+            paused and not app.session.paused,
+        )
+        bar = app.menu_bar
+        if isinstance(bar, NativeMenuBar):
+            key = str(bar.menus[GAME_MENU].entrycget(PAUSE_LABEL, "accelerator"))
+        else:
+            assert isinstance(bar, DarkMenuBar)
+            key = bar.accelerators.get((GAME_MENU, PAUSE_LABEL), "")
+        smoke.check("Game > Pause shows its key", key == "F3", key)
+        app.paused.set(True)  # what the menu's check item does before calling
+        app.toggle_pause()
+        smoke.check("Game > Pause pauses", app.session.paused and app.paused.get())
+        app.toggle_pause()
+
+        def unmap(widget: tk.Misc) -> None:
+            app._on_unmap(cast("tk.Event[tk.Misc]", SimpleNamespace(widget=widget)))
+
+        # Auto-pause, from Preferences.
+        prefs = app.show_preferences()
+        prefs.pause_check.invoke()
+        smoke.check(
+            "the pause option is saved",
+            app.settings.pause_on_focus_loss,
+        )
+        unmap(app.canvas)
+        smoke.check("a child unmapping does not pause", not app.session.paused)
+        unmap(app.root)
+        smoke.check("minimizing pauses", app.session.paused)
+        app.toggle_pause()
+        app.root.focus_force()
+        app.root.update()
+        app._pause_if_away()
+        smoke.check("focus inside the app does not pause", not app.session.paused)
+        has_focus = app._has_focus
+        app._has_focus = lambda: False  # type: ignore[method-assign]
+        app._pause_if_away()
+        smoke.check("focus leaving the app pauses", app.session.paused)
+        app._has_focus = has_focus  # type: ignore[method-assign]
+        app.toggle_pause()
+        prefs.pause_check.invoke()
+        prefs.close()
+        smoke.check(
+            "the pause option is off again", not app.settings.pause_on_focus_loss
+        )
+        unmap(app.root)
+        smoke.check(
+            "with the option off, minimizing does not pause", not app.session.paused
+        )
+
+        # Offer the autosave back, as a new run would.
+        smoke.autosaved = autosave.read_text(encoding="utf-8")
+        smoke.snapshot = (dict(game.revealed), game.flags, "")
+        app.new_game()
+        smoke.check("a new game removes the autosave", not autosave.exists())
+        autosave.write_text(smoke.autosaved, encoding="utf-8")
+
+        def yes(question: str) -> bool:
+            smoke.questions.append(question)
+            return True
+
+        app.ask_resume = yes
+        app.offer_resume()
+
+    def resumed() -> None:
+        assert smoke.snapshot is not None
+        question = smoke.questions[-1] if smoke.questions else ""
+        smoke.check(
+            "the unfinished game is offered",
+            question.startswith("An unfinished Beginner game: ")
+            and "recorded as abandoned" in question,
+            question,
+        )
+        smoke.check(
+            "resuming restores the game, not as a loaded one",
+            dict(app.game.revealed) == smoke.snapshot[0]
+            and app.game.status.value == "playing"
+            and not app.session.stats.assists
+            and "Game resumed." in smoke.panel(),
+            smoke.panel(),
+        )
+        autosave = smoke.workdir / "autosave.json"
+        app.new_game()
+        records = len(list(app.session.stats.history.records()))
+        autosave.write_text(smoke.autosaved, encoding="utf-8")
+        app.ask_resume = lambda _question: False
+        app.offer_resume()
+        outcomes = [r.outcome.value for r in app.session.stats.history.records()]
+        smoke.check(
+            "declining records the game as abandoned",
+            len(outcomes) == records + 1
+            and outcomes[-1] == "abandoned"
+            and not autosave.exists(),
+            outcomes[-3:],
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -1766,6 +1909,10 @@ def build_steps(smoke: Smoke) -> None:
         keyboard_flag,
         marks_and_overlays,
         preferences,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        pause_checks,
+        resumed,
     ]
 
 

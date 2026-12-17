@@ -1,4 +1,4 @@
-"""The Preferences window: key bindings and mouse options.
+"""The Preferences window: key bindings, mouse options and pausing.
 
 Every change applies at once and is saved by the app. The window only
 shows the settings and passes input on: ``game.key_from_event`` names a
@@ -33,10 +33,11 @@ MOUSE_OPTIONS = (
     ("swap_buttons", "Swap the buttons: left flags, right opens"),
     ("cycle_mark", "Right-click cycles through a safe mark"),
 )
+PAUSE_OPTION = "Pause when the window loses focus or is minimized"
 
 
 class PreferencesWindow:
-    """Rebind keys, set the mouse options, and reset the keys."""
+    """Rebind keys, set the mouse and pause options, and reset the keys."""
 
     def __init__(
         self,
@@ -68,6 +69,7 @@ class PreferencesWindow:
         self.rows: dict[Action, tk.Button] = {}
         self.mouse_checks: dict[str, tk.Checkbutton] = {}
         self._mouse_vars: dict[str, tk.BooleanVar] = {}
+        self._pause_var = tk.BooleanVar(self.window)
         self._build(theme)
         self.window.bind("<Key>", self.on_key)
         self.window.protocol("WM_DELETE_WINDOW", self.close)
@@ -97,21 +99,15 @@ class PreferencesWindow:
         )
         for name, text in MOUSE_OPTIONS:
             variable = tk.BooleanVar(window)
-            check = tk.Checkbutton(
-                window,
-                text=text,
-                variable=variable,
-                command=self._mouse_changed,
-                bg=theme.background,
-                fg=theme.text,
-                selectcolor=theme.hidden,
-                activebackground=theme.background,
-                activeforeground=theme.text,
-                anchor="w",
-            )
-            check.pack(padx=12, anchor="w")
+            check = self._check(theme, text, variable, self._mouse_changed)
             self._mouse_vars[name] = variable
             self.mouse_checks[name] = check
+        self._label(window, theme, text="Pause", font=("TkDefaultFont", 12)).pack(
+            padx=12, pady=(12, 4), anchor="w"
+        )
+        self.pause_check = self._check(
+            theme, PAUSE_OPTION, self._pause_var, self._pause_changed
+        )
         self._label(window, theme, textvariable=self.message, wraplength=380).pack(
             padx=12, pady=(12, 4), anchor="w"
         )
@@ -124,6 +120,28 @@ class PreferencesWindow:
         self.close_button = tk.Button(buttons, text="Close", command=self.close)
         self.close_button.pack(side="left")
 
+    def _check(
+        self,
+        theme: Theme,
+        text: str,
+        variable: tk.BooleanVar,
+        command: Callable[[], None],
+    ) -> tk.Checkbutton:
+        check = tk.Checkbutton(
+            self.window,
+            text=text,
+            variable=variable,
+            command=command,
+            bg=theme.background,
+            fg=theme.text,
+            selectcolor=theme.hidden,
+            activebackground=theme.background,
+            activeforeground=theme.text,
+            anchor="w",
+        )
+        check.pack(padx=12, anchor="w")
+        return check
+
     def refresh(self) -> None:
         """Show the current settings."""
         settings = self._get()
@@ -135,6 +153,7 @@ class PreferencesWindow:
         mouse = settings.mouse
         for name, variable in self._mouse_vars.items():
             variable.set(getattr(mouse, name))
+        self._pause_var.set(settings.pause_on_focus_loss)
 
     def capture(self, action: Action) -> None:
         """Wait for the next key press, to bind it to an action.
@@ -194,6 +213,10 @@ class PreferencesWindow:
         )
         self._apply(replace(self._get(), mouse=options))
         self.message.set("Mouse options saved.")
+
+    def _pause_changed(self) -> None:
+        self._apply(replace(self._get(), pause_on_focus_loss=self._pause_var.get()))
+        self.message.set("Pause option saved.")
 
     def close(self) -> None:
         """Close the window."""

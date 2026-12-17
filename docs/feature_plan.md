@@ -52,6 +52,18 @@ decisions are in `overall_plan.md`.
   directly, one phase at a time, on its own branch per phase.
 - Phase 5: the Review menu entry has a fixed label (the menu bar cannot
   relabel entries), so it shows no due count.
+- Phase 7 (pause and autosave) is done on `feature/phase-7` and merged
+  into `feature/learning`. Choices made there:
+  - Pause is F3 (or the Pause key), the status bar's Pause button and
+    Game > Pause. Clicking the covered board resumes. One option,
+    Preferences > Pause, covers both losing the focus to another app
+    and minimizing; the app's own dialogs do not pause.
+  - The autosave is `autosave.json` next to the statistics. It is
+    written after each move, on pause and on quit, and removed once the
+    game is recorded. Practice after an undone loss is not autosaved,
+    since that game was already recorded.
+  - A resumed game whose board no longer verifies is recorded as
+    abandoned, as if the offer had been declined.
 
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base

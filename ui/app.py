@@ -39,6 +39,7 @@ from game import (
     mean_efficiencies,
     settings_path,
 )
+from game.autosave import autosave_path
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
 from game.review import review_runner
@@ -80,6 +81,7 @@ REPLAY_LABEL = "Replay analysis…"
 GAME_MENU = "Game"
 VIEW_MENU = "View"
 UNDO_LABEL = "Undo losing move"
+PAUSE_LABEL = "Pause"
 NEW_GAME_LABEL = "New Game"
 SAVE_LABEL = "Save…"
 OPEN_LABEL = "Open…"
@@ -96,6 +98,7 @@ ZOOM_RESET_LABEL = "Actual Size"
 ACCELERATED = (
     (GAME_MENU, NEW_GAME_LABEL, Action.NEW_GAME),
     (GAME_MENU, UNDO_LABEL, Action.UNDO),
+    (GAME_MENU, PAUSE_LABEL, Action.PAUSE),
     (GAME_MENU, SAVE_LABEL, Action.SAVE),
     (GAME_MENU, OPEN_LABEL, Action.OPEN_FILE),
     (ASSIST_MENU, PROBABILITY_LABEL, Action.PROBABILITY),
@@ -121,12 +124,21 @@ QUIZ_LABEL = "Flash quiz…"
 REVIEW_LABEL = "Review due puzzles…"
 SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
+RESUME_QUESTION = "{offer}\n\nResume it? If you do not, it is recorded as abandoned."
+PAUSED_COVER = "Paused\n\nClick the board or press {key} to resume."
 POLL_MS = 30
+# How long after losing the focus to look where it went: a dialog of the
+# app's own takes it first, and must not pause the game.
+FOCUS_CHECK_MS = 100
 TICK_MS = 200
 
 
 def _ask_risky(question: str) -> bool:
     return bool(messagebox.askyesno("Risky click", question))
+
+
+def _ask_resume(question: str) -> bool:
+    return bool(messagebox.askyesno("Unfinished game", question))
 
 
 class App:
@@ -137,6 +149,7 @@ class App:
         theme: Theme | None = None,
         stats_path: Path | None = None,
         dark_menu: bool | None = None,
+        ask_resume: Callable[[str], bool] = _ask_resume,
     ) -> None:
         """Build the window.
 
@@ -146,6 +159,9 @@ class App:
                 ``MS5_STATS``) if omitted.
             dark_menu: Use the dark custom menu bar instead of native
                 menus; by default only on Windows.
+            ask_resume: Asks whether to resume the game an earlier run
+                left unfinished; a dialog by default. It is asked once
+                the window is up.
         """
         self.theme = theme or Theme()
         enable_dpi_awareness()
@@ -159,9 +175,14 @@ class App:
         generator = Generator(workers=default_workers())
         generator.start(background=True)
         # The game flow and its background work; this class draws it.
+        recorder = StatsRecorder(stats_path)
         self.session = Session(
-            generator, StatsRecorder(stats_path), say=lambda text: self.say(text)
+            generator,
+            recorder,
+            say=lambda text: self.say(text),
+            autosave=autosave_path(recorder.path),
         )
+        self.ask_resume = ask_resume
         self.goals = GoalStore(goals_path(self.session.stats.path))
         # Puzzle attempts, kept beside the history; never in the statistics.
         self.practice: PracticeLog = practice_log_beside(
@@ -182,7 +203,9 @@ class App:
         self.preferences: PreferencesWindow | None = None
 
         # Packing order sets the layout: bar, board, explanation panel.
-        self.status_bar = StatusBar(self.root, self.theme, self.new_game, self.undo)
+        self.status_bar = StatusBar(
+            self.root, self.theme, self.new_game, self.undo, self.toggle_pause
+        )
         self.ghost_strip = GhostStrip(self.root, self.theme, self.status_bar.frame)
         self.board_view = BoardView(
             self.root, self.theme, cell_size(self.dpi, self.zoom_index)
@@ -205,7 +228,9 @@ class App:
         )
         self.canvas.bind("<Motion>", self.on_motion)
         # A button released while another window had the focus never ends.
+        # Losing the focus, or being minimized, may also pause the game.
         self.root.bind("<FocusOut>", self._on_focus_out)
+        self.root.bind("<Unmap>", self._on_unmap)
 
         # The overlay's menu check mark; ``draw`` passes it to the session.
         self.show_probability = tk.BooleanVar(value=False)
@@ -217,6 +242,8 @@ class App:
         self.show_effective = tk.BooleanVar(value=settings.effective_numbers)
         # Assist: outline flags the opened numbers disprove; not saved.
         self.warn_flags = tk.BooleanVar(value=False)
+        # Game > Pause's check mark, kept in step with the session.
+        self.paused = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
@@ -240,6 +267,7 @@ class App:
             self.root.createcommand("tk::mac::ShowPreferences", self.show_preferences)
         self.draw()
         self.root.after(TICK_MS, self._tick)
+        self.root.after_idle(self.offer_resume)
 
     # Widgets and state owned by components, exposed for callers and the
     # smoke test.
@@ -338,6 +366,12 @@ class App:
         game += [
             SEPARATOR,
             MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
+            MenuEntry(
+                PAUSE_LABEL,
+                self.toggle_pause,
+                self._key(Action.PAUSE),
+                variable=self.paused,
+            ),
             MenuEntry(SAVE_LABEL, self.save_dialog, self._key(Action.SAVE)),
             MenuEntry(OPEN_LABEL, self.open_dialog, self._key(Action.OPEN_FILE)),
             MenuEntry("Statistics…", self.show_stats),
@@ -412,6 +446,7 @@ class App:
             Action.OPEN_FILE: self.open_dialog,
             Action.HINT: self.show_hint,
             Action.WHY_NOT: self.ask_why_not,
+            Action.PAUSE: self.toggle_pause,
             Action.PROBABILITY: lambda: self._toggle(self.show_probability),
             Action.AUTO_STEP: self.auto_step,
             Action.AUTO_PLAY: self.toggle_autoplay,
@@ -866,6 +901,10 @@ class App:
             button: The physical button.
             event: Mouse event.
         """
+        if self.session.paused:
+            # A click on the cover resumes; it plays nothing.
+            self.toggle_pause()
+            return
         self._hide_cursor()
         cell = self.cell_at(event)
         opened = cell is not None and cell in self.game.revealed
@@ -911,6 +950,56 @@ class App:
         if event.widget is self.root:
             self._ctrl_click = False
             self.mouse.cancel()
+        if self.settings.pause_on_focus_loss:
+            self.root.after(FOCUS_CHECK_MS, self._pause_if_away)
+
+    def _on_unmap(self, event: tk.Event[tk.Misc]) -> None:
+        # Children unmapping (a button hidden) reach this binding too.
+        if event.widget is self.root and self.settings.pause_on_focus_loss:
+            self.pause()
+
+    def _pause_if_away(self) -> None:
+        # The focus left the app, not just for one of its own windows.
+        if not self._closed and not self._has_focus():
+            self.pause()
+
+    def _has_focus(self) -> bool:
+        try:
+            return self.root.focus_get() is not None
+        except KeyError:
+            # A native dialog's widgets have no Tkinter object, but they
+            # are the app's own.
+            return True
+
+    # Pause and autosave.
+
+    def toggle_pause(self) -> None:
+        """Pause the game, or resume it when paused."""
+        if self.session.toggle_pause():
+            self.autoplay = False
+        self.draw(keep_highlight=True)
+
+    def pause(self) -> None:
+        """Pause the game in progress; nothing happens otherwise."""
+        if self.session.pause():
+            self.autoplay = False
+            self.draw(keep_highlight=True)
+
+    def offer_resume(self) -> None:
+        """Offer the game an earlier run left unfinished, if there is one.
+
+        Resuming loads it in the background; declining records it as
+        abandoned.
+        """
+        offer = self.session.saved_game()
+        if offer is None:
+            return
+        if self.ask_resume(RESUME_QUESTION.format(offer=offer.describe())):
+            if self.session.resume_saved():
+                self._watch()
+        else:
+            self.session.decline_saved()
+            self.draw()
 
     def open_cell(self, cell: int) -> None:
         """Reveal a cell, or chord it when it is an opened number.
@@ -1012,7 +1101,8 @@ class App:
             self._draw_cursor()
 
     def _draw_cursor(self) -> None:
-        self.board_view.draw_cursor(self.keyboard.cell, self.game.grid)
+        if not self.session.paused:
+            self.board_view.draw_cursor(self.keyboard.cell, self.game.grid)
 
     # Drawing.
 
@@ -1023,8 +1113,11 @@ class App:
         self.root.after(TICK_MS, self._tick)
 
     def _show_status(self) -> None:
-        lost = not self.session.busy and self.game.status is GameStatus.LOST
-        self.status_bar.show(self.session.status_text(), lost, self.session.can_undo)
+        session = self.session
+        lost = not session.busy and self.game.status is GameStatus.LOST
+        playing = not session.busy and self.game.status is GameStatus.PLAYING
+        pause = ("Resume" if session.paused else "Pause") if playing else None
+        self.status_bar.show(session.status_text(), lost, session.can_undo, pause)
         # The ghost only reads the clock and the cell count: no assist.
         ghost = self.session.ghost() if self.show_ghost.get() else None
         self.ghost_strip.show(ghost)
@@ -1043,8 +1136,15 @@ class App:
         self.session.overlay = self.show_probability.get()
         self.session.confirm_risky = self.confirm_risky.get()
         self.session.flag_check = self.warn_flags.get()
-        odds = self.session.probabilities()
         game = self.game
+        self.paused.set(self.session.paused)
+        if self.session.paused:
+            key = self.settings.bindings.label(Action.PAUSE)
+            self.board_view.cover(game.grid, PAUSED_COVER.format(key=key))
+            self._show_status()
+            self._sync_menus()
+            return
+        odds = self.session.probabilities()
         numbers = (
             effective_numbers(game.grid, game.revealed, game.flags)
             if self.show_effective.get()
