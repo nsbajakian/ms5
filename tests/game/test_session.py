@@ -22,6 +22,7 @@ from game import (
     status_line,
 )
 from game.assists import AssistKind
+from game.skills import SkillTracker
 from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
@@ -84,9 +85,12 @@ class Harness:
         self.clock = Clock()
         self.said: list[str] = []
         self.generator = Generator()
+        recorder = StatsRecorder(tmp_path / "stats.json")
+        self.skills = SkillTracker(recorder.history, background=False)
         self.session = Session(
             self.generator,
-            StatsRecorder(tmp_path / "stats.json"),
+            recorder,
+            skills=self.skills,
             say=self.said.append,
             executor=self.executor,
             clock=self.clock,
@@ -207,6 +211,26 @@ def test_a_win_records_a_best_time_notice(tmp_path: Path) -> None:
     assert session.notice
     assert session.new_game()
     assert session.notice == ""
+
+
+def test_recorded_games_are_analyzed_into_the_sitting(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    h.session.update()
+    sitting = h.skills.sitting
+    assert len(sitting.records) == 1 and sitting.pending == 1
+    h.skills.drain()
+    assert h.skills.poll() == 1
+    record = sitting.records[0]
+    assert record.id in sitting.reports and sitting.pending == 0
+    (stored,) = h.session.stats.history.records()
+    assert stored.analysis == sitting.reports[record.id].to_json()
+
+
+def test_close_stops_the_skill_tracker(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.session.close()
+    assert h.skills._stop.is_set()
 
 
 def test_a_loss_records_no_notice(tmp_path: Path) -> None:

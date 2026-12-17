@@ -348,6 +348,8 @@ class StatsRecorder:
             # The file is only a cache: failing to write it costs nothing.
             with suppress(OSError):
                 save(self.stats, self.path)
+        # Called with each record just after it is added to the history.
+        self.listeners: list[Callable[[GameRecord], None]] = []
         self._game: Game | None = None
         self._level: Level | None = None
         self._assists: set[AssistKind] = set()
@@ -455,18 +457,19 @@ class StatsRecorder:
                 request.first_click,
             )
             moves = game.moves
-        self.history.append(
-            GameRecord.new(
-                mode=Mode.of_level(level),
-                level=level,
-                outcome=outcome,
-                seconds=seconds,
-                assists=self._assists,
-                ended=self._wall(),
-                board=board,
-                moves=moves,
-            )
+        record = GameRecord.new(
+            mode=Mode.of_level(level),
+            level=level,
+            outcome=outcome,
+            seconds=seconds,
+            assists=self._assists,
+            ended=self._wall(),
+            board=board,
+            moves=moves,
         )
+        self.history.append(record)
+        for listener in self.listeners:
+            listener(record)
         result = self.stats.record(
             level,
             outcome,

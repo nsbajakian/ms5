@@ -603,6 +603,45 @@ class HistoryStore:
             if kept != records:
                 write_atomic(path, lzma.compress(_encode(kept)))
 
+    def set_analysis(self, record_id: str, analysis: Mapping[str, Any]) -> bool:
+        """Store results worked out after a record was added.
+
+        The file that holds the record (the active file, or else the
+        newest segment that has it) is rewritten with the record's
+        ``analysis`` replaced. The stamp does not change: the statistics
+        never read the analysis.
+
+        Args:
+            record_id: The record's id.
+            analysis: JSON-ready results.
+
+        Returns:
+            False when no file holds the record.
+
+        Raises:
+            OSError: The file could not be rewritten.
+        """
+        records = list(self._read_current())
+        if self._replace_analysis(records, record_id, analysis):
+            write_atomic(self.current_path, _encode(records))
+            return True
+        for path in reversed(self.segments()):
+            records = list(self._read_segment(path))
+            if self._replace_analysis(records, record_id, analysis):
+                write_atomic(path, lzma.compress(_encode(records)))
+                return True
+        return False
+
+    @staticmethod
+    def _replace_analysis(
+        records: list[GameRecord], record_id: str, analysis: Mapping[str, Any]
+    ) -> bool:
+        for index, record in enumerate(records):
+            if record.id == record_id:
+                records[index] = replace(record, analysis=dict(analysis))
+                return True
+        return False
+
     def clear(self) -> None:
         """Delete the whole history.
 
