@@ -44,8 +44,8 @@ Skills and bests
 Training
 
 - Training menu: drills (a 9x9 board that needs one rule many times), a
-  nine-rung progression ladder from Beginner to Master, and a Recommended drill,
-  the drill for your weakest rule. Drills and rungs have their own bests,
+  nine-rung progression ladder from Beginner to Master, and Recommended
+  drill, which picks the drill for your weakest rule. Drills and rungs have their own bests,
   ghost and skill reports, and never touch the statistics.
 - Difficulty can require a number of steps by one rule (a focus rule),
   the basis for drills; saves keep the focus rule.
