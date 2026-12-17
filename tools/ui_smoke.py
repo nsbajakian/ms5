@@ -1276,6 +1276,93 @@ def build_steps(smoke: Smoke) -> None:
         )
         window.close()
 
+    def puzzle_review() -> None:
+        import time
+
+        from game.practice_log import Attempt, PuzzleKind
+        from game.review import DAY
+        from ui.app import REVIEW_LABEL, TRAINING_MENU
+
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
+        smoke.check("a position to review is at hand", bool(logged))
+        # A find-the-move attempt that missed, more than a day ago.
+        app.practice.append(
+            Attempt.new(
+                kind=PuzzleKind.FIND,
+                key="find:smoke:1",
+                ended=time.time() - 2 * DAY,
+                seconds=3.0,
+                position=logged[0].position,
+                picked=[],
+                found=0,
+                missed=1,
+                wrong=0,
+            )
+        )
+        smoke.check(
+            "the Training menu offers the review",
+            app.menu_bar.is_enabled(TRAINING_MENU, REVIEW_LABEL),
+        )
+        smoke.puzzle = app.show_review()
+        smoke.steps.insert(0, puzzle_review_dealt)
+
+    def puzzle_review_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_review_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the review window is titled Review", window.window.title() == "Review"
+        )
+        smoke.check(
+            "the review deals the missed puzzle",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and puzzle.key == "find:smoke:1",
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        window.pick(min(puzzle.required))
+        smoke.check(
+            "a correct answer solves the review",
+            runner.result is not None and runner.result.correct,
+        )
+        reviews = [
+            a
+            for a in app.practice.attempts()
+            if a.kind is PuzzleKind.FIND and a.data.get("review")
+        ]
+        smoke.check(
+            "the answer is logged as a review attempt",
+            len(reviews) == 1
+            and reviews[0].key == "find:smoke:1"
+            and reviews[0].correct,
+        )
+        window.next()
+        smoke.steps.insert(0, puzzle_review_empty)
+
+    def puzzle_review_empty() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_review_empty)
+            return
+        smoke.check(
+            "with nothing left due the review says when the next one falls due",
+            window.runner.stage is Stage.EMPTY
+            and "Nothing is due now" in window.text.get(),
+            window.text.get()[:80],
+        )
+        window.close()
+
     def quit_summary() -> None:
         app.shutdown()
         shown = app.sitting_window
@@ -1518,6 +1605,7 @@ def build_steps(smoke: Smoke) -> None:
         charts_window,
         puzzle_find,
         puzzle_quiz,
+        puzzle_review,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),

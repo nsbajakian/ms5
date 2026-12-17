@@ -27,6 +27,7 @@ from game.puzzles import (
     find_puzzles,
     grade,
     quiz_dealer,
+    quiz_from_position,
     quiz_puzzle,
 )
 from game.skills import RuleResult, SkillReport
@@ -174,6 +175,22 @@ def test_a_quiz_position_needs_the_level_s_top_tier() -> None:
     assert 1 <= len(puzzle.required) <= 8
     assert puzzle.rule in (Rule.SUBSET, Rule.OVERLAP)
     assert not puzzle.position.opened & generated.board.mines
+
+
+def test_a_quiz_puzzle_keeps_its_tier_and_can_be_rebuilt() -> None:
+    generated = _generated()
+    puzzle = quiz_puzzle(generated, random.Random(1), "Intermediate quiz")
+    assert puzzle.tier == generated.request.difficulty.max_tier
+    assert puzzle.tier is not None
+    again = quiz_from_position(puzzle.position, puzzle.tier, puzzle.key, puzzle.title)
+    assert again is not None
+    assert (again.required, again.answers, again.rule) == (
+        puzzle.required,
+        puzzle.answers,
+        puzzle.rule,
+    )
+    assert find().tier is None
+    assert quiz_from_position(POSITION, 0, "quiz:k", "q") is None
 
 
 def test_without_a_good_position_the_quiz_settles_for_the_best(
@@ -418,3 +435,31 @@ def test_the_default_executor_deals_on_a_thread(tmp_path: Path) -> None:
         pass
     assert run.stage is Stage.SHOWING
     run.close()
+
+
+def test_a_quiz_attempt_logs_its_tier_and_a_find_attempt_does_not(
+    tmp_path: Path,
+) -> None:
+    run = runner(tmp_path, [quiz(tier=2), find()], PuzzleKind.QUIZ)
+    run.next()
+    run.poll()
+    run.finish()
+    run.next()
+    run.poll()
+    run.pick(1)
+    quiz_attempt, find_attempt = run.log.attempts()
+    assert dict(quiz_attempt.data) == {"rule": "Subset", "required": 1, "tier": 2}
+    assert dict(find_attempt.data) == {"rule": "Subset", "required": 1}
+
+
+def test_an_empty_runner_can_explain_itself(tmp_path: Path) -> None:
+    run = PuzzleRunner(
+        None,
+        lambda _canceled: None,
+        PracticeLog(tmp_path),
+        empty=lambda: "Come back later.",
+        executor=Immediate(),
+    )
+    run.next()
+    run.poll()
+    assert run.text() == "Come back later."

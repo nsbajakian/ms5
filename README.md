@@ -74,6 +74,7 @@ python main.py
 | The ladder (nine graded rungs from Beginner to Master: a win moves you up, two losses in a row move you down) | Training > Climb the ladder; F2 plays your current rung |
 | Find the move: positions from your own games where you guessed although a safe cell could be proven; click a provably safe cell | Training > Find the move… |
 | Flash quiz: a position partway through a fresh board; click every cell the open numbers prove safe within 30 seconds, then Done | Training > Flash quiz… (choose the level in the window) |
+| Review: puzzles you missed (find the move or the quiz) come back after 1, 2, 4, 8 and 16 days; answering right moves one up, wrong sends it back to the start, and a right answer at the end retires it. The window says when the next one is due | Training > Review due puzzles… |
 
 The keys above are the defaults; Preferences changes them.
 
