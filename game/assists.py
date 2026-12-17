@@ -22,3 +22,4 @@ class AssistKind(StrEnum):
     PROOF = "proof"
     UNDO = "undo"
     SAFETY_CHECK = "safety_check"
+    FLAG_CHECK = "flag_check"

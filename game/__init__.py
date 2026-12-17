@@ -46,6 +46,7 @@ from .history import (
 from .levels import level_for
 from .mouse import Click, MouseAction, MouseButton, MouseController, MouseOptions
 from .moves import Move, MoveKind
+from .overlays import FlagWarnings, effective_numbers, flag_warnings
 from .proof_run import (
     OrderDifference,
     ProofBoard,
@@ -88,6 +89,7 @@ __all__ = [
     "Chart",
     "ChartKind",
     "Click",
+    "FlagWarnings",
     "Game",
     "GameRecord",
     "GameStatus",
@@ -141,7 +143,9 @@ __all__ = [
     "describe_efficiency",
     "differences",
     "dumps",
+    "effective_numbers",
     "export_history",
+    "flag_warnings",
     "ghost_state",
     "goals_path",
     "heat",
