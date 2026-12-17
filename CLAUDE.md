@@ -46,6 +46,8 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 - Verify claims yourself (run CI and the smoke test) before reporting
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees (`claude/*`) alone.
+- Say when it is a good time to /clear: after each phase merges and CI
+  passes, before starting the next one.
 
 ## State (2026-12-17)
 
