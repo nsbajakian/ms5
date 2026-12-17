@@ -87,6 +87,15 @@ class Smoke:
         self.app.root.destroy()
 
 
+def _walk(widget: tk.Misc) -> list[tk.Misc]:
+    """List a widget's descendants, depth first."""
+    found: list[tk.Misc] = []
+    for child in widget.winfo_children():
+        found.append(child)
+        found.extend(_walk(child))
+    return found
+
+
 def same_width_as_board(smoke: Smoke, label: str) -> None:
     """Check that the panel and window are no wider than the board."""
     app = smoke.app
@@ -459,9 +468,42 @@ def build_steps(smoke: Smoke) -> None:
         window = app.show_stats(confirm=lambda _question: True)
         texts = [w.cget("text") for w in window.winfo_children()[0].winfo_children()]
         smoke.check("statistics window lists the levels", "Beginner" in texts)
+        records = list(app.session.stats.history.records())
+        smoke.check(
+            "the win is the newest record in the history",
+            records[-1].outcome.value == "won" and records[-1].full,
+            len(records),
+        )
+        export = app.session.stats.path.parent / "export.csv"
+        app.export_history(export)
+        smoke.check(
+            "history exports as CSV",
+            len(export.read_text().splitlines()) == len(records) + 1,
+        )
+        add = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Add goal"
+        )
+        entry_box = next(w for w in _walk(window) if isinstance(w, tk.Entry))
+        entry_box.insert(0, "1")
+        add.invoke()
+        smoke.check(
+            "adding a goal saves it",
+            [g.text for g in app.goals.goals] == ["Win 1 in a row at Beginner"],
+        )
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check("the goal shows its progress", any("done" in t for t in texts))
+        remove = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Remove"
+        )
+        remove.invoke()
+        smoke.check("removing a goal forgets it", app.goals.goals == [])
         reset = next(
             w
-            for w in window.winfo_children()
+            for w in _walk(window)
             if isinstance(w, tk.Button) and w.cget("text") == "Reset…"
         )
         reset.invoke()

@@ -21,17 +21,20 @@ from game import (
     AKey,
     Game,
     GameStatus,
+    GoalStore,
     KeyboardCursor,
     Session,
     StatsRecorder,
     a_key_action,
+    export_history,
+    goals_path,
 )
 from generator import Generator, Level
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
 from .darkmode import enable_dark_title_bar
-from .files import ask_open_path, ask_save_path
+from .files import ask_export_path, ask_open_path, ask_save_path
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
@@ -93,6 +96,7 @@ class App:
         self.session = Session(
             generator, StatsRecorder(stats_path), say=lambda text: self.say(text)
         )
+        self.goals = GoalStore(goals_path(self.session.stats.path))
         # The game last drawn: a different one resets the view.
         self._shown: Game | None = None
         self._polling = False
@@ -234,6 +238,7 @@ class App:
             MenuEntry("Save…", self.save_dialog, f"{MOD_LABEL}+S"),
             MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
             MenuEntry("Statistics…", self.show_stats),
+            MenuEntry("Export history…", self.export_history),
             SEPARATOR,
             MenuEntry("Quit", self.shutdown),
         ]
@@ -313,10 +318,22 @@ class App:
         """
         stats = self.session.stats
         if confirm is None:
-            return open_stats_window(self.root, self.theme, stats.stats, stats.reset)
+            return open_stats_window(
+                self.root, self.theme, stats.stats, self.goals, stats.reset
+            )
         return open_stats_window(
-            self.root, self.theme, stats.stats, stats.reset, confirm
+            self.root, self.theme, stats.stats, self.goals, stats.reset, confirm
         )
+
+    def export_history(self, path: Path | None = None) -> None:
+        """Write the game history to a CSV file and say how it went.
+
+        Args:
+            path: Destination; a dialog asks if omitted.
+        """
+        path = path or ask_export_path(self.root)
+        if path is not None:
+            self.say(export_history(self.session.stats.history, path))
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""

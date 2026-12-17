@@ -427,3 +427,38 @@ def test_a_record_in_two_segments_is_returned_once(tmp_path: Path) -> None:
     store.append(make(0))
     (tmp_path / "0002.jsonl.xz").write_bytes(store.segments()[0].read_bytes())
     assert len(list(store.records())) == 1
+
+
+def test_csv_export_has_a_row_per_record_pruned_ones_included(tmp_path: Path) -> None:
+    import csv
+
+    from game.export import COLUMNS, write_csv
+
+    records = [
+        make(0, assists=(AssistKind.PROOF, AssistKind.UNDO)),
+        make(1, outcome=Outcome.LOST, full=False),
+        make(2, mode=Mode(ModeKind.DRILL, "subset")),
+    ]
+    path = tmp_path / "out.csv"
+    assert write_csv(records, path) == 3
+    rows = list(csv.DictReader(path.open(encoding="utf-8")))
+    assert list(rows[0]) == list(COLUMNS)
+    assert [r["outcome"] for r in rows] == ["won", "lost", "won"]
+    assert rows[0]["assists"] == "proof;undo" and rows[0]["assisted"] == "1"
+    assert rows[0]["started"] == "1970-01-01T00:16:30+00:00"
+    assert (rows[0]["full"], rows[1]["full"]) == ("1", "0")
+    assert rows[0]["clicks"] == "2" and rows[1]["clicks"] == "0"
+    assert rows[1]["clicks_per_cell"] == "" and rows[0]["level"] == "beginner"
+    assert rows[2]["level"] == "" and rows[2]["mode"] == "drill"
+
+
+def test_export_history_reports_the_result(tmp_path: Path) -> None:
+    from game.export import export_history
+
+    store = HistoryStore(tmp_path / "history")
+    path = tmp_path / "out.csv"
+    assert export_history(store, path) == "Exported 0 games to out.csv."
+    store.append(make(0))
+    assert export_history(store, path) == "Exported 1 game to out.csv."
+    message = export_history(store, tmp_path / "missing" / "out.csv")
+    assert message.startswith("Could not export the history")

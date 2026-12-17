@@ -1,6 +1,8 @@
 from .assists import AssistKind
 from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
+from .export import export_history, write_csv
 from .game import BoardFactory, Game, GameStatus, Hint
+from .goals import Goal, GoalKind, GoalStore, Progress, goals_path, parse_goal, progress
 from .history import (
     BoardRecord,
     GameRecord,
@@ -36,6 +38,9 @@ __all__ = [
     "Game",
     "GameRecord",
     "GameStatus",
+    "Goal",
+    "GoalKind",
+    "GoalStore",
     "Hint",
     "HistoryStore",
     "KeyboardCursor",
@@ -46,6 +51,7 @@ __all__ = [
     "MoveAnalysis",
     "MoveKind",
     "Outcome",
+    "Progress",
     "Recorded",
     "ReplayAnalyzer",
     "ReplayBoard",
@@ -60,10 +66,15 @@ __all__ = [
     "a_key_action",
     "describe",
     "dumps",
+    "export_history",
+    "goals_path",
     "level_for",
     "loads",
     "narrate",
     "narrate_summary",
+    "parse_goal",
+    "progress",
     "status_line",
     "summarize",
+    "write_csv",
 ]
