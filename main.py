@@ -57,6 +57,7 @@ def self_test() -> int:
         Process exit code: 0 when both boards were generated, verified
         and identical.
     """
+    from game.version import __version__
     from generator import PRESETS, GenerationRequest, Generator, Level
     from generator.generate import warm_worker
     from proof import ProofChecker
@@ -84,7 +85,8 @@ def self_test() -> int:
         and (here.board, here.proof) == (pooled.board, pooled.proof)
     )
     _say(
-        f"self-test {'passed' if ok else 'FAILED'}: Expert board with "
+        f"self-test {'passed' if ok else 'FAILED'} (version {__version__}): "
+        f"Expert board with "
         f"{here.proof.step_count} proof steps, "
         f"{'the same' if ok else 'checked'} here and on the pool; "
         f"kernels {loaded - started:.2f} s, pool start "

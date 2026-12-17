@@ -15,11 +15,11 @@ from __future__ import annotations
 
 import argparse
 import platform
+import runpy
 import shutil
 import subprocess
 import sys
 import time
-import tomllib
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -41,13 +41,12 @@ def configure(dist: Path) -> None:
 
 
 def version() -> str:
-    """Read the project version from pyproject.toml.
+    """Read the project version from game/version.py.
 
     Returns:
         Version string.
     """
-    data = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    return str(data["project"]["version"])
+    return str(runpy.run_path(str(ROOT / "game" / "version.py"))["__version__"])
 
 
 def platform_tag() -> str:

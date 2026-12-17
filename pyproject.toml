@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "ms5"
-version = "0.1.0"
+dynamic = ["version"]
 description = "No-guess, proof-certified Minesweeper"
 requires-python = ">=3.14"
 dependencies = ["numba>=0.68", "numpy"]
@@ -12,6 +12,9 @@ dependencies = ["numba>=0.68", "numpy"]
 [project.optional-dependencies]
 dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "pytest-xdist", "ruff==0.17.7"]
 build = ["pyinstaller>=6.22"]
+
+[tool.setuptools.dynamic]
+version = { attr = "game.version.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["analysis*", "analytics*", "board*", "game*", "generator*", "proof*", "solver*", "ui*"]

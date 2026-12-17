@@ -1,0 +1,15 @@
+# Changelog
+
+The version is set in `game/version.py`.
+
+## 0.1.0 (2026-12-16)
+
+First tagged build.
+
+- No-guess Minesweeper: every board comes with a verified proof that it
+  can be solved by logic alone, at five difficulty levels.
+- Hints, auto-solving, probabilities, and proof list and graph views.
+- Replay analysis of finished games, and undo of a losing click for
+  practice.
+- Saved games, statistics and best times; keyboard play and zoom.
+- Standalone Windows app (not code-signed). macOS apps are built locally.

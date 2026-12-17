@@ -66,6 +66,8 @@ macOS and Linux use the native menus.
 
 ## Download / build
 
+Changes per version are in [CHANGELOG.md](CHANGELOG.md).
+
 Tagged versions (`v*`) publish a standalone Windows app on the
 repository's Releases page: a zip with `Minesweeper.exe`, which needs no
 Python install. It is not code-signed, so Windows SmartScreen may warn.

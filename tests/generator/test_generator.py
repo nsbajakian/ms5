@@ -1,9 +1,13 @@
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable
+from pathlib import Path
 
 import pytest
 
@@ -343,53 +347,98 @@ def test_watch_parent_exits_when_the_parent_ends(
 
 
 _ORPHAN_SCRIPT = """
-import multiprocessing, sys, time
+import multiprocessing, os, time
 from generator import Generator
 
 if __name__ == "__main__":
     generator = Generator(workers=2)
     generator.start()
-    print(*(p.pid for p in multiprocessing.active_children()), flush=True)
+    workers = [p.pid for p in multiprocessing.active_children()]
+    print(os.getpid(), *workers, flush=True)
     time.sleep(60)
 """
 
+# Waits up to a number of seconds, kills any process still running and
+# returns the pids it had to kill.
+Reaper = Callable[[float], list[int]]
 
-@pytest.mark.skipif(os.name != "posix", reason="checks liveness with os.kill")
-def test_worker_processes_exit_when_the_parent_is_killed() -> None:
-    import subprocess
-    import sys
-    import time
-    from pathlib import Path
+if sys.platform == "win32":
+    import ctypes
+    from ctypes import wintypes
 
-    root = Path(__file__).resolve().parents[2]
-    parent = subprocess.Popen(
-        [sys.executable, "-c", _ORPHAN_SCRIPT],
-        cwd=root,
-        stdout=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        assert parent.stdout is not None
-        workers = [int(pid) for pid in parent.stdout.readline().split()]
-    finally:
-        parent.kill()
-        parent.wait()
-    assert workers
+    def _reaper(pids: list[int]) -> Reaper:
+        # A handle, opened while the process runs, stays tied to it even
+        # if the pid is reused, and is signaled when the process ends.
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = (wintypes.DWORD, wintypes.BOOL, wintypes.DWORD)
+        kernel32.OpenProcess.restype = wintypes.HANDLE
+        kernel32.WaitForSingleObject.argtypes = (wintypes.HANDLE, wintypes.DWORD)
+        kernel32.WaitForSingleObject.restype = wintypes.DWORD
+        kernel32.TerminateProcess.argtypes = (wintypes.HANDLE, wintypes.UINT)
+        kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+        synchronize, terminate, signaled = 0x00100000, 0x0001, 0
+        handles = {
+            pid: kernel32.OpenProcess(synchronize | terminate, False, pid)
+            for pid in pids
+        }
+        assert all(handles.values()), ctypes.get_last_error()
 
-    def alive(pid: int) -> bool:
+        def reap(timeout: float) -> list[int]:
+            deadline = time.monotonic() + timeout
+            lingering = []
+            for pid, handle in handles.items():
+                left = max(0, int((deadline - time.monotonic()) * 1000))
+                if kernel32.WaitForSingleObject(handle, left) != signaled:
+                    lingering.append(pid)
+                    kernel32.TerminateProcess(handle, 1)
+                kernel32.CloseHandle(handle)
+            return lingering
+
+        return reap
+
+else:
+
+    def _alive(pid: int) -> bool:
         try:
             os.kill(pid, 0)
         except ProcessLookupError:
             return False
         return True
 
-    deadline = time.monotonic() + 15
-    while any(map(alive, workers)) and time.monotonic() < deadline:
-        time.sleep(0.05)
-    lingering = [pid for pid in workers if alive(pid)]
-    for pid in lingering:
-        os.kill(pid, 9)
-    assert not lingering
+    def _reaper(pids: list[int]) -> Reaper:
+        def reap(timeout: float) -> list[int]:
+            deadline = time.monotonic() + timeout
+            while any(map(_alive, pids)) and time.monotonic() < deadline:
+                time.sleep(0.05)
+            lingering = [pid for pid in pids if _alive(pid)]
+            for pid in lingering:
+                os.kill(pid, signal.SIGKILL)
+            return lingering
+
+        return reap
+
+
+def test_worker_processes_exit_when_the_parent_is_killed() -> None:
+    root = Path(__file__).resolve().parents[2]
+    launched = subprocess.Popen(
+        [sys.executable, "-c", _ORPHAN_SCRIPT],
+        cwd=root,
+        stdout=subprocess.PIPE,
+        text=True,
+    )
+    try:
+        assert launched.stdout is not None
+        parent, *workers = map(int, launched.stdout.readline().split())
+        assert workers
+        reap = _reaper(workers)
+        # Not ``launched.kill()``: in a Windows virtual environment that
+        # is a launcher, and the script runs in its child. On Windows
+        # any signal here terminates the process outright.
+        os.kill(parent, getattr(signal, "SIGKILL", signal.SIGTERM))
+    finally:
+        launched.kill()
+        launched.wait()
+    assert not reap(15)
 
 
 @pytest.mark.parametrize("tier", list(Tier))

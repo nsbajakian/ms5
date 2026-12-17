@@ -6,6 +6,7 @@
 # real .py file, so the solver package is shipped as source next to the
 # frozen archive. main.py points NUMBA_CACHE_DIR at a per-user folder.
 
+import runpy
 import sys
 from pathlib import Path
 
@@ -13,6 +14,38 @@ from PyInstaller.utils.hooks import collect_submodules
 
 ROOT = Path(SPECPATH).parent  # noqa: F821  (SPECPATH is set by PyInstaller)
 NAME = "Minesweeper"
+VERSION = runpy.run_path(str(ROOT / "game" / "version.py"))["__version__"]
+
+# The version shown in the .exe's Properties dialog. PyInstaller ignores
+# it on other platforms.
+version_info = None
+if sys.platform == "win32":
+    from PyInstaller.utils.win32.versioninfo import (
+        FixedFileInfo,
+        StringFileInfo,
+        StringStruct,
+        StringTable,
+        VarFileInfo,
+        VarStruct,
+        VSVersionInfo,
+    )
+
+    numbers = (*(int(part) for part in VERSION.split(".")), 0)
+    strings = {
+        "FileDescription": NAME,
+        "FileVersion": VERSION,
+        "ProductName": NAME,
+        "ProductVersion": VERSION,
+    }
+    version_info = VSVersionInfo(
+        ffi=FixedFileInfo(filevers=numbers, prodvers=numbers),
+        kids=[
+            StringFileInfo(
+                [StringTable("040904B0", [StringStruct(*i) for i in strings.items()])]
+            ),
+            VarFileInfo([VarStruct("Translation", [1033, 1200])]),
+        ],
+    )
 
 a = Analysis(  # noqa: F821
     [str(ROOT / "main.py")],
@@ -31,6 +64,7 @@ exe = EXE(  # noqa: F821
     name=NAME,
     console=False,
     upx=False,
+    version=version_info,
 )
 coll = COLLECT(exe, a.binaries, a.datas, name=NAME, upx=False)  # noqa: F821
 
@@ -39,5 +73,6 @@ if sys.platform == "darwin":
         coll,
         name=f"{NAME}.app",
         bundle_identifier="io.github.nsbajakian.ms5",
+        version=VERSION,
         info_plist={"NSHighResolutionCapable": True},
     )
