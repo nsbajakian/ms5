@@ -5,7 +5,8 @@ import json
 import pytest
 
 from game import Game, GameStatus, SaveError, dumps, loads
-from generator import Level
+from generator import Difficulty, GeneratedBoard, GenerationRequest, Generator, Level
+from solver import Rule, Tier
 
 
 def _started(level: Level = Level.BEGINNER, seed: int = 4) -> Game:
@@ -18,7 +19,7 @@ def _started(level: Level = Level.BEGINNER, seed: int = 4) -> Game:
 def test_round_trip_in_progress() -> None:
     game = _started()
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
-    game.toggle_flag(hidden)
+    game.toggle_flag(hidden, 101.0)
     restored = loads(dumps(game, 130.0), now=500.0)
     assert restored.status is GameStatus.PLAYING
     assert dict(restored.revealed) == dict(game.revealed)
@@ -97,6 +98,21 @@ def test_round_trip_keeps_difficulty_maxima() -> None:
     assert generated.request.difficulty == original.request.difficulty
 
 
+def test_round_trip_keeps_the_focus_rule() -> None:
+    difficulty = Difficulty(Tier.T0, focus=Rule.ZERO, min_focus_steps=1)
+
+    def factory(click: int) -> GeneratedBoard:
+        return Generator().generate(GenerationRequest(9, 9, 10, click, difficulty))
+
+    game = Game(9, 9, 10, factory)
+    game.reveal(40, 100.0)
+    data = json.loads(dumps(game, 101.0))
+    assert data["request"]["difficulty"]["focus"] == "Zero"
+    assert data["request"]["difficulty"]["min_focus_steps"] == 1
+    generated = loads(json.dumps(data), now=0.0).generated
+    assert generated is not None and generated.request.difficulty == difficulty
+
+
 def test_saves_without_maxima_omit_them() -> None:
     data = json.loads(dumps(_started(), 101.0))
     assert set(data["request"]["difficulty"]) == {
@@ -109,7 +125,7 @@ def test_saves_without_maxima_omit_them() -> None:
 def test_loading_time_does_not_count_as_play() -> None:
     game = _started()
     hidden = next(c for c in game.grid.cells() if c not in game.revealed)
-    game.toggle_flag(hidden)
+    game.toggle_flag(hidden, 101.0)
     text = dumps(game, 130.0)  # 30 s played
     restored = loads(text, now=500.0)  # loading started at t=500...
     restored.resume_clock(500.0, 504.5)  # ...and took 4.5 s

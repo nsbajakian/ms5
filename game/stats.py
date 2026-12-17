@@ -1,4 +1,10 @@
-"""Per-level statistics and best times, kept between sessions.
+"""Per-level statistics and best times, derived from the game history.
+
+The history (``game.history``) is the single source of truth.
+``stats.json`` is only a cache of the fold below, with the history's
+stamp; it is rebuilt from the history when it is missing, unreadable or
+stale. Only games of mode ``level`` are folded in: drills and ladder
+rungs are kept in the history but never touch these numbers.
 
 Rules:
 
@@ -23,29 +29,34 @@ from __future__ import annotations
 import json
 import os
 import sys
-import tempfile
-from collections.abc import Mapping
+import time
+from collections.abc import Callable, Iterable, Mapping
+from contextlib import suppress
 from dataclasses import asdict, dataclass, field
-from enum import StrEnum
 from pathlib import Path
 from typing import Any
 
 from generator import Level
 
+from .assists import AssistKind
+from .bests import BestBook, BestComparison
+from .files import write_atomic
 from .game import Game, GameStatus
+from .history import (
+    BoardRecord,
+    GameRecord,
+    HistoryStore,
+    Mode,
+    ModeKind,
+    Outcome,
+    history_dir,
+)
+from .training import Climb, Ladder
 
-STATS_VERSION = 1
+STATS_VERSION = 2
 RECENT_LIMIT = 10
 ENV_VAR = "MS5_STATS"
 APP_DIR = "ms5"
-
-
-class Outcome(StrEnum):
-    """How a recorded game ended."""
-
-    WON = "won"
-    LOST = "lost"
-    ABANDONED = "abandoned"
 
 
 @dataclass(slots=True)
@@ -117,9 +128,14 @@ class LevelStats:
 
 @dataclass(frozen=True, slots=True)
 class Recorded:
-    """What one recorded game changed."""
+    """What one recorded game changed.
 
-    level: Level
+    ``level`` is None for drills and ladder rungs, which only the history
+    keeps; their ``new_best`` comes from their own bests.
+    """
+
+    mode: Mode
+    level: Level | None
     outcome: Outcome
     assisted: bool
     seconds: float | None
@@ -131,6 +147,28 @@ class Stats:
     """Statistics for every level."""
 
     levels: dict[Level, LevelStats] = field(default_factory=dict)
+    stamp: str = ""
+
+    @classmethod
+    def from_records(cls, records: Iterable[GameRecord]) -> Stats:
+        """Fold history records into statistics.
+
+        Args:
+            records: Records, oldest first; only level games count.
+
+        Returns:
+            The statistics (without a stamp).
+        """
+        stats = cls()
+        for record in records:
+            if record.mode.kind is ModeKind.LEVEL and record.level is not None:
+                stats.record(
+                    record.level,
+                    record.outcome,
+                    record.seconds if record.outcome is Outcome.WON else None,
+                    record.assisted,
+                )
+        return stats
 
     def level(self, level: Level) -> LevelStats:
         """Return a level's statistics, creating empty ones if needed.
@@ -161,7 +199,7 @@ class Stats:
         if assisted:
             entry.assisted_played += 1
             entry.assisted_won += outcome is Outcome.WON
-            return Recorded(level, outcome, True, seconds, False)
+            return Recorded(Mode.of_level(level), level, outcome, True, seconds, False)
         entry.played += 1
         new_best = False
         if outcome is Outcome.WON:
@@ -179,7 +217,7 @@ class Stats:
                 entry.lost += 1
             else:
                 entry.abandoned += 1
-        return Recorded(level, outcome, False, seconds, new_best)
+        return Recorded(Mode.of_level(level), level, outcome, False, seconds, new_best)
 
     def reset(self) -> None:
         """Forget everything."""
@@ -193,6 +231,7 @@ class Stats:
         """
         return {
             "version": STATS_VERSION,
+            "stamp": self.stamp,
             "levels": {
                 level.value: asdict(entry) for level, entry in self.levels.items()
             },
@@ -216,7 +255,12 @@ class Stats:
         levels = data["levels"]
         if not isinstance(levels, dict):
             raise ValueError("levels must be a mapping")
-        return cls({Level(k): LevelStats.from_json(v) for k, v in levels.items()})
+        stamp = data["stamp"]
+        if not isinstance(stamp, str):
+            raise ValueError("stamp must be a string")
+        return cls(
+            {Level(k): LevelStats.from_json(v) for k, v in levels.items()}, stamp
+        )
 
 
 def default_path(
@@ -273,36 +317,79 @@ def save(stats: Stats, path: Path) -> None:
     Raises:
         OSError: The file could not be written; any existing file is kept.
     """
-    path.parent.mkdir(parents=True, exist_ok=True)
-    fd, temp = tempfile.mkstemp(prefix=".stats-", suffix=".tmp", dir=path.parent)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as handle:
-            json.dump(stats.to_json(), handle, indent=1)
-        os.replace(temp, path)
-    except BaseException:
-        Path(temp).unlink(missing_ok=True)
-        raise
+    write_atomic(path, json.dumps(stats.to_json(), indent=1).encode("utf-8"))
 
 
 class StatsRecorder:
     """Follow the current game and record it exactly once.
 
     Call ``start`` whenever a game is installed, ``mark_assisted`` when an
-    assist is used and ``update`` after every move.
+    assist is used and ``update`` after every move. Each recorded game is
+    appended to the history, and the statistics are kept in step with it.
     """
 
-    def __init__(self, path: Path | None = None) -> None:
-        """Load statistics.
+    def __init__(
+        self,
+        path: Path | None = None,
+        *,
+        wall: Callable[[], float] = time.time,
+        history: HistoryStore | None = None,
+    ) -> None:
+        """Load statistics, rebuilding them from the history if stale.
 
         Args:
-            path: Statistics file; ``default_path()`` if omitted.
+            path: Statistics file; ``default_path()`` if omitted. The
+                history is kept in a directory next to it.
+            wall: Wall-clock time in epoch seconds.
+            history: The history to use, instead of the one next to
+                ``path``.
         """
         self.path = path if path is not None else default_path()
+        self.history = history or HistoryStore(history_dir(self.path))
+        self._wall = wall
         self.stats = load(self.path)
+        stamp = self.history.stamp()
+        if self.stats.stamp != stamp:
+            self.stats = Stats.from_records(self.history.records())
+            self.stats.stamp = stamp
+            # The file is only a cache: failing to write it costs nothing.
+            with suppress(OSError):
+                save(self.stats, self.path)
+        # Called with each record just after it is added to the history.
+        self.listeners: list[Callable[[GameRecord], None]] = []
         self._game: Game | None = None
         self._level: Level | None = None
-        self._assisted = False
+        self._mode: Mode | None = None
+        self._assists: set[AssistKind] = set()
         self._done = False
+        # Personal bests, read from the history when first needed.
+        self.bests = BestBook(self.history.records)
+        # How the game recorded last compares with the best, if it won.
+        self.last_comparison: BestComparison | None = None
+        self.listeners.append(self._note_best)
+        # The ladder position, read from the history when first needed.
+        self.ladder = Ladder(self.history.records)
+        # How the game recorded last moved you on the ladder, if a rung.
+        self.last_climb: Climb | None = None
+        self.listeners.append(self._note_climb)
+
+    @property
+    def level(self) -> Level | None:
+        """Return the preset level the current game is recorded under.
+
+        Returns:
+            The level, or None for a custom board or before any game.
+        """
+        return self._level
+
+    @property
+    def mode(self) -> Mode | None:
+        """Return the mode the current game is recorded under.
+
+        Returns:
+            The mode, or None for a custom board or before any game.
+        """
+        return self._mode
 
     @property
     def assisted(self) -> bool:
@@ -311,29 +398,62 @@ class StatsRecorder:
         Returns:
             True after an assist was used or for a loaded game.
         """
-        return self._assisted
+        return bool(self._assists)
+
+    @property
+    def assists(self) -> frozenset[AssistKind]:
+        """Return the assists the current game has had.
+
+        Returns:
+            Assist kinds, ``LOADED`` included for a loaded game.
+        """
+        return frozenset(self._assists)
 
     def start(
-        self, game: Game, level: Level | None, assisted: bool = False
+        self,
+        game: Game,
+        level: Level | None,
+        assisted: bool = False,
+        now: float = 0.0,
+        *,
+        mode: Mode | None = None,
     ) -> Recorded | None:
         """Follow a new game, recording the previous one if abandoned.
 
         Args:
             game: The new game.
-            level: Its preset level, or None for a custom board.
+            level: Its preset level, or None for a custom board, a drill
+                or a ladder rung.
             assisted: True for games loaded from a save.
+            now: Current time in seconds; times an abandoned previous
+                game.
+            mode: The mode of a drill or rung, recorded in the history
+                only; None for a level game or a custom board.
 
         Returns:
             The abandoned previous game's record, if there was one.
+
+        Raises:
+            ValueError: Both a level and a mode are given, or the mode is
+                a level mode.
         """
-        previous = self._abandon()
-        self._game, self._level = game, level
-        self._assisted, self._done = assisted, False
+        if mode is not None and (level is not None or mode.kind is ModeKind.LEVEL):
+            raise ValueError("A mode is only for drills and rungs, without a level")
+        if level is not None:
+            mode = Mode.of_level(level)
+        previous = self.abandon(now)
+        self._game, self._level, self._mode = game, level, mode
+        self._assists = {AssistKind.LOADED} if assisted else set()
+        self._done = False
         return previous
 
-    def mark_assisted(self) -> None:
-        """Note that an assist was used in the current game."""
-        self._assisted = True
+    def mark_assisted(self, kind: AssistKind) -> None:
+        """Note that an assist was used in the current game.
+
+        Args:
+            kind: Which assist.
+        """
+        self._assists.add(kind)
 
     def update(self, now: float) -> Recorded | None:
         """Record the current game if it has just ended.
@@ -347,16 +467,38 @@ class StatsRecorder:
         game = self._game
         if game is None or self._done or not game.finished:
             return None
-        won = game.status is GameStatus.WON
-        outcome = Outcome.WON if won else Outcome.LOST
-        return self._record(outcome, game.elapsed(now) if won else None)
+        outcome = Outcome.WON if game.status is GameStatus.WON else Outcome.LOST
+        return self._record(game, outcome, now)
 
     def reset(self) -> None:
-        """Forget all statistics and save the empty file."""
+        """Forget all statistics and the whole history."""
+        self.history.clear()
+        self.bests = BestBook(self.history.records)
+        self.last_comparison = None
+        self.ladder = Ladder(self.history.records)
+        self.last_climb = None
         self.stats.reset()
+        self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)
 
-    def _abandon(self) -> Recorded | None:
+    def _note_best(self, record: GameRecord) -> None:
+        self.last_comparison = self.bests.add(record)
+
+    def _note_climb(self, record: GameRecord) -> None:
+        self.last_climb = self.ladder.add(record)
+
+    def abandon(self, now: float) -> Recorded | None:
+        """Record the current game as abandoned, if it was played.
+
+        ``start`` does this too; calling it first lets the caller see the
+        result (such as a ladder move) before choosing the next game.
+
+        Args:
+            now: Current time in seconds.
+
+        Returns:
+            The record, once, for a game in progress with an opened cell.
+        """
         game = self._game
         if (
             game is None
@@ -365,12 +507,56 @@ class StatsRecorder:
             or not game.revealed
         ):
             return None
-        return self._record(Outcome.ABANDONED, None)
+        return self._record(game, Outcome.ABANDONED, now)
 
-    def _record(self, outcome: Outcome, seconds: float | None) -> Recorded | None:
+    def _record(self, game: Game, outcome: Outcome, now: float) -> Recorded | None:
         self._done = True
-        if self._level is None:
+        level, mode = self._level, self._mode
+        if mode is None:
             return None
-        result = self.stats.record(self._level, outcome, seconds, self._assisted)
+        seconds = game.elapsed(now)
+        generated = game.generated
+        assert generated is not None  # a recorded game has started
+        board = moves = None
+        if game.replayable:
+            request = generated.request
+            board = BoardRecord(
+                request.width,
+                request.height,
+                tuple(sorted(generated.board.mines)),
+                request.first_click,
+            )
+            moves = game.moves
+        record = GameRecord.new(
+            mode=mode,
+            level=level,
+            outcome=outcome,
+            seconds=seconds,
+            assists=self._assists,
+            ended=self._wall(),
+            board=board,
+            moves=moves,
+        )
+        self.history.append(record)
+        for listener in self.listeners:
+            listener(record)
+        if level is None:
+            won = outcome is Outcome.WON
+            comparison = self.last_comparison
+            return Recorded(
+                mode,
+                None,
+                outcome,
+                self.assisted,
+                seconds if won else None,
+                comparison is not None and comparison.new_best,
+            )
+        result = self.stats.record(
+            level,
+            outcome,
+            seconds if outcome is Outcome.WON else None,
+            self.assisted,
+        )
+        self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)
         return result

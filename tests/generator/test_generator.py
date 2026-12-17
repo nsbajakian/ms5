@@ -23,7 +23,7 @@ from generator import (
 )
 from generator.generate import Backend
 from proof import ProofChecker
-from solver import Oracle, Solver, Tier
+from solver import Oracle, Rule, Solver, Tier
 
 SEEDS = int(os.environ.get("GENERATOR_SEEDS", "15"))
 R3_LEVELS = (Level.BEGINNER, Level.INTERMEDIATE, Level.ADVANCED)
@@ -118,17 +118,36 @@ def test_difficulty_deficit() -> None:
 
 def test_difficulty_maxima() -> None:
     capped = Difficulty(Tier.T1, min_top_steps=1, max_top_steps=2, max_overlap=0)
-    # Counts indexed by tier; the second argument is the Overlap count.
-    assert capped.deficit_from_counts([5, 2, 0, 0], 0) == 0
-    assert capped.deficit_from_counts([5, 4, 0, 0], 0) == 2
-    assert capped.deficit_from_counts([5, 2, 0, 0], 3) == 3
-    assert capped.deficit_from_counts([5, 0, 0, 0], 1) == 2
+    # Counts by rule: Zero, Full, Subset, Overlap, Region, Global.
+    assert capped.deficit_from_counts([5, 0, 2, 0, 0, 0]) == 0
+    assert capped.deficit_from_counts([5, 0, 4, 0, 0, 0]) == 2
+    assert capped.deficit_from_counts([5, 0, 1, 1, 0, 0]) == 1
+    assert capped.deficit_from_counts([5, 0, 0, 0, 0, 0]) == 1
     # Intermediate stays below Advanced's floor on both counts.
     inter = PRESETS[Level.INTERMEDIATE].difficulty
     adv = PRESETS[Level.ADVANCED].difficulty
     assert inter.max_top_steps is not None and inter.max_overlap is not None
     assert inter.max_top_steps < adv.min_top_steps
     assert inter.max_overlap < adv.min_overlap
+
+
+def test_difficulty_focus() -> None:
+    drill = Difficulty(Tier.T1, focus=Rule.SUBSET, min_focus_steps=3)
+    assert drill.deficit_from_counts([9, 9, 1, 5, 0, 0]) == 2
+    assert drill.deficit_from_counts([0, 0, 3, 0, 0, 0]) == 0
+    with pytest.raises(ValueError, match="above the tier ceiling"):
+        Difficulty(Tier.T0, focus=Rule.SUBSET)
+    with pytest.raises(ValueError, match="needs a focus rule"):
+        Difficulty(Tier.T1, min_focus_steps=1)
+
+
+def test_generation_meets_a_focus_floor() -> None:
+    difficulty = Difficulty(Tier.T1, focus=Rule.SUBSET, min_focus_steps=3)
+    request = GenerationRequest(9, 9, 12, 40, difficulty, seed=1)
+    generated = Generator(max_reseeds=4).generate(request)
+    subset = sum(1 for step in generated.proof.steps if step.rule is Rule.SUBSET)
+    assert subset >= 3
+    assert difficulty.floor_met(generated.proof.steps)
 
 
 @pytest.mark.parametrize("level", (Level.EXPERT, Level.MASTER))

@@ -19,7 +19,7 @@ import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, cast
+from typing import TYPE_CHECKING, Any, cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -44,6 +44,7 @@ class Smoke:
         self.saved_elapsed = 0.0
         self.replay: ReplayWindow | None = None
         self.wrong_flag = -1
+        self.rung = 0
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -85,6 +86,15 @@ class Smoke:
         self.steps.clear()
         self.app.autoplay = False
         self.app.root.destroy()
+
+
+def _walk(widget: tk.Misc) -> list[tk.Misc]:
+    """List a widget's descendants, depth first."""
+    found: list[tk.Misc] = []
+    for child in widget.winfo_children():
+        found.append(child)
+        found.extend(_walk(child))
+    return found
 
 
 def same_width_as_board(smoke: Smoke, label: str) -> None:
@@ -295,6 +305,43 @@ def build_steps(smoke: Smoke) -> None:
             smoke.panel()[:80],
         )
 
+    def confirm_risky() -> None:
+        from ui.app import ASSIST_MENU, CONFIRM_LABEL
+
+        generated = app.game.generated
+        assert generated is not None
+        mine = min(generated.board.mines - app.game.flags)
+        asked: list[str] = []
+        answers = [False, True]
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return answers.pop(0)
+
+        app.ask_risky = answer
+        smoke.check(
+            "risky-click toggle is in the Assist menu",
+            app.menu_bar.is_enabled(ASSIST_MENU, CONFIRM_LABEL),
+        )
+        app._toggle(app.confirm_risky)
+        app.open_cell(mine)
+        smoke.check(
+            "declining a risky click leaves the cell closed",
+            len(asked) == 1 and mine not in app.game.revealed,
+        )
+        # The keyboard path asks the same question; "yes" plays the move.
+        app.keyboard.cell = mine
+        app.activate_cursor()
+        smoke.check(
+            "confirming a risky click from the keyboard plays it",
+            len(asked) == 2 and app.game.status is not GameStatus.PLAYING,
+        )
+        app.undo()
+        smoke.check(
+            "the risky move can be undone", app.game.status is GameStatus.PLAYING
+        )
+        app._toggle(app.confirm_risky)
+
     def overlay() -> None:
         app._toggle(app.show_probability)
         odds = app.session.probabilities()
@@ -459,15 +506,110 @@ def build_steps(smoke: Smoke) -> None:
         window = app.show_stats(confirm=lambda _question: True)
         texts = [w.cget("text") for w in window.winfo_children()[0].winfo_children()]
         smoke.check("statistics window lists the levels", "Beginner" in texts)
+        best = app.session.stats.bests.get("level:beginner")
+        smoke.check(
+            "the win sets a personal best with split times",
+            best is not None and None not in best.splits,
+            None if best is None else best.splits,
+        )
+        smoke.check(
+            "statistics window shows the best splits",
+            any(" / " in str(t) and str(t).endswith(" s") for t in texts),
+            texts,
+        )
+        smoke.check(
+            "the win notice gives the split times",
+            "25% " in app.status.get() and "75% " in app.status.get(),
+            app.status.get(),
+        )
+        records = list(app.session.stats.history.records())
+        smoke.check(
+            "the win is the newest record in the history",
+            records[-1].outcome.value == "won" and records[-1].full,
+            len(records),
+        )
+        export = app.session.stats.path.parent / "export.csv"
+        app.export_history(export)
+        smoke.check(
+            "history exports as CSV",
+            len(export.read_text().splitlines()) == len(records) + 1,
+        )
+        add = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Add goal"
+        )
+        entry_box = next(w for w in _walk(window) if isinstance(w, tk.Entry))
+        entry_box.insert(0, "1")
+        add.invoke()
+        smoke.check(
+            "adding a goal saves it",
+            [g.text for g in app.goals.goals] == ["Win 1 in a row at Beginner"],
+        )
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
+        smoke.check("the goal shows its progress", any("done" in t for t in texts))
+        remove = next(
+            w
+            for w in _walk(window)
+            if isinstance(w, tk.Button) and w.cget("text") == "Remove"
+        )
+        remove.invoke()
+        smoke.check("removing a goal forgets it", app.goals.goals == [])
+        window.destroy()
+
+    def ghost() -> None:
+        from ui.app import GHOST_LABEL
+
+        session = app.session
+        smoke.check(
+            "the ghost strip is off by default",
+            not app.show_ghost.get() and not app.ghost_strip.shown,
+        )
+        app._show_status()
+        smoke.check("no ghost strip while the option is off", not app.ghost_strip.shown)
+        app.show_ghost.set(True)
+        app._show_status()
+        smoke.check(
+            "the ghost strip shows against the best run",
+            app.ghost_strip.shown and session.ghost() is not None,
+        )
+        app.root.update_idletasks()
+        smoke.check(
+            "the ghost strip is mapped and has text",
+            app.ghost_strip.canvas.winfo_ismapped()
+            and app.ghost_strip.ghost is not None
+            and "Ghost" in app.ghost_strip.ghost.text,
+        )
+        smoke.check("watching the ghost is no assist", not session.stats.assisted)
+        smoke.check(
+            "View menu has the ghost entry",
+            app.menu_bar.is_enabled("View", GHOST_LABEL),
+        )
+        session.stats.start(app.game, None)  # a custom board has no best
+        app._show_status()
+        smoke.check("no ghost strip on a custom board", not app.ghost_strip.shown)
+        session.stats.start(app.game, Level.BEGINNER)
+        app.show_ghost.set(False)
+        app._show_status()
+        smoke.check(
+            "the strip hides when the option is turned off", not app.ghost_strip.shown
+        )
+
+    def reset_stats() -> None:
+        window = app.show_stats(confirm=lambda _question: True)
         reset = next(
             w
-            for w in window.winfo_children()
+            for w in _walk(window)
             if isinstance(w, tk.Button) and w.cget("text") == "Reset…"
         )
         reset.invoke()
         smoke.check(
             "reset clears the statistics",
             app.session.stats.stats.level(Level.BEGINNER).won == 0,
+        )
+        smoke.check(
+            "reset clears the personal bests",
+            app.session.stats.bests.get("level:beginner") is None,
         )
         window.destroy()
 
@@ -693,6 +835,207 @@ def build_steps(smoke: Smoke) -> None:
         graph.zoom(1.5)
         smoke.check("graph zooms", graph.canvas.bbox("all") is not None)
 
+    def drill_start() -> None:
+        from game.training import DRILLS
+        from solver import Rule
+        from ui.app import LADDER_LABEL, RECOMMENDED_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers drills, the recommendation and the ladder",
+            all(
+                app.menu_bar.is_enabled(TRAINING_MENU, label)
+                for label in (
+                    RECOMMENDED_LABEL,
+                    LADDER_LABEL,
+                    *(d.label for d in DRILLS.values()),
+                )
+            ),
+        )
+        app.start_drill(Rule.SUBSET)
+        grid = app.game.grid
+        smoke.check(
+            "a drill starts a small board and names itself",
+            (grid.width, grid.height) == (9, 9)
+            and app.root.title().endswith(": Subset drill")
+            and smoke.panel().startswith("Subset drill: 9 by 9 boards"),
+            app.root.title(),
+        )
+        app.on_left(smoke.event(grid.cell(4, 4)))
+        smoke.check("drill generation runs in the background", app.session.busy)
+
+    def auto_win() -> None:
+        # Solved by the game itself, so not marked as assisted.
+        while not app.game.finished:
+            app.game.auto_step(time.monotonic())
+        app.draw()
+
+    def drill_recorded() -> None:
+        auto_win()
+        record = list(app.session.stats.history.records())[-1]
+        smoke.check(
+            "a won drill is recorded under its mode, not in the statistics",
+            app.game.status is GameStatus.WON
+            and record.mode.key == "drill:Subset"
+            and record.level is None,
+            record.mode,
+        )
+
+    def ladder_start() -> None:
+        app.start_ladder()
+        state = app.session.stats.ladder.state
+        smoke.check(
+            "the ladder starts at the current rung",
+            app.root.title().endswith(state.current.label)
+            and smoke.panel().startswith(state.current.label),
+            app.root.title(),
+        )
+        smoke.rung = state.rung
+        grid = app.game.grid
+        app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+
+    def ladder_won() -> None:
+        auto_win()
+        state = app.session.stats.ladder.state
+        smoke.check(
+            "a won rung moves up the ladder and says so",
+            state.rung == smoke.rung + 1 and smoke.panel().startswith("Up to Rung"),
+            smoke.panel(),
+        )
+        app.new_game()
+        smoke.check(
+            "New Game plays the next rung",
+            app.session.stats.mode == state.current.mode
+            and app.root.title().endswith(state.current.label),
+            app.root.title(),
+        )
+
+    def recommended() -> None:
+        from game.session import NO_RECOMMENDATION
+
+        before = app.game
+        app.start_recommended()
+        smoke.check(
+            "Recommended starts a drill or explains why not",
+            (app.game is not before and app.root.title().endswith(" drill"))
+            or (app.game is before and smoke.panel() == NO_RECOMMENDATION),
+            smoke.panel(),
+        )
+        app.new_game(Level.BEGINNER)
+        smoke.check("a level leaves training", app.root.title() == app.theme.title)
+
+    def sitting_analyzed() -> None:
+        # The analysis runs on a thread of its own; the tick stores it.
+        if app.session.skills.sitting.pending:
+            smoke.steps.insert(0, sitting_analyzed)
+            return
+        sitting = app.session.skills.sitting
+        full = [r for r in app.session.stats.history.records() if r.full]
+        smoke.check(
+            "every recorded game is analyzed and stored",
+            bool(full) and all(r.analysis is not None for r in full),
+            [r.analysis is not None for r in full],
+        )
+        # Reset clears the history, not the sitting, so compare ids.
+        ids = {r.id for r in sitting.records}
+        smoke.check(
+            "the sitting holds the recorded games",
+            {r.id for r in app.session.stats.history.records()} <= ids,
+        )
+
+    def sitting_summary() -> None:
+        from ui.app import GAME_MENU, SITTING_LABEL
+
+        smoke.check(
+            "the Game menu offers the sitting summary",
+            app.menu_bar.is_enabled(GAME_MENU, SITTING_LABEL),
+        )
+        window = app.show_sitting()
+        text = window.text.get()
+        smoke.check(
+            "the sitting summary describes the games and deductions",
+            "games in" in text and "Deductions:" in text,
+            text,
+        )
+        smoke.check("its button closes it", window.button.cget("text") == "Close")
+        window.close()
+        smoke.check("closed", not window.window.winfo_exists())
+
+    def charts_window() -> None:
+        from game import ChartKind
+        from ui.app import CHARTS_LABEL, GAME_MENU
+        from ui.charts_window import NO_GAMES, TAG, ChartsWindow
+
+        smoke.check(
+            "the Game menu offers the charts",
+            app.menu_bar.is_enabled(GAME_MENU, CHARTS_LABEL),
+        )
+
+        def drawn(w: ChartsWindow) -> list[str]:
+            w.window.update_idletasks()
+            items = w.canvas.find_withtag(TAG)
+            return [str(w.canvas.type(i)) for i in items]
+
+        records = list(app.session.stats.history.records())
+        window = app.show_charts()
+        window.window.update()
+        kinds = drawn(window)
+        smoke.check(
+            "the charts window draws lines and points for the history",
+            bool(records) and "line" in kinds and "text" in kinds,
+            kinds[:6],
+        )
+        for kind in ChartKind:
+            window.kind_var.set(kind.value)
+            window.draw()
+            smoke.check(
+                f"the {kind.value} chart draws something",
+                bool(window.canvas.find_withtag(TAG)),
+            )
+        window.range_var.set(window.range_labels[-1])
+        window.refresh()
+        smoke.check("a range change redraws", bool(window.canvas.find_withtag(TAG)))
+        if window.choices:
+            window.mode_var.set(window.choices[0].label)
+            window.refresh()
+            smoke.check("switching mode redraws", bool(drawn(window)))
+        window.close()
+        smoke.check("the charts window closes", not window.window.winfo_exists())
+
+        empty = ChartsWindow(app.root, app.theme, lambda: [])
+        empty.window.update()
+        texts = [
+            str(cast("Any", empty.canvas).itemcget(i, "text"))
+            for i in empty.canvas.find_withtag(TAG)
+        ]
+        smoke.check(
+            "an empty history shows a message instead of charts",
+            texts == [NO_GAMES],
+            texts,
+        )
+        empty.close()
+        single = ChartsWindow(app.root, app.theme, lambda: records[:1])
+        single.window.update()
+        smoke.check("one game still draws", bool(drawn(single)))
+        single.close()
+
+    def quit_summary() -> None:
+        app.shutdown()
+        shown = app.sitting_window
+        smoke.check(
+            "quitting shows the sitting summary first",
+            shown is not None and not app._closed and shown.window.winfo_exists(),
+        )
+        assert shown is not None
+        smoke.check("its button quits", shown.button.cget("text") == "Quit")
+        # Close it without quitting, so the remaining steps can run.
+        quit_calls: list[bool] = []
+        shown._on_close = lambda: quit_calls.append(True)
+        shown.button.invoke()
+        smoke.check(
+            "closing it finishes quitting",
+            quit_calls == [True] and not shown.window.winfo_exists(),
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -701,6 +1044,7 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         hint,
+        confirm_risky,
         overlay,
         flag,
         chord,
@@ -715,8 +1059,21 @@ def build_steps(smoke: Smoke) -> None:
         manual_win,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
+        ghost,
+        reset_stats,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
         lose,
         replay_checks,
+        drill_start,
+        drill_recorded,
+        ladder_start,
+        ladder_won,
+        recommended,
+        sitting_analyzed,
+        sitting_summary,
+        charts_window,
+        quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),
         expert_size,

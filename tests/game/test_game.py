@@ -46,7 +46,7 @@ def test_ready_state() -> None:
 
 def test_first_reveal_generates_and_cascades() -> None:
     game = new_game()
-    assert game.toggle_flag(0)
+    assert game.toggle_flag(0, 0.0)
     assert game.reveal(0, 1.0) == frozenset()  # flagged cells are not opened
     opened = game.reveal(7, 1.0)
     assert opened == {3, 4, 5, 6, 7, 8}
@@ -79,23 +79,23 @@ def test_loss_ends_the_game() -> None:
     assert game.exploded == 0
     assert game.elapsed(50.0) == 3.0
     assert game.reveal(1, 4.0) == frozenset()
-    assert not game.toggle_flag(1)
+    assert not game.toggle_flag(1, 0.0)
     assert game.chord(3, 4.0) == frozenset()
 
 
 def test_flags() -> None:
     game = new_game()
     game.reveal(7, 0.0)
-    assert not game.toggle_flag(7)
-    assert game.toggle_flag(1)
-    assert not game.toggle_flag(1)
+    assert not game.toggle_flag(7, 0.0)
+    assert game.toggle_flag(1, 0.0)
+    assert not game.toggle_flag(1, 0.0)
     assert game.flags == frozenset()
 
 
 def test_chord() -> None:
     game = new_game()
     game.reveal(7, 0.0)
-    game.toggle_flag(0)
+    game.toggle_flag(0, 0.0)
     assert game.chord(4, 1.0) == frozenset()  # clue 2, one flag
     assert game.chord(1, 1.0) == frozenset()  # not opened
     assert game.chord(3, 1.0) == {1}
@@ -105,7 +105,7 @@ def test_chord() -> None:
 def test_chord_on_a_wrong_flag_loses() -> None:
     game = new_game()
     game.reveal(7, 0.0)
-    game.toggle_flag(1)
+    game.toggle_flag(1, 0.0)
     game.chord(3, 1.0)
     assert game.status is GameStatus.LOST
     assert game.exploded == 0
@@ -124,7 +124,7 @@ def test_hints_and_auto_step() -> None:
     game = new_game()
     assert game.hint() == Hint(None, None, frozenset())
     game.reveal(7, 0.0)
-    game.toggle_flag(1)  # wrong
+    game.toggle_flag(1, 0.0)  # wrong
     hint = game.hint()
     assert hint.step is not None and hint.explanation is not None
     assert hint.step.rule is Rule.SUBSET
@@ -141,8 +141,8 @@ def test_hints_and_auto_step() -> None:
 def test_hint_skips_mines_already_flagged() -> None:
     game = new_game()
     game.reveal(7, 0.0)
-    game.toggle_flag(0)
-    game.toggle_flag(2)
+    game.toggle_flag(0, 0.0)
+    game.toggle_flag(2, 0.0)
     hint = game.hint()
     assert hint.step is not None
     assert (hint.step.rule, hint.step.safe) == (Rule.ZERO, {1})
@@ -153,7 +153,7 @@ def test_hint_reports_wrong_flags_when_stuck() -> None:
 
     game = Game(2, 2, 1, lambda click: fixed(COIN, COIN_CLICK))
     game.reveal(COIN_CLICK, 0.0)
-    game.toggle_flag(1)
+    game.toggle_flag(1, 0.0)
     assert game.hint() == Hint(None, None, frozenset({1}))
     assert game.auto_step(1.0).step is None
 

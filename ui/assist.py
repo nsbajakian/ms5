@@ -87,7 +87,7 @@ class Assistant:
         """Highlight and explain the next deduction."""
         hint = self._session.hint()
         if hint is not None:
-            self.highlight = hint.explanation
+            self.highlight = self._session.hint_highlight
             self._redraw()
 
     def auto_step(self) -> None:

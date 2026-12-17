@@ -8,7 +8,7 @@ from typing import Any
 from board import OpeningPolicy
 from generator import Difficulty, GenerationRequest, Generator
 from proof import proof_digest
-from solver import Tier
+from solver import Rule, Tier
 
 from .game import Game, GameStatus
 from .moves import move_from_json, move_to_json
@@ -37,7 +37,7 @@ def dumps(game: Game, now: float) -> str:
     if generated is None:
         raise SaveError("Nothing to save before the first click")
     request = generated.request
-    difficulty: dict[str, int] = {
+    difficulty: dict[str, int | str] = {
         "max_tier": int(request.difficulty.max_tier),
         "min_top_steps": request.difficulty.min_top_steps,
         "min_overlap": request.difficulty.min_overlap,
@@ -48,6 +48,9 @@ def dumps(game: Game, now: float) -> str:
         difficulty["max_top_steps"] = request.difficulty.max_top_steps
     if request.difficulty.max_overlap is not None:
         difficulty["max_overlap"] = request.difficulty.max_overlap
+    if request.difficulty.focus is not None:
+        difficulty["focus"] = request.difficulty.focus.value
+        difficulty["min_focus_steps"] = request.difficulty.min_focus_steps
     data = {
         "version": FORMAT_VERSION,
         "request": {
@@ -106,6 +109,8 @@ def loads(text: str, now: float, generator: Generator | None = None) -> Game:
                 d["min_overlap"],
                 d.get("max_top_steps"),
                 d.get("max_overlap"),
+                None if d.get("focus") is None else Rule(d["focus"]),
+                d.get("min_focus_steps", 0),
             ),
             policy=OpeningPolicy(r["policy"]),
             seed=r["seed"],

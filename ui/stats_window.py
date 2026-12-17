@@ -3,10 +3,21 @@
 from __future__ import annotations
 
 import tkinter as tk
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
+from functools import partial
 from tkinter import messagebox
 
-from game import LevelStats, Stats
+from game import (
+    Goal,
+    GoalKind,
+    GoalStore,
+    LevelStats,
+    Mode,
+    PersonalBest,
+    Stats,
+    parse_goal,
+    progress,
+)
 from generator import Level
 
 from .darkmode import enable_dark_title_bar
@@ -22,6 +33,7 @@ COLUMNS = (
     "Streak",
     "Best streak",
     "Best time",
+    "Best splits 25/50/75%",
     "Assisted (won/played)",
 )
 
@@ -32,16 +44,41 @@ NOTE = (
 )
 
 
+GOAL_KINDS = {
+    "Win streak": GoalKind.WIN_STREAK,
+    "Best time under (s)": GoalKind.BEST_TIME,
+    "Wins": GoalKind.WINS,
+}
+
+
 def _confirm(question: str) -> bool:
     return bool(messagebox.askyesno("Reset statistics", question))
 
 
-def row_values(level: Level, entry: LevelStats) -> tuple[str, ...]:
+def splits_text(best: PersonalBest | None) -> str:
+    """Format a best run's split times.
+
+    Args:
+        best: The level's best, if it has one.
+
+    Returns:
+        For example ``"6.1 / 14.0 / 27.5 s"``; ``-`` where unknown.
+    """
+    if best is None or all(split is None for split in best.splits):
+        return "-"
+    times = ("-" if s is None else f"{s:.1f}" for s in best.splits)
+    return f"{' / '.join(times)} s"
+
+
+def row_values(
+    level: Level, entry: LevelStats, run: PersonalBest | None = None
+) -> tuple[str, ...]:
     """Format one level's statistics for the table.
 
     Args:
         level: Difficulty level.
         entry: Its statistics.
+        run: The level's personal best run, for its split times.
 
     Returns:
         One string per column.
@@ -58,6 +95,7 @@ def row_values(level: Level, entry: LevelStats) -> tuple[str, ...]:
         str(entry.current_streak),
         str(entry.best_streak),
         "-" if best is None else f"{best:.1f} s",
+        splits_text(run),
         f"{entry.assisted_won}/{entry.assisted_played}",
     )
 
@@ -66,8 +104,10 @@ def open_stats_window(
     root: tk.Tk,
     theme: Theme,
     stats: Stats,
+    goals: GoalStore,
     on_reset: Callable[[], None],
     confirm: Callable[[str], bool] = _confirm,
+    bests: Callable[[], Mapping[str, PersonalBest]] = dict,
 ) -> tk.Toplevel:
     """Open the statistics table.
 
@@ -75,8 +115,11 @@ def open_stats_window(
         root: Main window.
         theme: Colors.
         stats: Statistics to show.
+        goals: The player's goals; added and removed here.
         on_reset: Clears the statistics after the user confirms.
         confirm: Asks a yes/no question; a dialog by default.
+        bests: Gives the personal bests by mode key, read again each time
+            the table is filled; none by default.
 
     Returns:
         The new window.
@@ -91,7 +134,14 @@ def open_stats_window(
     def fill() -> None:
         for child in table.winfo_children():
             child.destroy()
-        rows = [COLUMNS, *(row_values(lv, stats.level(lv)) for lv in Level)]
+        held = bests()
+        rows = [
+            COLUMNS,
+            *(
+                row_values(lv, stats.level(lv), held.get(Mode.of_level(lv).key))
+                for lv in Level
+            ),
+        ]
         for r, values in enumerate(rows):
             for c, value in enumerate(values):
                 tk.Label(
@@ -102,12 +152,69 @@ def open_stats_window(
                     font=("TkDefaultFont", 11, "bold" if r == 0 else "normal"),
                 ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
 
+    goal_frame = tk.Frame(window, bg=theme.background)
+    goal_frame.pack(padx=8, pady=(8, 0), fill="x")
+    message = tk.StringVar()
+    kind_var = tk.StringVar(value=next(iter(GOAL_KINDS)))
+    level_var = tk.StringVar(value=Level.BEGINNER.value)
+    target_var = tk.StringVar()
+
+    def fill_goals() -> None:
+        for child in goal_frame.winfo_children():
+            child.destroy()
+        tk.Label(
+            goal_frame,
+            text="Goals",
+            bg=theme.background,
+            fg=theme.text,
+            font=("TkDefaultFont", 11, "bold"),
+        ).grid(row=0, column=0, sticky="w")
+        for r, goal in enumerate(goals.goals, start=1):
+            result = progress(goal, stats)
+            tk.Label(
+                goal_frame,
+                text=f"{goal.text}: {result.text}",
+                bg=theme.background,
+                fg=theme.text,
+            ).grid(row=r, column=0, sticky="w", padx=6)
+            tk.Button(
+                goal_frame, text="Remove", command=partial(remove_goal, goal)
+            ).grid(row=r, column=1, padx=6)
+
+    def remove_goal(goal: Goal) -> None:
+        goals.remove(goal)
+        fill_goals()
+
+    def add_goal() -> None:
+        try:
+            goal = parse_goal(
+                GOAL_KINDS[kind_var.get()], Level(level_var.get()), target_var.get()
+            )
+            message.set("" if goals.add(goal) else "That goal is already set.")
+        except ValueError as error:
+            message.set(str(error))
+        except OSError as error:
+            message.set(f"Could not save the goal: {error}")
+        fill_goals()
+
+    adder = tk.Frame(window, bg=theme.background)
+    adder.pack(padx=8, pady=(4, 0), anchor="w")
+    tk.OptionMenu(adder, kind_var, *GOAL_KINDS).pack(side="left")
+    tk.OptionMenu(adder, level_var, *(lv.value for lv in Level)).pack(side="left")
+    tk.Entry(adder, textvariable=target_var, width=6).pack(side="left", padx=4)
+    tk.Button(adder, text="Add goal", command=add_goal).pack(side="left")
+    tk.Label(window, textvariable=message, bg=theme.background, fg=theme.text).pack(
+        padx=8, anchor="w"
+    )
+
     def reset() -> None:
         if confirm("Clear all statistics and best times? This cannot be undone."):
             on_reset()
             fill()
+            fill_goals()
 
     fill()
+    fill_goals()
     tk.Label(
         window,
         text=NOTE,

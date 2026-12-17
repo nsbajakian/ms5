@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from game import Game, LevelStats, Outcome, Stats, StatsRecorder
+from game import AssistKind, Game, LevelStats, Outcome, Stats, StatsRecorder
 from game.stats import RECENT_LIMIT, STATS_VERSION, default_path, load, save
 from generator import Level
 from tests.fixtures import ONE_TWO_ONE
@@ -112,9 +112,11 @@ def test_save_load_round_trip(tmp_path: Path) -> None:
         "not json",
         "[]",
         '{"version": 99, "levels": {}}',
-        '{"version": 1, "levels": []}',
-        '{"version": 1, "levels": {"nope": {}}}',
-        '{"version": 1}',
+        '{"version": 1, "levels": {}}',
+        '{"version": 2, "stamp": "", "levels": []}',
+        '{"version": 2, "stamp": 3, "levels": {}}',
+        '{"version": 2, "stamp": "", "levels": {"nope": {}}}',
+        '{"version": 2}',
     ],
 )
 def test_bad_files_load_empty(tmp_path: Path, text: str) -> None:
@@ -165,7 +167,7 @@ def test_failed_save_keeps_the_old_file(
     def explode(*_args: object, **_kwargs: object) -> None:
         raise OSError("disk full")
 
-    monkeypatch.setattr("game.stats.json.dump", explode)
+    monkeypatch.setattr("game.files.os.replace", explode)
     stats = Stats()
     stats.record(BEGINNER, Outcome.WON, 1.0, assisted=False)
     with pytest.raises(OSError):
@@ -211,13 +213,14 @@ def test_recorder_losses_abandons_and_assists(tmp_path: Path) -> None:
     # Assisted games are counted separately.
     recorder.start(won_game(5.0), BEGINNER)
     assert not recorder.assisted
-    recorder.mark_assisted()
+    recorder.mark_assisted(AssistKind.HINT_CELL)
     assert recorder.assisted
+    assert recorder.assists == {AssistKind.HINT_CELL}
     assisted = recorder.update(9.0)
     assert assisted is not None and assisted.assisted and not assisted.new_best
     # Loaded games start out assisted.
     recorder.start(new_game(), BEGINNER, assisted=True)
-    assert recorder.assisted
+    assert recorder.assists == {AssistKind.LOADED}
     entry = recorder.stats.level(BEGINNER)
     assert (entry.played, entry.lost, entry.abandoned) == (2, 1, 1)
     assert (entry.assisted_played, entry.assisted_won) == (1, 1)
@@ -230,22 +233,24 @@ def test_recorder_skips_custom_boards_and_resets(tmp_path: Path) -> None:
     recorder.start(won_game(3.0), None)
     assert recorder.update(9.0) is None
     assert recorder.update(9.0) is None
-    assert not path.exists()
+    assert list(recorder.history.records()) == []
     recorder.start(won_game(3.0), BEGINNER)
     recorder.update(9.0)
     assert load(path).levels
     recorder.reset()
-    assert load(path) == Stats()
-    assert recorder.stats == Stats()
+    assert load(path).levels == {}
+    assert recorder.stats.levels == {}
 
 
-def test_stored_version_1_files_keep_loading(tmp_path: Path) -> None:
+def test_only_the_current_version_loads(tmp_path: Path) -> None:
     path = tmp_path / "stats.json"
     levels = {"beginner": _entry()}
-    path.write_text(json.dumps({"version": 1, "levels": levels}))
+    path.write_text(json.dumps({"version": 2, "stamp": "s", "levels": levels}))
     assert load(path).level(BEGINNER).played == 1
-    path.write_text(json.dumps({"version": 99, "levels": levels}))
-    assert load(path) == Stats()
+    assert load(path).stamp == "s"
+    for version in (1, 99):
+        path.write_text(json.dumps({"version": version, "levels": levels}))
+        assert load(path) == Stats()
 
 
 def test_new_statistics_start_at_zero(tmp_path: Path) -> None:

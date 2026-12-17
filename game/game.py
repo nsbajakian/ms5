@@ -7,7 +7,14 @@ from types import MappingProxyType
 
 from analysis import Explanation, explain
 from board import Board, Grid
-from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
+from generator import (
+    PRESETS,
+    GeneratedBoard,
+    GenerationRequest,
+    Generator,
+    Level,
+    Preset,
+)
 from solver import KnowledgeState, ProofStep, Solver
 
 from .moves import Move, MoveKind, opened_cells
@@ -74,7 +81,7 @@ class Game:
     def for_level(
         cls, level: Level, seed: int | str = 0, generator: Generator | None = None
     ) -> Game:
-        """Create a game using a preset.
+        """Create a game using a preset level.
 
         Args:
             level: Difficulty level.
@@ -85,7 +92,23 @@ class Game:
         Returns:
             New game.
         """
-        preset = PRESETS[level]
+        return cls.for_preset(PRESETS[level], seed, generator)
+
+    @classmethod
+    def for_preset(
+        cls, preset: Preset, seed: int | str = 0, generator: Generator | None = None
+    ) -> Game:
+        """Create a game of any size and difficulty, such as a drill.
+
+        Args:
+            preset: Board size, mine count and difficulty.
+            seed: Generation seed.
+            generator: Generator to use, e.g. a shared parallel one; a
+                sequential one is made if omitted.
+
+        Returns:
+            New game.
+        """
         generator = generator or Generator()
 
         def factory(click: int) -> GeneratedBoard:
@@ -337,23 +360,25 @@ class Game:
         ]
         return self._open(generated.board, MoveKind.CHORD, cell, targets, now)
 
-    def toggle_flag(self, cell: int) -> bool:
+    def toggle_flag(self, cell: int, now: float) -> bool:
         """Flag or unflag an unopened cell.
 
         Args:
             cell: Cell to toggle.
+            now: Current time in seconds.
 
         Returns:
             True when the cell is now flagged.
         """
         if self.finished or cell in self._revealed:
             return False
+        at = self.elapsed(now)
         if cell in self._flags:
             self._flags.remove(cell)
-            self._moves.append(Move(MoveKind.UNFLAG, cell, (cell,), ()))
+            self._moves.append(Move(MoveKind.UNFLAG, cell, (cell,), (), None, at))
             return False
         self._flags.add(cell)
-        self._moves.append(Move(MoveKind.FLAG, cell, (cell,), ()))
+        self._moves.append(Move(MoveKind.FLAG, cell, (cell,), (), None, at))
         return True
 
     def hint(self) -> Hint:
@@ -389,9 +414,9 @@ class Game:
         if hint.step is None or generated is None:
             return hint
         for cell in sorted(hint.step.mines - self._flags):
-            self.toggle_flag(cell)
+            self.toggle_flag(cell, now)
         for cell in sorted(hint.step.safe & self._flags):
-            self.toggle_flag(cell)
+            self.toggle_flag(cell, now)
         safe = sorted(hint.step.safe)
         self._open(generated.board, MoveKind.AUTO, min(safe, default=-1), safe, now)
         return hint
@@ -431,8 +456,17 @@ class Game:
         assert fatal.exploded is not None and self._ended_at is not None
         for cell in fatal.opened:
             del self._revealed[cell]
-        self._moves.append(Move(MoveKind.UNDO, fatal.exploded, (fatal.exploded,), ()))
         self.resume_clock(self._ended_at, now)
+        self._moves.append(
+            Move(
+                MoveKind.UNDO,
+                fatal.exploded,
+                (fatal.exploded,),
+                (),
+                None,
+                self.elapsed(now),
+            )
+        )
         self._ended_at = None
         self._exploded = None
         self._status = GameStatus.PLAYING
@@ -468,7 +502,14 @@ class Game:
                 stack.extend(self._grid.neighbors(current))
         if targets:
             self._moves.append(
-                Move(kind, cell, tuple(targets), tuple(opened), exploded)
+                Move(
+                    kind,
+                    cell,
+                    tuple(targets),
+                    tuple(opened),
+                    exploded,
+                    self.elapsed(now),
+                )
             )
         if (
             exploded is None

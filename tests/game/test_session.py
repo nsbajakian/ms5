@@ -4,11 +4,13 @@ import itertools
 import json
 from collections.abc import Callable
 from concurrent.futures import Executor, Future
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, ParamSpec, TypeVar
 
 import pytest
 
+from analysis import cell_name
 from game import (
     Game,
     GameStatus,
@@ -19,17 +21,25 @@ from game import (
     dumps,
     status_line,
 )
+from game.assists import AssistKind
+from game.history import Mode
+from game.practice import describe_region, describe_rule, open_targets, proven_safe
 from game.session import (
     GENERATING,
+    LADDER,
     LOADING,
     NO_BOARD_YET,
     NO_HINT,
+    NO_RECOMMENDATION,
     ODDS_UNAVAILABLE,
     REPLAY_NO_MOVES,
     REPLAY_TOO_EARLY,
 )
+from game.skills import SkillTracker
+from game.training import DRILLS, RUNGS
 from generator import Generator, Level
-from solver import ProbabilityEngine, ProbabilityStatus
+from solver import ProbabilityEngine, ProbabilityStatus, Rule
+from tests.game.test_training import analyzed
 
 P = ParamSpec("P")
 T = TypeVar("T")
@@ -80,9 +90,12 @@ class Harness:
         self.clock = Clock()
         self.said: list[str] = []
         self.generator = Generator()
+        recorder = StatsRecorder(tmp_path / "stats.json")
+        self.skills = SkillTracker(recorder.history, background=False)
         self.session = Session(
             self.generator,
-            StatsRecorder(tmp_path / "stats.json"),
+            recorder,
+            skills=self.skills,
             say=self.said.append,
             executor=self.executor,
             clock=self.clock,
@@ -205,6 +218,26 @@ def test_a_win_records_a_best_time_notice(tmp_path: Path) -> None:
     assert session.notice == ""
 
 
+def test_recorded_games_are_analyzed_into_the_sitting(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    h.session.update()
+    sitting = h.skills.sitting
+    assert len(sitting.records) == 1 and sitting.pending == 1
+    h.skills.drain()
+    assert h.skills.poll() == 1
+    record = sitting.records[0]
+    assert record.id in sitting.reports and sitting.pending == 0
+    (stored,) = h.session.stats.history.records()
+    assert stored.analysis == sitting.reports[record.id].to_json()
+
+
+def test_close_stops_the_skill_tracker(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.session.close()
+    assert h.skills._stop.is_set()
+
+
 def test_a_loss_records_no_notice(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     h.first_click()
@@ -320,6 +353,8 @@ def test_a_hint_marks_the_game_and_explains_itself(tmp_path: Path) -> None:
     h = Harness(tmp_path)
     h.first_click()
     session = h.session
+    session.hint()
+    session.hint()
     hint = session.hint()
     assert hint is not None and hint.explanation is not None
     assert h.said[-1] == describe(hint.explanation)
@@ -338,6 +373,8 @@ def test_a_hint_warns_about_a_wrong_flag_it_relies_on(tmp_path: Path) -> None:
         session.auto_step()
     wrong = min(hint.step.safe)
     assert session.flag_cell(wrong)
+    session.hint()
+    session.hint()
     hint = session.hint()
     assert hint is not None and wrong in hint.wrong_flags
     assert h.said[-1].endswith(" is wrong.")
@@ -451,3 +488,341 @@ def test_replay_needs_recorded_moves(tmp_path: Path) -> None:
 def test_status_line() -> None:
     game = Game.for_level(Level.BEGINNER)
     assert status_line(game, 0.0) == "Mines  10   Time    0   Click anywhere to start"
+
+
+# The hint ladder and the safety check.
+
+
+def _position_with_hint(h: Harness) -> None:
+    h.first_click()
+    assert h.session.game.hint().explanation is not None
+
+
+def test_hints_escalate_from_region_to_rule_to_cell(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    _position_with_hint(h)
+    game = session.game
+    item = game.hint().explanation
+    assert item is not None
+
+    session.hint()
+    assert session.stats.assists == {AssistKind.HINT_REGION}
+    assert h.said[-1] == describe_region(item, game.grid)
+    shown = session.hint_highlight
+    assert shown is not None and not shown.safe and not shown.mines
+    assert shown.sources == item.sources
+
+    session.hint()
+    assert session.stats.assists == {AssistKind.HINT_REGION, AssistKind.HINT_RULE}
+    assert h.said[-1] == describe_rule(item, game.grid)
+    assert item.rule.value in h.said[-1]
+    assert not any(
+        cell_name(game.grid, c) in h.said[-1]
+        for c in item.safe | item.mines
+        if c not in item.sources
+    )
+
+    session.hint()
+    assert AssistKind.HINT_CELL in session.stats.assists
+    assert h.said[-1].startswith(describe(item))
+    assert session.hint_highlight == item
+    session.hint()  # the last level stays
+    assert session.hint_highlight == item
+
+
+def test_a_move_or_undo_restarts_the_ladder(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    _position_with_hint(h)
+    game = session.game
+    session.hint()
+    session.hint()
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    session.flag_cell(hidden)
+    session.hint()
+    assert session.hint_highlight is not None
+    assert not session.hint_highlight.safe and not session.hint_highlight.mines
+    assert "Look at" in h.said[-1]
+
+    # A loss, then undo, starts over too.
+    session.hint()
+    session.hint()
+    mine = min(game.generated.board.mines - game.flags)  # type: ignore[union-attr]
+    session.open_cell(mine)
+    assert session.undo()
+    session.hint()
+    assert "Look at" in h.said[-1]
+
+
+def test_a_new_game_restarts_the_ladder(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    _position_with_hint(h)
+    session.hint()
+    session.hint()
+    session.new_game()
+    h.first_click()
+    session.hint()
+    assert "Look at" in h.said[-1]
+
+
+def test_hints_mark_nothing_outside_play(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.hint()
+    assert session.stats.assists == set()
+    assert session.hint_highlight is None
+
+
+def test_describe_region_names_a_single_clue(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    _position_with_hint(h)
+    game = h.session.game
+    item = game.hint().explanation
+    assert item is not None
+    one = replace(item, sources=frozenset(list(item.sources)[:1]))
+    assert "1 clue (" in describe_region(one, game.grid)
+    none = replace(item, sources=frozenset())
+    assert "mine count" in describe_rule(none, game.grid)
+
+
+def test_the_safety_check_is_off_by_default(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    game = h.session.game
+    mine = min(game.generated.board.mines)  # type: ignore[union-attr]
+    assert not h.session.needs_confirmation(mine)
+    assert AssistKind.SAFETY_CHECK not in h.session.stats.assists
+
+
+def test_the_safety_check_asks_about_unproven_opens(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.confirm_risky = True
+    # Nothing to check before the first click.
+    assert not session.needs_confirmation(0)
+    h.first_click()
+    game = session.game
+    assert AssistKind.SAFETY_CHECK not in session.stats.assists
+    safe = min(proven_safe(game))
+    assert not session.needs_confirmation(safe)
+    assert AssistKind.SAFETY_CHECK not in session.stats.assists
+    mine = min(game.generated.board.mines)  # type: ignore[union-attr]
+    assert session.needs_confirmation(mine)
+    assert AssistKind.SAFETY_CHECK in session.stats.assists
+    # The answer is the UI's: nothing was opened.
+    assert mine not in game.revealed
+    assert session.needs_confirmation(mine)  # cached analysis, still asks
+    # Flagged and opened-without-effect clicks need nothing.
+    session.flag_cell(mine)
+    assert not session.needs_confirmation(mine)
+
+
+def test_the_safety_check_covers_chords(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    session = h.session
+    session.confirm_risky = True
+    h.first_click()
+    game = session.game
+    number = next(c for c, clue in game.revealed.items() if clue > 0)
+    # Not enough flags: the chord does nothing, so nothing to confirm.
+    assert not session.needs_confirmation(number)
+    # Flag the wrong cells around it: the chord would open the real mines.
+    mines = game.generated.board.mines  # type: ignore[union-attr]
+    neighbors = game.grid.neighbors(number)
+    wrong = [n for n in neighbors if n not in mines and n not in game.revealed]
+    for cell in wrong[: game.revealed[number]]:
+        session.flag_cell(cell)
+    if len(game.flags) == game.revealed[number]:
+        assert session.needs_confirmation(number) == bool(
+            open_targets(game, number) - proven_safe(game)
+        )
+    # A number with every neighbor open has no chord targets.
+    assert open_targets(game, next(iter(game.revealed))) is not None
+
+
+def test_busy_sessions_skip_the_safety_check(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.session.confirm_risky = True
+    h.session.open_cell(0)
+    assert h.session.busy
+    assert not h.session.needs_confirmation(1)
+    h.executor.run()
+    h.session.poll()
+
+
+def test_unproven_opens_are_empty_outside_play_and_on_flags(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    game = h.session.game
+    assert open_targets(game, 0) == frozenset()
+    h.first_click()
+    hidden = next(c for c in game.grid.cells() if c not in game.revealed)
+    game.toggle_flag(hidden, 0.0)
+    assert open_targets(game, hidden) == frozenset()
+
+
+def test_a_win_notice_gives_splits_then_the_gap_to_the_best(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.win()
+    h.session.update()
+    first = h.session.notice
+    assert first.startswith("  New best time! ")
+    assert "25% " in first and "75% " in first
+
+    # A second, slower game: shown against the best.
+    assert h.session.new_game()
+    h.first_click()
+    h.clock.now += 50.0
+    h.finish()
+    h.session.update()
+    assert h.session.notice.endswith(" s on your best")
+    assert "New best" not in h.session.notice
+
+
+def test_assisted_wins_get_no_best_notice(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    assert h.session.hint() is not None
+    h.finish()
+    h.session.update()
+    assert h.session.notice == ""
+
+
+def test_the_ghost_races_the_best_run_of_the_level(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    assert h.session.ghost() is None  # no best yet
+    h.finish()
+    h.session.update()
+    assert h.session.ghost() is None  # not in progress
+
+    assert h.session.new_game()
+    assert h.session.ghost() is None  # before the first click
+    h.first_click()
+    ghost = h.session.ghost()
+    assert ghost is not None
+    assert 0 < ghost.mine <= 1 and "You" in ghost.text
+    assert not h.session.stats.assisted  # watching the ghost is no assist
+
+    # A custom board has no best.
+    game = h.session.game
+    h.session.stats.start(game, None)
+    assert h.session.ghost() is None
+    assert h.session.stats.level is None
+
+
+# Training: drills, the ladder and the recommended drill.
+
+
+def test_a_drill_plays_its_boards_until_a_level_is_chosen(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    drill = DRILLS[Rule.SUBSET]
+    assert h.session.course is None
+    assert h.session.start_drill(Rule.SUBSET)
+    assert h.session.training is drill and h.session.course == "Subset drill"
+    assert h.session.stats.mode == drill.mode and h.session.stats.level is None
+    assert h.said[-1].startswith("Subset drill: 9 by 9 boards with 14 mines")
+    assert "at least 6 times" in h.said[-1]
+    h.win()
+    h.session.update()
+    assert h.session.notice.startswith("  New best time! ")
+    (record,) = h.session.stats.history.records()
+    assert record.mode == drill.mode
+    assert h.session.stats.stats.levels == {}
+
+    # New Game deals another drill board, without a new intro.
+    said = len(h.said)
+    assert h.session.new_game()
+    assert h.session.stats.mode == drill.mode and len(h.said) == said
+    # A level leaves the drill.
+    assert h.session.new_game(Level.EXPERT)
+    assert h.session.training is None and h.session.course is None
+    assert h.session.stats.mode == Mode.of_level(Level.EXPERT)
+
+
+def test_a_one_step_drill_says_once(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_drill(Rule.GLOBAL)
+    assert "Global at least once." in h.said[-1]
+
+
+def test_the_ladder_moves_with_each_rung_game(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_ladder()
+    assert h.session.training == LADDER
+    assert h.session.course == "Rung 1 of 9 (Beginner)"
+    assert h.said[-1].startswith("Rung 1 of 9 (Beginner)\nThe ladder: ")
+    h.win()
+    h.session.update()
+    assert h.said[-1] == "Up to Rung 2 of 9."
+    # The finished game is still the one shown until New Game.
+    assert h.session.course == "Rung 1 of 9 (Beginner)"
+    assert h.session.new_game()
+    assert h.session.stats.mode == RUNGS[1].mode
+    assert h.said[-1] == "Rung 2 of 9"
+
+    # Abandoning a started rung counts as a loss, said before the next rung.
+    h.first_click()
+    assert h.session.new_game()
+    assert h.said[-1].startswith("One more loss in a row moves you down a rung.\n")
+    h.first_click()
+    assert h.session.start_ladder()
+    assert h.said[-1].startswith("Down to Rung 1 of 9 (Beginner).\nRung 1 of 9")
+    assert h.session.stats.mode == RUNGS[0].mode
+
+
+def test_leaving_a_rung_for_a_level_still_moves_the_ladder(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_ladder()
+    h.first_click()
+    assert h.session.new_game(Level.BEGINNER)
+    assert h.said[-1] == "One more loss in a row moves you down a rung."
+    assert h.session.stats.ladder.state.losses == 1
+
+
+def test_the_recommended_drill(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert not h.session.start_recommended()
+    assert h.said[-1] == NO_RECOMMENDATION
+    assert h.session.training is None
+
+    h.session.stats.history.append(analyzed(1, Subset=(4, 1), Overlap=(1, 1)))
+    assert h.session.start_recommended()
+    assert h.session.training is DRILLS[Rule.OVERLAP]
+    assert h.said[-1].startswith(
+        "Recommended for you: the rule you miss most is Overlap.\nOverlap drill: "
+    )
+
+
+def test_training_waits_while_busy(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    grid = h.session.game.grid
+    assert h.session.open_cell(grid.cell(0, 0))
+    assert not h.session.start_drill(Rule.ZERO)
+    assert not h.session.start_ladder()
+    assert not h.session.start_recommended()
+    assert not h.session.new_game(Level.EXPERT)
+    assert h.session.training is None and h.session.level is Level.BEGINNER
+
+
+def test_loading_a_save_leaves_training(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    h.first_click()
+    path = tmp_path / "game.ms5.json"
+    assert h.session.save(path)
+    assert h.session.start_drill(Rule.ZERO)
+    assert h.session.load(path)
+    h.executor.run()
+    assert h.session.poll()
+    assert h.session.training is None
+
+
+def test_the_ghost_races_the_best_of_a_drill(tmp_path: Path) -> None:
+    h = Harness(tmp_path)
+    assert h.session.start_drill(Rule.ZERO)
+    h.win()
+    h.session.update()
+    assert h.session.new_game()
+    h.first_click()
+    assert h.session.ghost() is not None

@@ -359,11 +359,17 @@ identical output.
   board generated with tiers ≤ T is solvable with tiers ≤ T, by
   construction.
 - **Floor:** a solved proof must use its top tier at least
-  `min_top_steps` times (and Overlap `min_overlap` times). A board that
+  `min_top_steps` times (and Overlap `min_overlap` times, and a `focus`
+  rule `min_focus_steps` times, for drills). A board that
   is too easy gets hardening swaps, then a reseed if the budget runs
   out. The hardening swaps are random mine/safe swaps: swaps targeted
   at lower-tier deductions were benchmarked and broke solvability more
   often.
+- **Per-rule counts:** the Numba scorer counts steps per rule
+  (`FastScore.steps_by_rule`, in `Rule` order) and derives the per-tier
+  counts from them, so any rule can carry a floor. Parity tests compare
+  the per-rule counts with the Python `Solver`. A focus rule above the
+  tier ceiling is refused when the `Difficulty` is built.
 
 | Level | Allowed tiers | Floor | Maxima | Typical size / mines |
 |-------|---------------|-------|--------|----------------------|
@@ -437,6 +443,21 @@ decides, so Caps Lock does not start auto-play).
   only; player flags are ignored because they may be wrong). Return the
   lowest-tier available deduction. If the player has wrongly flagged a
   cell the deduction relies on, say so.
+- **Hint ladder.** Pressing Hint again on the same position gives more:
+  the region to look at (columns and rows, the clues outlined), then the
+  rule and its clues, then the full explanation. Each level marks the
+  game with its own assist (`HINT_REGION`, `HINT_RULE`, `HINT_CELL`).
+  Any move (flags included), an undo or a new game starts the ladder
+  again. Its decisions are in `game/practice.py` and `Session.hint`;
+  the wrong-flag warning appears only at the last level.
+- **Safety check.** A practice toggle ("Confirm risky clicks", off by
+  default, not persisted). When on, `Session.needs_confirmation(cell)`
+  is true if a reveal or chord would open a cell that the opened cells
+  do not prove safe (the solver's safe conclusions on
+  `game.knowledge()`); the UI then asks, and the move is played or
+  dropped. Mouse and keyboard share `App.open_cell`. `SAFETY_CHECK` is
+  marked only when the question is asked; nothing is checked before the
+  first click.
 - **Explain move.** Show the premises as highlighted cells with their
   constraints, the rule, and the conclusion in plain language.
 - **Probability overlay.** Mine % per unknown cell from the probability
@@ -455,6 +476,37 @@ decides, so Caps Lock does not start auto-play).
   it was, the game counts as assisted, and nothing more is recorded for
   it, so undo cannot erase a loss. A lost game loaded from a save without
   a move history cannot be undone.
+- **Game history.** Every counted game (won, lost, abandoned) becomes a
+  versioned `GameRecord` in `game/history.py`: id, wall-clock start and
+  end, mode (`level`, `drill` or `rung`, plus a name), level, outcome,
+  seconds, the assists used, the board (size, mines, first click), the
+  timed moves, a derived `summary` and an `analysis` slot that later
+  features fill (per-rule replay results). A record is full (board and
+  moves) or pruned (summary only); everything derived works from a
+  pruned record. The history is the single source of truth: statistics,
+  best times, streaks, goals and later charts are folds of it, and
+  only `level` records enter the statistics, so drills and ladder games
+  can be stored without touching them. Storage is a `history/` directory
+  next to `stats.json` (so `MS5_STATS` moves it too): an append-only
+  `current.jsonl`, rolled into `NNNN.jsonl.xz` (lzma, standard library)
+  every 500 records. At each roll, only the newest 2,000 records and the
+  record holding each mode's best time keep their board and moves; the
+  rest are rewritten, atomically, as summaries. The reader returns all
+  records oldest first, skips a truncated last line and a record that a
+  cut-short roll left in two files. `stats.json` is a cache with a
+  version and a stamp of the history; it is rebuilt when missing or
+  stale. Reset statistics clears the history.
+- **Per-game metrics** are computed when the game is recorded and kept in
+  `summary`: efficiency (clicks per opened cell, wasted clicks), pace
+  (seconds to the first move after the opening click, longest pause,
+  mean time between moves) and accuracy (flag precision against the
+  mines, undos, lost).
+- **Goals** (`game/goals.py`): a win streak, a best time under N seconds
+  or N wins, each at one level. Targets are in `goals.json` next to the
+  history; progress is read from the statistics (so it counts only
+  unassisted preset games) and shown in the Statistics window, where
+  goals are added and removed. **Export history** (Game menu) writes one
+  CSV row per record, pruned ones included.
 - **Replay analysis.** After a game ends, step through it move by move.
   Each move is judged on what the player could see: provably safe
   (forced), or a guess with its mine probability. For a guess with a
@@ -464,6 +516,90 @@ decides, so Caps Lock does not start auto-play).
   and a chord that relied on a wrong flag is called out. The analysis runs in a background thread. It
   is refused while a game is in progress, because it would act as a
   hint.
+- **Skill analysis and the sitting summary** (`game/skills.py`). Every
+  recorded game with its moves is judged on a background thread by the
+  replay analysis, and a `SkillReport` is stored in the record's
+  `analysis`, so it survives pruning. Per proof rule it counts moves
+  *found* (forced moves, credited to the rule that proves them), chances
+  *missed* (guesses made while a safe cell was provable, charged to the
+  rule that proves the replay's suggestion) and the thinking time before
+  found moves (the gap since the previous move). The rule a cell needs is
+  that of the first solver step that decides it, raised to the highest
+  tier in the chain of earlier steps it relies on: the middle of a 1-2-1
+  is decided by Zero, but needs Subset. Guesses with no provable
+  alternative and moves too large to judge are counted apart; the
+  opening and auto steps are not judged. The worker only reads the
+  history: `SkillTracker.poll`, run on the app's tick, writes results
+  with `HistoryStore.set_analysis` (which rewrites the file holding the
+  record and leaves the stamp alone), so it never races an append. A
+  game whose analysis was cut short by quitting is picked up on the next
+  start (the newest 50 unanalyzed records). Totals and the weakest rule
+  (highest miss rate; Phase 3b's "Recommended" uses it) count unassisted
+  games only. **Game > Sitting summary…** describes the games recorded
+  since the app started: counts and best time per mode, the per-rule
+  results and the weakest rule. It is also shown once when you quit,
+  after at least one game was recorded; closing it finishes quitting.
+- **Personal bests and the ghost** (`game/bests.py`). The best of a mode
+  is its fastest unassisted win (earliest on a tie), derived from the
+  history and keyed by `Mode.key`, so drills and ladder rungs get bests
+  too. For a full record, the splits are the game-clock times at which
+  the opened safe cells (undos applied) first reached 25%, 50% and 75%,
+  and the progress curve is the share open over time. `BestBook` reads
+  the history once, when first needed, and `StatsRecorder` keeps it
+  current through its `listeners` hook as games are recorded. A level
+  win's notice shows the splits against the previous best's ("New best
+  time! 41.2 s (25% 6.1 s -0.8, ...)"), or the gap to the best when it
+  is not one; assisted games set and compare nothing. The notice is
+  clipped to the status bar's two lines, so on a narrow board the last
+  splits may not show; the Statistics window lists them. **View > Ghost
+  of best run** (off by default) draws a strip under the status bar
+  with your share of safe cells and the best run's share at the same
+  game-clock time, and how many seconds ahead or behind you are. It
+  reads only the clock and the number of open cells, so it shows
+  nothing about the board and is not an assist. It is hidden on custom
+  boards and when the level has no best. Its decisions are in
+  `game/`; `ui/ghost_strip.py` only draws, and `tools/ui_smoke.py`
+  checks it.
+- **Charts** (`game/charts.py`, `ui/charts_window.py`). **Game > Charts…**
+  plots the history for one mode (a level, or a drill or rung, grouped
+  by `Mode.key`) over all games, the last 100 or the last 20: win rate
+  (rolling over 20 games), times of won games with the best so far,
+  streaks (wins up, games without a win down), the miss rate per rule
+  (rolling over 20 analyzed games; the five most-missed rules, from
+  each record's stored report) and split times (25/50/75%, as in
+  `game.bests`). Which games count follows the statistics: unassisted
+  games of the mode, any outcome, with an abandoned game counting as
+  played and ending a streak. The x axis is the game's number among
+  them, so a range keeps the full run's numbers. Pruned records work
+  in every chart but the splits, which need the moves. `game/charts.py`
+  is pure (series, ranges and tick values as dataclasses) and fully
+  tested; the window only draws them on a Tk canvas, one chart at a time
+  with a radio button each, and redraws on resize. An empty history or a
+  chart with nothing to show gets a message.
+- **Training: drills, the ladder and Recommended** (`game/training.py`,
+  the **Training** menu). A *drill* is a 9×9 board that needs one focus
+  rule (`Difficulty.focus`): Zero and Full 12 times, Subset 6 times with
+  no Overlap, Overlap 4 times, Region and Global once (larger counts for
+  those two often find no board this small). Each was measured to
+  generate in well under a second from any first click. The *ladder* has
+  nine rungs: the five presets with steps between them (9×9 with one
+  pair deduction, 12×12 with two, 20×16 needing Region, and 30×16
+  needing three Region steps before Master). An unassisted win moves you
+  up a rung; two losses in a row move you down one, where an abandoned
+  game counts as a loss and an assisted loss still counts; an assisted
+  win changes nothing. The position is folded from the rung records of
+  the history (`Ladder`, read once like `BestBook` and kept current by
+  a `StatsRecorder` listener), so it needs no state of its own.
+  *Recommended* is the drill for `weakest_rule` over the newest 100
+  unassisted games with a skill report. Drill and rung games are
+  recorded with `StatsRecorder.start(..., mode=Mode(DRILL|RUNG, name))`:
+  they have their own bests, ghost and skill reports and never touch the
+  statistics. New Game (F2) repeats what was played (the same drill, or
+  the current rung); choosing a level or loading a save leaves training.
+  The window title names the drill or rung, and the panel says each
+  ladder move. A game left for another is recorded as abandoned before
+  the next is chosen (`StatsRecorder.abandon`), so the next rung
+  reflects it.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
@@ -805,6 +941,20 @@ Decisions made during implementation that depart from the plan above
   loads but cannot be replayed, and a game continued from one never
   writes a partial history. The golden save gained a `moves` key; the
   golden boards and proofs are unchanged.
+- **Moves are timed; there is no compatibility with older data.** Each
+  move carries `at`, seconds on the game clock (`Game.elapsed`), as a
+  sixth item of its JSON form, so `toggle_flag` takes `now`. Old saves
+  and the old `stats.json` no longer load. The golden save was
+  regenerated again (boards and proofs unchanged). `stats.json` is
+  version 2, a cache of the history.
+- **History bookkeeping choices.** `Outcome` lives in `game/history.py`
+  (re-exported by `game`). A game without a complete move log (loaded
+  from a save without moves) is stored as a pruned record with an empty
+  summary. A chord with nothing to open is not a move in the log, so
+  `wasted_clicks` counts only clicks that opened nothing and flags that
+  were removed again. `StatsRecorder.start` takes `now` to time an
+  abandoned game. Goals are kept outside `StatsRecorder` because their
+  progress reads `Stats`.
 - **The first board does not wait for the worker pool.** The app starts
   the pool with `Generator.start(background=True)`: a daemon thread
   loads the Numba kernels in the app's process, then starts and warms

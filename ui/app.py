@@ -13,6 +13,7 @@ import tkinter as tk
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from tkinter import messagebox
 from typing import Any
 
 from analysis import Explanation
@@ -21,17 +22,24 @@ from game import (
     AKey,
     Game,
     GameStatus,
+    GoalStore,
     KeyboardCursor,
     Session,
     StatsRecorder,
     a_key_action,
+    export_history,
+    goals_path,
 )
+from game.training import DRILLS
 from generator import Generator, Level
+from solver import Rule
 
 from .assist import Assistant
 from .board_view import CELL, BoardView
+from .charts_window import ChartsWindow
 from .darkmode import enable_dark_title_bar
-from .files import ask_open_path, ask_save_path
+from .files import ask_export_path, ask_open_path, ask_save_path
+from .ghost_strip import GhostStrip
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
@@ -44,6 +52,7 @@ from .scaling import (
     enable_dpi_awareness,
     fit_cell,
 )
+from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
 from .status_bar import StatusBar
 from .theme import Theme
@@ -56,8 +65,20 @@ GAME_MENU = "Game"
 UNDO_LABEL = "Undo losing move"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
+GHOST_LABEL = "Ghost of best run"
+CONFIRM_LABEL = "Confirm risky clicks"
+SITTING_LABEL = "Sitting summary…"
+CHARTS_LABEL = "Charts…"
+TRAINING_MENU = "Training"
+RECOMMENDED_LABEL = "Recommended drill"
+LADDER_LABEL = "Climb the ladder"
+RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
+
+
+def _ask_risky(question: str) -> bool:
+    return bool(messagebox.askyesno("Risky click", question))
 
 
 class App:
@@ -93,6 +114,7 @@ class App:
         self.session = Session(
             generator, StatsRecorder(stats_path), say=lambda text: self.say(text)
         )
+        self.goals = GoalStore(goals_path(self.session.stats.path))
         # The game last drawn: a different one resets the view.
         self._shown: Game | None = None
         self._polling = False
@@ -102,6 +124,7 @@ class App:
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(self.root, self.theme, self.new_game, self.undo)
+        self.ghost_strip = GhostStrip(self.root, self.theme, self.status_bar.frame)
         self.board_view = BoardView(
             self.root, self.theme, cell_size(self.dpi, self.zoom_index)
         )
@@ -119,6 +142,11 @@ class App:
 
         # The overlay's menu check mark; ``draw`` passes it to the session.
         self.show_probability = tk.BooleanVar(value=False)
+        # Practice: ask before opening a cell the view does not prove safe.
+        self.confirm_risky = tk.BooleanVar(value=False)
+        # View: race the best run of the level (not an assist).
+        self.show_ghost = tk.BooleanVar(value=False)
+        self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
             self.theme,
@@ -132,6 +160,8 @@ class App:
         # Cmd+Q / the app menu's Quit, which go through Tcl's exit and
         # would skip run()'s cleanup) closes the worker pool first.
         self._closed = False
+        # The summary shown on quit; set once it has been shown.
+        self.sitting_window: SittingWindow | None = None
         self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.shutdown)
@@ -234,6 +264,9 @@ class App:
             MenuEntry("Save…", self.save_dialog, f"{MOD_LABEL}+S"),
             MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
             MenuEntry("Statistics…", self.show_stats),
+            MenuEntry("Export history…", self.export_history),
+            MenuEntry(SITTING_LABEL, self.show_sitting),
+            MenuEntry(CHARTS_LABEL, self.show_charts),
             SEPARATOR,
             MenuEntry("Quit", self.shutdown),
         ]
@@ -241,6 +274,7 @@ class App:
             MenuEntry(
                 "Probability overlay", self.draw, "P", variable=self.show_probability
             ),
+            MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
             SEPARATOR,
             MenuEntry("Hint", self.show_hint, "H"),
             MenuEntry("Auto step", self.auto_step, "A"),
@@ -254,8 +288,25 @@ class App:
             MenuEntry("Zoom In", self.zoom_in, f"{MOD_LABEL}++"),
             MenuEntry("Zoom Out", self.zoom_out, f"{MOD_LABEL}+-"),
             MenuEntry("Actual Size", self.reset_zoom, f"{MOD_LABEL}+0"),
+            SEPARATOR,
+            MenuEntry(GHOST_LABEL, self._show_status, variable=self.show_ghost),
         ]
-        return [Menu(GAME_MENU, game), Menu(ASSIST_MENU, assist), Menu("View", view)]
+        training = [
+            MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
+            SEPARATOR,
+            *(
+                MenuEntry(drill.label, partial(self.start_drill, rule))
+                for rule, drill in DRILLS.items()
+            ),
+            SEPARATOR,
+            MenuEntry(LADDER_LABEL, self.start_ladder),
+        ]
+        return [
+            Menu(GAME_MENU, game),
+            Menu(TRAINING_MENU, training),
+            Menu(ASSIST_MENU, assist),
+            Menu("View", view),
+        ]
 
     def _bind_keys(self) -> None:
         for key in ("plus", "equal"):
@@ -313,10 +364,49 @@ class App:
         """
         stats = self.session.stats
         if confirm is None:
-            return open_stats_window(self.root, self.theme, stats.stats, stats.reset)
+            return open_stats_window(
+                self.root,
+                self.theme,
+                stats.stats,
+                self.goals,
+                stats.reset,
+                bests=lambda: stats.bests.bests(),
+            )
         return open_stats_window(
-            self.root, self.theme, stats.stats, stats.reset, confirm
+            self.root,
+            self.theme,
+            stats.stats,
+            self.goals,
+            stats.reset,
+            confirm,
+            lambda: stats.bests.bests(),
         )
+
+    def export_history(self, path: Path | None = None) -> None:
+        """Write the game history to a CSV file and say how it went.
+
+        Args:
+            path: Destination; a dialog asks if omitted.
+        """
+        path = path or ask_export_path(self.root)
+        if path is not None:
+            self.say(export_history(self.session.stats.history, path))
+
+    def show_sitting(self) -> SittingWindow:
+        """Open the summary of the games played since the app started.
+
+        Returns:
+            The window.
+        """
+        return SittingWindow(self.root, self.theme, self.session.skills.sitting)
+
+    def show_charts(self) -> ChartsWindow:
+        """Open the charts of the game history.
+
+        Returns:
+            The window.
+        """
+        return ChartsWindow(self.root, self.theme, self.session.stats.history.records)
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
@@ -407,6 +497,9 @@ class App:
     def _show_new_game(self) -> None:
         # A new or loaded game: stop auto-play, hide the cursor, resize.
         self._shown = self.game
+        course = self.session.course
+        title = self.theme.title
+        self.root.title(f"{title}: {course}" if course else title)
         self.autoplay = False
         self.keyboard.hide()
         self._fit_board()
@@ -421,6 +514,7 @@ class App:
         self.board_view.set_cell_size(size, grid)
         # The canvas has 8 pixels of padding on each side, like the bars.
         self.status_bar.set_width(grid.width * size + 16)
+        self.ghost_strip.set_width(grid.width * size + 16)
 
     def set_zoom(self, index: int) -> None:
         """Set the zoom level and redraw.
@@ -476,6 +570,25 @@ class App:
         if self.session.new_game(level):
             self.draw()
 
+    def start_drill(self, rule: Rule) -> None:
+        """Play drill boards that need one rule.
+
+        Args:
+            rule: The rule to practice.
+        """
+        if self.session.start_drill(rule):
+            self.draw()
+
+    def start_recommended(self) -> None:
+        """Play the drill for the rule missed most often lately."""
+        if self.session.start_recommended():
+            self.draw()
+
+    def start_ladder(self) -> None:
+        """Play the ladder from the current rung."""
+        if self.session.start_ladder():
+            self.draw()
+
     def undo(self) -> None:
         """Take back the losing move; ignored when there is none."""
         if self.session.undo():
@@ -513,6 +626,9 @@ class App:
         Args:
             cell: Cell id.
         """
+        self.session.confirm_risky = self.confirm_risky.get()
+        if self.session.needs_confirmation(cell) and not self.ask_risky(RISKY_QUESTION):
+            return
         if not self.session.open_cell(cell):
             return
         if self.session.busy:
@@ -604,12 +720,17 @@ class App:
     # Drawing.
 
     def _tick(self) -> None:
+        # Store the skill analyses finished in the background.
+        self.session.skills.poll()
         self._show_status()
         self.root.after(TICK_MS, self._tick)
 
     def _show_status(self) -> None:
         lost = not self.session.busy and self.game.status is GameStatus.LOST
         self.status_bar.show(self.session.status_text(), lost, self.session.can_undo)
+        # The ghost only reads the clock and the cell count: no assist.
+        ghost = self.session.ghost() if self.show_ghost.get() else None
+        self.ghost_strip.show(ghost)
 
     def draw(self, keep_highlight: bool = False) -> None:
         """Redraw the board and the status bar.
@@ -623,6 +744,7 @@ class App:
         if not keep_highlight:
             self.highlight = None
         self.session.overlay = self.show_probability.get()
+        self.session.confirm_risky = self.confirm_risky.get()
         odds = self.session.probabilities()
         self.board_view.draw(self.game, odds, self.highlight, self.keyboard.cell)
         self.session.update()
@@ -632,9 +754,17 @@ class App:
     def shutdown(self) -> None:
         """Stop background work, close the worker pool and the window.
 
-        Safe to call more than once.
+        The first call after a game was recorded shows the sitting's
+        summary instead; closing it calls this again. Safe to call more
+        than once.
         """
         if self._closed:
+            return
+        # The sitting's summary is shown once, before the first way out.
+        if self.sitting_window is None and self.session.skills.sitting.records:
+            self.sitting_window = SittingWindow(
+                self.root, self.theme, self.session.skills.sitting, self.shutdown
+            )
             return
         self._closed = True
         self.session.close()
