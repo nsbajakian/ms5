@@ -230,6 +230,11 @@ class App:
         self.canvas.bind(
             f"<ButtonRelease-{right}>", partial(self._on_release, MouseButton.RIGHT)
         )
+        # Tk numbers the middle button 3 on macOS and 2 elsewhere.
+        middle = "3" if sys.platform == "darwin" else "2"
+        self.canvas.bind(
+            f"<ButtonPress-{middle}>", partial(self._on_press, MouseButton.MIDDLE)
+        )
         self.canvas.bind("<Motion>", self.on_motion)
         # A button released while another window had the focus never ends.
         # Losing the focus, or being minimized, may also pause the game.
@@ -953,6 +958,8 @@ class App:
             self.flag_cell(click.cell)
         elif click.action is MouseAction.CYCLE:
             self.cycle_cell(click.cell)
+        elif click.action is MouseAction.MARK:
+            self.mark_cell(click.cell)
         else:
             # Opening a number chords it, so a chord is an open.
             self.open_cell(click.cell)

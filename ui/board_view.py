@@ -27,6 +27,7 @@ from .theme import (
 CELL = BASE_CELL
 HIGHLIGHT_TAG = "highlight"
 WARNING_TAG = "warning"
+MARK_TAG = "mark"
 CURSOR_COLOR = "#8C929A"
 
 # A cell's appearance: fill, text, text color, font.
@@ -170,6 +171,7 @@ class BoardView:
             canvas.itemconfigure(rect, fill=fill)
             canvas.itemconfigure(label, text=text, fill=color, font=font)
             self._shown[cell] = look
+        self.draw_marks(game)
         canvas.delete(HIGHLIGHT_TAG)
         if highlight is not None:
             self.draw_highlight(highlight, game.grid)
@@ -253,7 +255,7 @@ class BoardView:
             elif show_mines and board is not None and board.is_mine(cell):
                 text, font = "●", symbol
             elif cell in marks:
-                text, color, font = "✓", theme.mark, symbol
+                pass  # drawn by ``draw_marks`` as an inset border
             elif cell in numbers:
                 shown = numbers[cell]
                 text, color = str(shown), _number_color(shown, theme)
@@ -265,6 +267,27 @@ class BoardView:
                 text, color, font = f"{round(p * 100)}", risk_color(p), odds_font
             looks.append((fill, text, color, font))
         return looks
+
+    def draw_marks(self, game: BoardState) -> None:
+        """Outline each safe mark with a faint border inset from the cell's edges.
+
+        Args:
+            game: Game whose marks to draw.
+        """
+        canvas, size = self.canvas, self.cell_size
+        canvas.delete(MARK_TAG)
+        inset = max(4, size // 5)
+        for cell in game.marks:
+            x, y = game.grid.coords(cell)
+            canvas.create_rectangle(
+                x * size + inset,
+                y * size + inset,
+                (x + 1) * size - inset,
+                (y + 1) * size - inset,
+                outline=self.theme.mark,
+                width=2,
+                tags=(MARK_TAG,),
+            )
 
     def draw_warnings(self, warnings: FlagWarnings, grid: Grid) -> None:
         """Outline the flags and numbers the flag check found wrong.

@@ -1650,7 +1650,7 @@ def build_steps(smoke: Smoke) -> None:
     def marks_and_overlays() -> None:
         from dataclasses import replace
 
-        from game import AssistKind, MoveKind, SettingsStore
+        from game import AssistKind, MouseButton, MoveKind, SettingsStore
         from game.practice import proven_safe
         from ui.theme import WARN_FLAG, WARN_NUMBER
 
@@ -1670,11 +1670,27 @@ def build_steps(smoke: Smoke) -> None:
         smoke.key("m")
         marked = spot in game.marks
         symbol = smoke.item(app.board_view._items[spot][1], "text")
+        border = app.canvas.find_withtag("mark")
+        outline = smoke.item(border[0], "outline") if border else ""
         smoke.key("m")
         smoke.check(
-            "M marks and unmarks the cursor cell, drawn as a check",
-            marked and symbol == "✓" and spot not in game.marks,
-            symbol,
+            "M marks and unmarks the cursor cell, drawn as an inset border",
+            marked
+            and symbol == ""
+            and len(border) == 1
+            and outline == app.theme.mark
+            and spot not in game.marks
+            and not app.canvas.find_withtag("mark"),
+            (symbol, outline),
+        )
+        # The middle button marks and unmarks too.
+        app.press(MouseButton.MIDDLE, smoke.event(spot))
+        app.release(MouseButton.MIDDLE, smoke.event(spot))
+        middle_marked = spot in game.marks
+        app.press(MouseButton.MIDDLE, smoke.event(spot))
+        smoke.check(
+            "the middle button marks and unmarks a cell",
+            middle_marked and spot not in game.marks,
         )
         smoke.check(
             "a mark is no flag and leaves the counter alone",
