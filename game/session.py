@@ -25,6 +25,14 @@ from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Proo
 from .assists import AssistKind
 from .game import Game, GameStatus, Hint
 from .levels import level_for
+from .practice import (
+    HintLevel,
+    describe_region,
+    describe_rule,
+    open_targets,
+    partial_highlight,
+    proven_safe,
+)
 from .save import SaveError, dumps, loads
 from .stats import StatsRecorder
 
@@ -134,6 +142,12 @@ class Session:
         self._busy_message = ""
         self.notice = ""
         self.overlay = False
+        # Practice: ask before opening what the view does not prove safe.
+        self.confirm_risky = False
+        self._safe: tuple[tuple[Game, int], frozenset[int]] | None = None
+        # The hint ladder: the last level shown and where it was shown.
+        self._ladder: tuple[tuple[Game, int], HintLevel] | None = None
+        self.hint_highlight: Explanation | None = None
         self._engine = engine or ProbabilityEngine()
         self._odds: tuple[tuple[Game, int], ProbabilityResult] | None = None
         self.level = level
@@ -238,6 +252,8 @@ class Session:
         self._game.undo(self._clock())
         # The next position can open as many cells as an earlier one.
         self._odds = None
+        self._ladder = None
+        self._safe = None
         self._say(UNDONE)
         return True
 
@@ -278,28 +294,81 @@ class Session:
     # Assists.
 
     def hint(self) -> Hint | None:
-        """Find the next deduction and tell the player about it.
+        """Tell the player about the next deduction, a step at a time.
+
+        Asking again for the same position gives more: first the region
+        to look at, then the rule and its clues, then the whole
+        explanation. Each level marks the game with its own assist. Any
+        move or undo, or a new game, starts the ladder again.
 
         Returns:
-            The hint, or None when busy.
+            The hint, or None when busy. ``hint_highlight`` holds what
+            to outline for the level given.
         """
         if self.busy:
             return None
         game = self._game
+        level = HintLevel.CELL
+        position = (game, len(game.moves))
         # A hint before the first click or after the end gives nothing
         # away about this game.
         if game.status is GameStatus.PLAYING:
-            self.stats.mark_assisted(AssistKind.HINT_CELL)
+            level = HintLevel.REGION
+            if self._ladder is not None and self._ladder[0] == position:
+                level = self._ladder[1].next
+            self.stats.mark_assisted(level.kind)
         hint = game.hint()
+        self.hint_highlight = None
         if hint.explanation is None:
             self._say("" if game.finished else NO_HINT)
             return hint
-        warning = ""
-        if hint.wrong_flags:
-            names = ", ".join(cell_name(game.grid, c) for c in sorted(hint.wrong_flags))
-            warning = f"\nCareful: the flag on {names} is wrong."
-        self._say(describe(hint.explanation) + warning)
+        self._ladder = (position, level)
+        item = hint.explanation
+        if level is HintLevel.REGION:
+            self.hint_highlight = partial_highlight(item)
+            self._say(describe_region(item, game.grid))
+        elif level is HintLevel.RULE:
+            self.hint_highlight = partial_highlight(item)
+            self._say(describe_rule(item, game.grid))
+        else:
+            self.hint_highlight = item
+            warning = ""
+            if hint.wrong_flags:
+                names = ", ".join(
+                    cell_name(game.grid, c) for c in sorted(hint.wrong_flags)
+                )
+                warning = f"\nCareful: the flag on {names} is wrong."
+            self._say(describe(item) + warning)
         return hint
+
+    def needs_confirmation(self, cell: int) -> bool:
+        """Report whether opening a cell must be confirmed first.
+
+        True only in practice mode (``confirm_risky``) when the click
+        would open a cell the player's view does not prove safe, by a
+        reveal or a chord. Reporting it marks the game as assisted: the
+        UI is about to ask. Before the first click there is nothing to
+        check.
+
+        Args:
+            cell: Cell the player clicked.
+
+        Returns:
+            True when the UI must ask before calling ``open_cell``.
+        """
+        if not self.confirm_risky or self.busy:
+            return False
+        game = self._game
+        targets = open_targets(game, cell)
+        if not targets:
+            return False
+        key = (game, len(game.revealed))
+        if self._safe is None or self._safe[0] != key:
+            self._safe = (key, proven_safe(game))
+        if targets <= self._safe[1]:
+            return False
+        self.stats.mark_assisted(AssistKind.SAFETY_CHECK)
+        return True
 
     def auto_step(self) -> Hint | None:
         """Play the next deduction and tell the player about it.

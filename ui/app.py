@@ -13,6 +13,7 @@ import tkinter as tk
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
+from tkinter import messagebox
 from typing import Any
 
 from analysis import Explanation
@@ -56,8 +57,14 @@ GAME_MENU = "Game"
 UNDO_LABEL = "Undo losing move"
 MOD = "Command" if sys.platform == "darwin" else "Control"
 MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
+CONFIRM_LABEL = "Confirm risky clicks"
+RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
+
+
+def _ask_risky(question: str) -> bool:
+    return bool(messagebox.askyesno("Risky click", question))
 
 
 class App:
@@ -119,6 +126,9 @@ class App:
 
         # The overlay's menu check mark; ``draw`` passes it to the session.
         self.show_probability = tk.BooleanVar(value=False)
+        # Practice: ask before opening a cell the view does not prove safe.
+        self.confirm_risky = tk.BooleanVar(value=False)
+        self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
             self.theme,
@@ -241,6 +251,7 @@ class App:
             MenuEntry(
                 "Probability overlay", self.draw, "P", variable=self.show_probability
             ),
+            MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
             SEPARATOR,
             MenuEntry("Hint", self.show_hint, "H"),
             MenuEntry("Auto step", self.auto_step, "A"),
@@ -513,6 +524,9 @@ class App:
         Args:
             cell: Cell id.
         """
+        self.session.confirm_risky = self.confirm_risky.get()
+        if self.session.needs_confirmation(cell) and not self.ask_risky(RISKY_QUESTION):
+            return
         if not self.session.open_cell(cell):
             return
         if self.session.busy:
@@ -623,6 +637,7 @@ class App:
         if not keep_highlight:
             self.highlight = None
         self.session.overlay = self.show_probability.get()
+        self.session.confirm_risky = self.confirm_risky.get()
         odds = self.session.probabilities()
         self.board_view.draw(self.game, odds, self.highlight, self.keyboard.cell)
         self.session.update()
