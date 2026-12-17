@@ -85,6 +85,7 @@ class Harness:
         tmp_path: Path,
         level: Level = Level.BEGINNER,
         engine: ProbabilityEngine | None = None,
+        autosave: Path | None = None,
     ) -> None:
         self.executor = StepExecutor()
         self.clock = Clock()
@@ -102,6 +103,7 @@ class Harness:
             seeds=itertools.count(1).__next__,
             level=level,
             engine=engine,
+            autosave=autosave,
         )
 
     def first_click(self) -> None:

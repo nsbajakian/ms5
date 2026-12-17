@@ -11,8 +11,9 @@ Rules:
 - A game counts once, when it ends: won or lost.
 - A game replaced by a new one (New Game, a level change or loading a
   save) after at least one cell was opened counts as *abandoned*. It is
-  played and not won, and it ends the win streak. Games left by quitting
-  the app are not counted.
+  played and not won, and it ends the win streak. A game left by quitting
+  the app is autosaved (``game.autosave``): it counts only once it ends
+  after being resumed, or as abandoned when resuming is declined.
 - A game is *assisted* when it was loaded from a save, or when any Assist
   feature was used during play: hint, auto step, auto play, the
   probability overlay or the proof (list or graph). Assisted games are
@@ -30,7 +31,7 @@ import json
 import os
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
@@ -51,6 +52,7 @@ from .history import (
     Outcome,
     history_dir,
 )
+from .moves import Move
 from .training import Climb, Ladder
 
 STATS_VERSION = 2
@@ -418,6 +420,7 @@ class StatsRecorder:
         now: float = 0.0,
         *,
         mode: Mode | None = None,
+        assists: Iterable[AssistKind] = (),
     ) -> Recorded | None:
         """Follow a new game, recording the previous one if abandoned.
 
@@ -430,6 +433,8 @@ class StatsRecorder:
                 game.
             mode: The mode of a drill or rung, recorded in the history
                 only; None for a level game or a custom board.
+            assists: Assists the game has already had, for a game
+                resumed from its autosave.
 
         Returns:
             The abandoned previous game's record, if there was one.
@@ -444,9 +449,50 @@ class StatsRecorder:
             mode = Mode.of_level(level)
         previous = self.abandon(now)
         self._game, self._level, self._mode = game, level, mode
-        self._assists = {AssistKind.LOADED} if assisted else set()
+        self._assists = set(assists) | ({AssistKind.LOADED} if assisted else set())
         self._done = False
         return previous
+
+    @property
+    def recorded(self) -> bool:
+        """Return whether the current game has been recorded.
+
+        Returns:
+            True once it ended or was abandoned; nothing more is recorded
+            for it, even when a losing move is undone.
+        """
+        return self._done
+
+    def record_abandoned(
+        self,
+        *,
+        mode: Mode | None,
+        seconds: float,
+        assists: Iterable[AssistKind],
+        board: BoardRecord | None,
+        moves: Sequence[Move] | None,
+    ) -> Recorded | None:
+        """Record a game of an earlier run as abandoned, without its ``Game``.
+
+        Used when the player declines to resume an autosaved game.
+
+        Args:
+            mode: The mode it was recorded under; None for a custom board,
+                which is not recorded.
+            seconds: Time played.
+            assists: Assists it had.
+            board: Its board, for a full record.
+            moves: Its moves, for a full record.
+
+        Returns:
+            What changed, or None for a custom board.
+        """
+        if mode is None:
+            return None
+        level = Level(mode.name) if mode.kind is ModeKind.LEVEL else None
+        return self._append(
+            mode, level, Outcome.ABANDONED, seconds, frozenset(assists), board, moves
+        )
 
     def mark_assisted(self, kind: AssistKind) -> None:
         """Note that an assist was used in the current game.
@@ -513,7 +559,7 @@ class StatsRecorder:
 
     def _record(self, game: Game, outcome: Outcome, now: float) -> Recorded | None:
         self._done = True
-        level, mode = self._level, self._mode
+        mode = self._mode
         if mode is None:
             return None
         seconds = game.elapsed(now)
@@ -529,12 +575,26 @@ class StatsRecorder:
                 request.first_click,
             )
             moves = game.moves
+        return self._append(
+            mode, self._level, outcome, seconds, frozenset(self._assists), board, moves
+        )
+
+    def _append(
+        self,
+        mode: Mode,
+        level: Level | None,
+        outcome: Outcome,
+        seconds: float,
+        assists: frozenset[AssistKind],
+        board: BoardRecord | None,
+        moves: Sequence[Move] | None,
+    ) -> Recorded:
         record = GameRecord.new(
             mode=mode,
             level=level,
             outcome=outcome,
             seconds=seconds,
-            assists=self._assists,
+            assists=assists,
             ended=self._wall(),
             board=board,
             moves=moves,
@@ -550,7 +610,7 @@ class StatsRecorder:
                 mode,
                 None,
                 outcome,
-                self.assisted,
+                bool(assists),
                 seconds if won else None,
                 comparison is not None and comparison.new_best,
             )
@@ -558,7 +618,7 @@ class StatsRecorder:
             level,
             outcome,
             seconds if outcome is Outcome.WON else None,
-            self.assisted,
+            bool(assists),
         )
         self.stats.stamp = self.history.stamp()
         save(self.stats, self.path)

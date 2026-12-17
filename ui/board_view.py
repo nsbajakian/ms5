@@ -178,6 +178,33 @@ class BoardView:
             self.draw_warnings(warnings, game.grid)
         self.draw_cursor(cursor, game.grid)
 
+    def cover(self, grid: Grid, text: str) -> None:
+        """Hide the board behind a plain cover, as while paused.
+
+        The next ``draw`` rebuilds every cell.
+
+        Args:
+            grid: Board geometry.
+            text: What to show on the cover.
+        """
+        canvas, size = self.canvas, self.cell_size
+        canvas.delete("all")
+        self._game = None
+        self._items = []
+        width, height = grid.width * size, grid.height * size
+        canvas.create_rectangle(
+            0, 0, width, height, fill=self.theme.hidden, outline=self.theme.outline
+        )
+        canvas.create_text(
+            width // 2,
+            height // 2,
+            text=text,
+            fill=self.theme.text,
+            font=("TkDefaultFont", 14),
+            justify="center",
+            width=max(width - 16, 1),
+        )
+
     def _rebuild(self, game: BoardState) -> None:
         # One rectangle and one (initially empty) text item per cell.
         canvas, size, theme = self.canvas, self.cell_size, self.theme

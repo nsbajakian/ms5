@@ -49,8 +49,8 @@ class Settings:
             it to the nearest zoom level it has.
         show_ghost: View > Ghost of best run.
         effective_numbers: View > Effective numbers.
-        pause_on_focus_loss: Pause when the window loses focus. Kept for
-            the pause feature; nothing reads it yet.
+        pause_on_focus_loss: Pause when the window loses focus or is
+            minimized.
     """
 
     bindings: Bindings = field(default_factory=Bindings)
