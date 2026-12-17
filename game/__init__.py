@@ -35,6 +35,15 @@ from .history import (
 )
 from .levels import level_for
 from .moves import Move, MoveKind
+from .proof_run import (
+    OrderDifference,
+    ProofBoard,
+    describe_difference,
+    differences,
+    player_stages,
+    proof_cells_at,
+    proof_stages,
+)
 from .replay import (
     MoveAnalysis,
     ReplayAnalyzer,
@@ -51,6 +60,7 @@ from .save import SaveError, dumps, loads
 from .session import Session, describe, status_line
 from .skills import Sitting, SkillReport, SkillTracker
 from .stats import LevelStats, Recorded, Stats, StatsRecorder
+from .thinking import Heat, heat, pauses
 
 __all__ = [
     "CURSOR_KEYS",
@@ -69,6 +79,7 @@ __all__ = [
     "Goal",
     "GoalKind",
     "GoalStore",
+    "Heat",
     "Hint",
     "HistoryStore",
     "KeyboardCursor",
@@ -79,10 +90,12 @@ __all__ = [
     "Move",
     "MoveAnalysis",
     "MoveKind",
+    "OrderDifference",
     "Outcome",
     "PersonalBest",
     "Progress",
     "ProgressCurve",
+    "ProofBoard",
     "Recorded",
     "ReplayAnalyzer",
     "ReplayBoard",
@@ -103,11 +116,14 @@ __all__ = [
     "describe",
     "describe_clicks",
     "describe_comparison",
+    "describe_difference",
     "describe_efficiency",
+    "differences",
     "dumps",
     "export_history",
     "ghost_state",
     "goals_path",
+    "heat",
     "level_for",
     "loads",
     "mean_efficiencies",
@@ -115,8 +131,12 @@ __all__ = [
     "narrate",
     "narrate_summary",
     "parse_goal",
+    "pauses",
+    "player_stages",
     "progress",
     "progress_curve",
+    "proof_cells_at",
+    "proof_stages",
     "split_times",
     "status_line",
     "summarize",
