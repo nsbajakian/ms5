@@ -32,6 +32,7 @@ from typing import Any
 
 from generator import Level
 
+from .assists import AssistKind
 from .game import Game, GameStatus
 
 STATS_VERSION = 1
@@ -301,7 +302,7 @@ class StatsRecorder:
         self.stats = load(self.path)
         self._game: Game | None = None
         self._level: Level | None = None
-        self._assisted = False
+        self._assists: set[AssistKind] = set()
         self._done = False
 
     @property
@@ -311,7 +312,16 @@ class StatsRecorder:
         Returns:
             True after an assist was used or for a loaded game.
         """
-        return self._assisted
+        return bool(self._assists)
+
+    @property
+    def assists(self) -> frozenset[AssistKind]:
+        """Return the assists the current game has had.
+
+        Returns:
+            Assist kinds, ``LOADED`` included for a loaded game.
+        """
+        return frozenset(self._assists)
 
     def start(
         self, game: Game, level: Level | None, assisted: bool = False
@@ -328,12 +338,17 @@ class StatsRecorder:
         """
         previous = self._abandon()
         self._game, self._level = game, level
-        self._assisted, self._done = assisted, False
+        self._assists = {AssistKind.LOADED} if assisted else set()
+        self._done = False
         return previous
 
-    def mark_assisted(self) -> None:
-        """Note that an assist was used in the current game."""
-        self._assisted = True
+    def mark_assisted(self, kind: AssistKind) -> None:
+        """Note that an assist was used in the current game.
+
+        Args:
+            kind: Which assist.
+        """
+        self._assists.add(kind)
 
     def update(self, now: float) -> Recorded | None:
         """Record the current game if it has just ended.
@@ -371,6 +386,6 @@ class StatsRecorder:
         self._done = True
         if self._level is None:
             return None
-        result = self.stats.record(self._level, outcome, seconds, self._assisted)
+        result = self.stats.record(self._level, outcome, seconds, self.assisted)
         save(self.stats, self.path)
         return result

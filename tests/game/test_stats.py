@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from game import Game, LevelStats, Outcome, Stats, StatsRecorder
+from game import AssistKind, Game, LevelStats, Outcome, Stats, StatsRecorder
 from game.stats import RECENT_LIMIT, STATS_VERSION, default_path, load, save
 from generator import Level
 from tests.fixtures import ONE_TWO_ONE
@@ -211,13 +211,14 @@ def test_recorder_losses_abandons_and_assists(tmp_path: Path) -> None:
     # Assisted games are counted separately.
     recorder.start(won_game(5.0), BEGINNER)
     assert not recorder.assisted
-    recorder.mark_assisted()
+    recorder.mark_assisted(AssistKind.HINT_CELL)
     assert recorder.assisted
+    assert recorder.assists == {AssistKind.HINT_CELL}
     assisted = recorder.update(9.0)
     assert assisted is not None and assisted.assisted and not assisted.new_best
     # Loaded games start out assisted.
     recorder.start(new_game(), BEGINNER, assisted=True)
-    assert recorder.assisted
+    assert recorder.assists == {AssistKind.LOADED}
     entry = recorder.stats.level(BEGINNER)
     assert (entry.played, entry.lost, entry.abandoned) == (2, 1, 1)
     assert (entry.assisted_played, entry.assisted_won) == (1, 1)

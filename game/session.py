@@ -22,6 +22,7 @@ from analysis import Explanation, cell_name
 from generator import Generator, Level
 from solver import ProbabilityEngine, ProbabilityResult, ProbabilityStatus, Proof
 
+from .assists import AssistKind
 from .game import Game, GameStatus, Hint
 from .levels import level_for
 from .save import SaveError, dumps, loads
@@ -233,7 +234,7 @@ class Session:
         if not self.can_undo:
             return False
         self.update()
-        self.stats.mark_assisted()
+        self.stats.mark_assisted(AssistKind.UNDO)
         self._game.undo(self._clock())
         # The next position can open as many cells as an earlier one.
         self._odds = None
@@ -288,7 +289,7 @@ class Session:
         # A hint before the first click or after the end gives nothing
         # away about this game.
         if game.status is GameStatus.PLAYING:
-            self.stats.mark_assisted()
+            self.stats.mark_assisted(AssistKind.HINT_CELL)
         hint = game.hint()
         if hint.explanation is None:
             self._say("" if game.finished else NO_HINT)
@@ -309,7 +310,7 @@ class Session:
         """
         if self.busy or self._game.status is not GameStatus.PLAYING:
             return None
-        self.stats.mark_assisted()
+        self.stats.mark_assisted(AssistKind.AUTO_STEP)
         hint = self._game.auto_step(self._clock())
         if hint.explanation is not None:
             self._say(describe(hint.explanation))
@@ -325,7 +326,7 @@ class Session:
         game = self._game
         if not self.overlay or self.busy or game.status is not GameStatus.PLAYING:
             return None
-        self.stats.mark_assisted()
+        self.stats.mark_assisted(AssistKind.PROBABILITIES)
         # The player's view only changes when cells open, so one analysis
         # serves every redraw until then.
         key = (game, len(game.revealed))
@@ -347,7 +348,7 @@ class Session:
         if generated is None:
             self._say(NO_BOARD_YET)
             return None
-        self.stats.mark_assisted()
+        self.stats.mark_assisted(AssistKind.PROOF)
         return generated.proof
 
     @property

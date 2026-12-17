@@ -1,3 +1,4 @@
+from .assists import AssistKind
 from .cursor import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
 from .game import BoardFactory, Game, GameStatus, Hint
 from .levels import level_for
@@ -20,6 +21,7 @@ from .stats import LevelStats, Outcome, Recorded, Stats, StatsRecorder
 __all__ = [
     "CURSOR_KEYS",
     "AKey",
+    "AssistKind",
     "BoardFactory",
     "Game",
     "GameStatus",
