@@ -34,7 +34,12 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 
 ## How the user wants work done
 
-- Ask before every merge into `main`. Pushing is at your discretion.
+- Push without asking. Ask before any merge into `main` other than a
+  reviewed pull request.
+- Claude is the project's pull request reviewer: review each open PR,
+  comment and resolve threads as needed, and merge it (merge commit,
+  head branch kept) when every check passes, it has no conflicts and
+  the review finds no problems. Otherwise comment instead of merging.
 - Subagents: only for the Sonnet phases of `docs/feature_plan.md`, as the
   user asked; otherwise do work directly.
 - Verify claims yourself (run CI and the smoke test) before reporting
