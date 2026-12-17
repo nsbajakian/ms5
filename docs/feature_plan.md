@@ -68,8 +68,8 @@ of its phases.
   pass there.
 - Phase 13 (release v0.3.0) is done on `feature/phase-13` and merged
   into `feature/learning`: version 0.3.0, the CHANGELOG section, and
-  README rows for pause and autosave. Merging into `main` and pushing
-  the tag wait for the user's go-ahead.
+  README rows for pause and autosave. Merged into `main` (PR #5) and
+  tagged v0.3.0.
 - Added before the release, on the user's request: a question before
   an assist first marks a game as assisted (Preferences > Assists
   turns it off), and the misclick check. A losing click near the edge
