@@ -30,6 +30,8 @@ from game import (
     export_history,
     goals_path,
 )
+from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
+from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
 from game.training import DRILLS
 from generator import Generator, Level
 from solver import Rule
@@ -43,6 +45,7 @@ from .ghost_strip import GhostStrip
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
+from .puzzle_window import PuzzleWindow
 from .replay_window import ReplayWindow
 from .scaling import (
     DEFAULT_ZOOM,
@@ -72,6 +75,8 @@ CHARTS_LABEL = "Charts…"
 TRAINING_MENU = "Training"
 RECOMMENDED_LABEL = "Recommended drill"
 LADDER_LABEL = "Climb the ladder"
+FIND_LABEL = "Find the move…"
+QUIZ_LABEL = "Flash quiz…"
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
@@ -115,6 +120,11 @@ class App:
             generator, StatsRecorder(stats_path), say=lambda text: self.say(text)
         )
         self.goals = GoalStore(goals_path(self.session.stats.path))
+        # Puzzle attempts, kept beside the history; never in the statistics.
+        self.practice: PracticeLog = practice_log_beside(
+            self.session.stats.history.directory
+        )
+        self.puzzle_windows: list[PuzzleWindow] = []
         # The game last drawn: a different one resets the view.
         self._shown: Game | None = None
         self._polling = False
@@ -300,6 +310,9 @@ class App:
             ),
             SEPARATOR,
             MenuEntry(LADDER_LABEL, self.start_ladder),
+            SEPARATOR,
+            MenuEntry(FIND_LABEL, self.show_find),
+            MenuEntry(QUIZ_LABEL, self.show_quiz),
         ]
         return [
             Menu(GAME_MENU, game),
@@ -407,6 +420,38 @@ class App:
             The window.
         """
         return ChartsWindow(self.root, self.theme, self.session.stats.history.records)
+
+    def _runner(self, level: Level | None) -> PuzzleRunner:
+        if level is None:
+            records = self.session.stats.history.records
+            deal = find_dealer(records, self.practice)
+            return PuzzleRunner(PuzzleKind.FIND, deal, self.practice)
+        return PuzzleRunner(PuzzleKind.QUIZ, quiz_dealer(level), self.practice)
+
+    def _open_puzzles(self, level: Level | None) -> PuzzleWindow:
+        window = PuzzleWindow(
+            self.root, self.theme, self._runner, self.board_view.cell_size, level
+        )
+        self.puzzle_windows = [
+            w for w in self.puzzle_windows if w.window.winfo_exists()
+        ] + [window]
+        return window
+
+    def show_find(self) -> PuzzleWindow:
+        """Open the puzzles made from your own missed chances.
+
+        Returns:
+            The window.
+        """
+        return self._open_puzzles(None)
+
+    def show_quiz(self) -> PuzzleWindow:
+        """Open the flash quiz at the current level.
+
+        Returns:
+            The window.
+        """
+        return self._open_puzzles(self.session.level)
 
     def show_proof(self) -> None:
         """Open a window listing the published proof, step by step."""
@@ -767,6 +812,8 @@ class App:
             )
             return
         self._closed = True
+        for window in self.puzzle_windows:
+            window.runner.close()
         self.session.close()
         self.root.destroy()
 

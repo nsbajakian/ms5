@@ -191,6 +191,18 @@ class Attempt:
         )
 
 
+def practice_log_beside(history_directory: Path) -> PracticeLog:
+    """Open the practice log that sits next to a history directory.
+
+    Args:
+        history_directory: The game history's directory.
+
+    Returns:
+        The log in the ``practice`` directory beside it.
+    """
+    return PracticeLog(history_directory.parent / "practice")
+
+
 def _parse(text: str) -> Iterator[Attempt]:
     # A line that does not decode (a write cut short) is skipped.
     for line in text.splitlines():

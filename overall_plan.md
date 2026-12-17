@@ -600,6 +600,24 @@ decides, so Caps Lock does not start auto-play).
   ladder move. A game left for another is recorded as abandoned before
   the next is chosen (`StatsRecorder.abandon`), so the next rung
   reflects it.
+- **Puzzles: find the move and the flash quiz** (`game/positions.py`,
+  `game/practice_log.py`, `game/puzzles.py`, `ui/puzzle_window.py`, the
+  **Training** menu). A *position* is a board and its open cells (no
+  flags: the solver ignores them), taken from a recorded game before one
+  of its moves or from a generated board after some proof steps;
+  `deductions` lists what the open cells alone prove. *Find the move*
+  replays the newest full records whose skill report counts a miss and
+  deals each guess that had a provably safe alternative; any provably
+  safe pick solves it, and a puzzle solved once is not dealt again. The
+  *flash quiz* takes a fresh board of a level and a point of its proof,
+  preferring points just before a step at the level's top tier and at
+  most 8 required cells; the player picks every cell the level's
+  reasoning proves safe within 30 s (cells only a higher rule proves
+  count as found if picked, and are never missed). `PuzzleRunner` deals
+  on a thread, times and grades. Every attempt goes to the *practice
+  log*, a `practice` directory beside the history with the same
+  active-file-and-xz-segments layout (rolled every 1,000 attempts, never
+  pruned). Puzzles never touch the statistics, bests or the ladder.
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title

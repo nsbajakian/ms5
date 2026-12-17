@@ -156,3 +156,10 @@ def test_clearing_deletes_everything(tmp_path: Path) -> None:
     assert list(log.attempts()) == []
     log.append(attempt(2))
     assert [a.key for a in log.attempts()] == ["find:r:2"]
+
+
+def test_the_log_sits_beside_the_history(tmp_path: Path) -> None:
+    from game.practice_log import practice_log_beside
+
+    log = practice_log_beside(tmp_path / "history")
+    assert log.directory == tmp_path / "practice"

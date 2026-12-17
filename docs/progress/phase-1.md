@@ -1,6 +1,6 @@
 # Phase 1: positions and puzzles
 
-Status: in progress
+Status: ready for review
 Updated: 2026-12-17
 Branch / worktree: phase-1-positions at /home/user/ms5
 
@@ -25,4 +25,4 @@ UI: puzzle window, Training menu entries, smoke steps.
 - None.
 
 ## Last CI
-Not run yet for the whole suite.
+python tools/ci.py: pass. xvfb-run -a python tools/ci.py smoke: pass.

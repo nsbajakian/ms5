@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.puzzle_window import PuzzleWindow
     from ui.replay_window import ReplayWindow
 
 TIMEOUT_MS = 180_000
@@ -45,6 +46,7 @@ class Smoke:
         self.replay: ReplayWindow | None = None
         self.wrong_flag = -1
         self.rung = 0
+        self.puzzle: PuzzleWindow | None = None
 
     def check(self, label: str, ok: bool, detail: object = "") -> None:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
@@ -1018,6 +1020,104 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("one game still draws", bool(drawn(single)))
         single.close()
 
+    def puzzle_find() -> None:
+        from ui.app import FIND_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers find the move",
+            app.menu_bar.is_enabled(TRAINING_MENU, FIND_LABEL),
+        )
+        window = app.show_find()
+        smoke.puzzle = window
+        smoke.steps.insert(0, puzzle_find_dealt)
+
+    def puzzle_find_dealt() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_find_dealt)
+            return
+        runner = window.runner
+        smoke.check(
+            "find the move deals a missed chance or says there is none",
+            runner.stage in (Stage.SHOWING, Stage.EMPTY),
+            runner.text()[:60],
+        )
+        if runner.stage is Stage.SHOWING and runner.puzzle is not None:
+            window.pick(min(runner.puzzle.required))
+            smoke.check(
+                "a provably safe pick solves it",
+                runner.result is not None and runner.result.correct,
+            )
+        window.close()
+        smoke.check("the puzzle window closes", not window.window.winfo_exists())
+
+    def puzzle_quiz() -> None:
+        from ui.app import QUIZ_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers the flash quiz",
+            app.menu_bar.is_enabled(TRAINING_MENU, QUIZ_LABEL),
+        )
+        smoke.puzzle = app.show_quiz()
+        smoke.steps.insert(0, puzzle_quiz_dealt)
+
+    def puzzle_quiz_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_quiz_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the quiz deals a position with a timer",
+            runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and window.timer.get().endswith("s left"),
+            window.timer.get(),
+        )
+        assert puzzle is not None
+        grid = puzzle.position.grid
+        size = window.board_view.cell_size
+        for cell in sorted(puzzle.required):
+            x, y = grid.coords(cell)
+            fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+            window._clicked(cast("tk.Event[tk.Canvas]", fake))
+        smoke.check("clicks pick cells", runner.picked == puzzle.required)
+        marks = window.board_view.canvas.find_withtag("puzzle")
+        smoke.check("picked cells are marked", len(marks) == len(puzzle.required))
+        window.done_button.invoke()
+        smoke.check(
+            "Done grades the quiz",
+            runner.result is not None and runner.result.correct,
+            window.text.get()[:60],
+        )
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
+        smoke.check("the attempt is in the practice log", len(logged) == 1)
+        window._relevel(Level.EXPERT.value)
+        smoke.steps.insert(0, puzzle_quiz_relevel)
+
+    def puzzle_quiz_relevel() -> None:
+        from game.puzzles import Stage
+
+        window = smoke.puzzle
+        assert window is not None
+        if window.runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, puzzle_quiz_relevel)
+            return
+        puzzle = window.runner.puzzle
+        smoke.check(
+            "choosing Expert deals an Expert position",
+            puzzle is not None and puzzle.position.grid.width == 30,
+        )
+        window.close()
+
     def quit_summary() -> None:
         app.shutdown()
         shown = app.sitting_window
@@ -1073,6 +1173,8 @@ def build_steps(smoke: Smoke) -> None:
         sitting_analyzed,
         sitting_summary,
         charts_window,
+        puzzle_find,
+        puzzle_quiz,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),

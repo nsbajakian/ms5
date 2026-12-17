@@ -67,6 +67,8 @@ python main.py
 | Drills: small boards that need one deduction rule | Training > Zero drill … Global drill; F2 deals another |
 | The drill for the rule you miss most | Training > Recommended drill |
 | The ladder (nine graded rungs from Beginner to Master: a win moves you up, two losses in a row move you down) | Training > Climb the ladder; F2 plays your current rung |
+| Find the move: positions from your own games where you guessed although a safe cell could be proven; click a provably safe cell | Training > Find the move… |
+| Flash quiz: a position partway through a fresh board; click every cell the open numbers prove safe within 30 seconds, then Done | Training > Flash quiz… (choose the level in the window) |
 
 On Windows the menu bar and title bars are dark to match the board;
 macOS and Linux use the native menus.
