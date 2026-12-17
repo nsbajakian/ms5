@@ -39,8 +39,7 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   user asked; otherwise do work directly.
 - Verify claims yourself (run CI and the smoke test) before reporting
   something as done; report failures honestly.
-- Leave other sessions' branches and worktrees alone, e.g.
-  `claude/codebase-refactor-readability-*`.
+- Leave other sessions' branches and worktrees (`claude/*`) alone.
 
 ## State (2026-12-16)
 
