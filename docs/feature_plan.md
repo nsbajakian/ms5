@@ -45,6 +45,10 @@ decisions are in `overall_plan.md`.
 - Sizes are rough: small is under about 30 tool calls, medium about
   30–80, large more.
 
+## Status (2026-12-17)
+- Wave A (Phases 1, 2 and 3) is merged into `feature/learning`; CI and
+  smoke pass there. Wave B is next.
+
 ## Wave A (in parallel)
 - **Phase 1, positions and puzzles, by me (large).** These are the base
   for Phases 5, 8 and 9.

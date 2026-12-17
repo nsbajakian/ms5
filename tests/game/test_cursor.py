@@ -3,29 +3,9 @@ from __future__ import annotations
 import pytest
 
 from board import Grid
-from game import CURSOR_KEYS, AKey, KeyboardCursor, a_key_action
-from game.cursor import SHIFT_MASK
+from game import KeyboardCursor
 
 GRID = Grid(5, 4)
-
-
-@pytest.mark.parametrize(
-    ("state", "action"),
-    [
-        (0, AKey.STEP),
-        (0x2, AKey.STEP),  # Caps Lock alone: the keysym is "A", still a step
-        (SHIFT_MASK, AKey.AUTOPLAY),
-        (SHIFT_MASK | 0x2, AKey.AUTOPLAY),  # Shift with Caps Lock
-        (0x4, AKey.STEP),  # Control
-    ],
-)
-def test_a_key_action(state: int, action: AKey) -> None:
-    assert a_key_action(state) is action
-
-
-def test_cursor_keys_are_unit_steps() -> None:
-    assert set(CURSOR_KEYS) == {"Left", "Right", "Up", "Down"}
-    assert sorted(CURSOR_KEYS.values()) == [(-1, 0), (0, -1), (0, 1), (1, 0)]
 
 
 def test_starts_hidden() -> None:

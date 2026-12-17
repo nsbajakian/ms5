@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from ui.replay_window import ReplayWindow
 
 TIMEOUT_MS = 180_000
+LEFT, RIGHT = "left", "right"
 
 
 class Smoke:
@@ -62,6 +63,18 @@ class Smoke:
         x, y = self.app.game.grid.coords(cell)
         fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
         return cast("tk.Event[tk.Canvas]", fake)
+
+    def click(self, cell: int, button: str = LEFT) -> None:
+        # A whole click, as the mouse settings see it: press, then release.
+        from game import MouseButton
+
+        which = MouseButton.RIGHT if button == RIGHT else MouseButton.LEFT
+        self.app.press(which, self.event(cell))
+        self.app.release(which, self.event(cell))
+
+    def key(self, keysym: str, state: int = 0) -> None:
+        # A key press, as the app's key binding sees it.
+        self.app.on_key(SimpleNamespace(keysym=keysym, state=state))
 
     def run(self) -> None:
         self.app.root.after(TIMEOUT_MS, self.timeout)
@@ -115,7 +128,7 @@ def same_width_as_board(smoke: Smoke, label: str) -> None:
 
 
 def build_steps(smoke: Smoke) -> None:
-    from game import GameStatus
+    from game import GameStatus, MouseButton
     from generator import Level
     from solver import ProbabilityStatus
 
@@ -128,7 +141,7 @@ def build_steps(smoke: Smoke) -> None:
             app.new_game(level)
             grid = app.game.grid
             smoke.started = time.perf_counter()
-            app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+            smoke.click(grid.cell(grid.width // 2, grid.height // 2))
             smoke.check(
                 f"{level.value}: generation runs in the background",
                 app.session.busy,
@@ -359,9 +372,9 @@ def build_steps(smoke: Smoke) -> None:
 
     def flag() -> None:
         hidden = next(c for c in app.game.grid.cells() if c not in app.game.revealed)
-        app.on_right(smoke.event(hidden))
+        smoke.click(hidden, RIGHT)
         flagged = hidden in app.game.flags
-        app.on_right(smoke.event(hidden))
+        smoke.click(hidden, RIGHT)
         smoke.check(
             "right click flags and unflags", flagged and hidden not in app.game.flags
         )
@@ -375,10 +388,10 @@ def build_steps(smoke: Smoke) -> None:
             mines = [n for n in hidden if board.is_mine(n)]
             if clue and mines and len(hidden) > len(mines):
                 for mine in mines:
-                    app.on_right(smoke.event(mine))
+                    smoke.click(mine, RIGHT)
                 before = len(game.revealed)
                 rebuilds = app.board_view.full_redraws
-                app.on_left(smoke.event(cell))
+                smoke.click(cell)
                 smoke.check(
                     "left click on a satisfied number chords",
                     len(game.revealed) > before and game.status is GameStatus.PLAYING,
@@ -455,10 +468,9 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("missing file is reported", "Could not open" in smoke.panel())
 
     def autoplay() -> None:
-        caps_lock = SimpleNamespace(state=0x2)  # Caps Lock on, no Shift
-        app.on_a_key(caps_lock)
+        smoke.key("A", 0x2)  # Caps Lock on, no Shift
         smoke.check("Caps Lock A does not start auto play", not app.autoplay)
-        app.on_a_key(SimpleNamespace(state=0x1))  # Shift+A
+        smoke.key("A", 0x1)  # Shift+A
         smoke.check("auto play starts", app.autoplay)
 
     def won() -> None:
@@ -489,7 +501,7 @@ def build_steps(smoke: Smoke) -> None:
         assert board is not None
         for cell in board.grid.cells():
             if not board.is_mine(cell) and cell not in app.game.revealed:
-                app.on_left(smoke.event(cell))
+                smoke.click(cell)
         smoke.check("opening every safe cell wins", app.game.status is GameStatus.WON)
         entry = app.session.stats.stats.level(Level.BEGINNER)
         smoke.check(
@@ -634,9 +646,9 @@ def build_steps(smoke: Smoke) -> None:
             for c in board.grid.cells()
             if not board.is_mine(c) and c not in app.game.revealed
         )
-        app.on_right(smoke.event(safe_hidden))
+        smoke.click(safe_hidden, RIGHT)
         smoke.wrong_flag = safe_hidden
-        app.on_left(smoke.event(min(board.mines)))
+        smoke.click(min(board.mines))
         app.root.update_idletasks()
         smoke.check("clicking a mine loses", app.game.status is GameStatus.LOST)
         smoke.check(
@@ -693,7 +705,7 @@ def build_steps(smoke: Smoke) -> None:
             and not menu.is_enabled(GAME_MENU, UNDO_LABEL)
             and not menu.is_enabled(ASSIST_MENU, REPLAY_LABEL),
         )
-        app.on_left(smoke.event(min(board.mines)))
+        smoke.click(min(board.mines))
         app.root.update_idletasks()
         smoke.check("the game can be lost again", app.game.status is GameStatus.LOST)
         smoke.replay = app.show_replay()
@@ -919,7 +931,7 @@ def build_steps(smoke: Smoke) -> None:
             and smoke.panel().startswith("Subset drill: 9 by 9 boards"),
             app.root.title(),
         )
-        app.on_left(smoke.event(grid.cell(4, 4)))
+        smoke.click(grid.cell(4, 4))
         smoke.check("drill generation runs in the background", app.session.busy)
 
     def auto_win() -> None:
@@ -950,7 +962,7 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.rung = state.rung
         grid = app.game.grid
-        app.on_left(smoke.event(grid.cell(grid.width // 2, grid.height // 2)))
+        smoke.click(grid.cell(grid.width // 2, grid.height // 2))
 
     def ladder_won() -> None:
         auto_win()
@@ -1193,6 +1205,190 @@ def build_steps(smoke: Smoke) -> None:
             quit_calls == [True] and not shown.window.winfo_exists(),
         )
 
+    def preferences() -> None:
+        from game import Action, Settings, SettingsStore
+        from ui.app import ASSIST_MENU, GAME_MENU, VIEW_MENU
+        from ui.menus import DarkMenuBar, NativeMenuBar
+        from ui.scaling import ZOOM_LEVELS
+
+        path = app.settings_store.path
+        smoke.check(
+            "settings live next to the statistics", path.parent == smoke.workdir
+        )
+
+        def accelerator(menu: str, entry: str) -> str:
+            bar = app.menu_bar
+            if isinstance(bar, NativeMenuBar):
+                return str(bar.menus[menu].entrycget(entry, "accelerator"))
+            assert isinstance(bar, DarkMenuBar)
+            return bar.accelerators.get((menu, entry), "")
+
+        prefs = app.show_preferences()
+        prefs.window.update()
+        smoke.check(
+            "Preferences opens once, with a row per action",
+            app.show_preferences() is prefs and set(prefs.rows) == set(Action),
+        )
+        smoke.check(
+            "rows show the default keys",
+            prefs.rows[Action.HINT].cget("text") == "H"
+            and prefs.rows[Action.OPEN_CELL].cget("text") == "Space, Enter",
+        )
+
+        # Real Tk events reach the same handlers (Ctrl-click is a right click).
+        grid, board = app.game.grid, app.game.board
+        assert board is not None
+        spot = next(c for c in grid.cells() if c not in app.game.revealed)
+        size = app.board_view.cell_size
+        x, y = grid.coords(spot)
+        px, py = x * size + size // 2, y * size + size // 2
+        app.canvas.event_generate("<ButtonPress-3>", x=px, y=py)
+        app.canvas.event_generate("<ButtonRelease-3>", x=px, y=py)
+        right_flag = spot in app.game.flags
+        app.canvas.event_generate("<ButtonPress-1>", state=0x4, x=px, y=py)
+        app.canvas.event_generate("<ButtonRelease-1>", x=px, y=py)  # Ctrl lifted
+        smoke.check(
+            "right click and Ctrl-click flag and unflag",
+            right_flag and spot not in app.game.flags,
+        )
+        app.root.focus_force()
+        app.root.update()
+        overlay = app.show_probability.get()
+        app.root.event_generate("<Key>", keysym="p")
+        app.root.update()
+        smoke.check(
+            "a real key press runs its action",
+            app.show_probability.get() != overlay,
+        )
+        app.show_probability.set(overlay)
+
+        # Rebind Hint to J: it takes effect at once.
+        app.say("")
+        prefs.rows[Action.HINT].invoke()
+        smoke.check("a row waits for a key", prefs.capturing is Action.HINT)
+        prefs.on_key(SimpleNamespace(keysym="Shift_L", state=0))
+        smoke.check("a modifier alone keeps waiting", prefs.capturing is Action.HINT)
+        prefs.on_key(SimpleNamespace(keysym="j", state=0))
+        smoke.check(
+            "the new key is shown and saved",
+            prefs.rows[Action.HINT].cget("text") == "J"
+            and SettingsStore(path).settings.bindings.keys[Action.HINT] == ("j",),
+            prefs.message.get(),
+        )
+        smoke.key("h")
+        smoke.check("the old key no longer works", smoke.panel() == "")
+        smoke.key("j")
+        smoke.check("the new key works", smoke.panel() != "", smoke.panel())
+        smoke.check(
+            "the menu shows the new key", accelerator(ASSIST_MENU, "Hint") == "J"
+        )
+
+        # A conflict is refused and nothing changes.
+        before = app.settings
+        prefs.rows[Action.AUTO_STEP].invoke()
+        prefs.on_key(SimpleNamespace(keysym="p", state=0))
+        smoke.check(
+            "a key used by another action is refused",
+            "already used" in prefs.message.get()
+            and prefs.capturing is Action.AUTO_STEP
+            and app.settings == before,
+            prefs.message.get(),
+        )
+        prefs.on_key(SimpleNamespace(keysym="Escape", state=0))
+        smoke.check(
+            "Escape cancels", prefs.capturing is None and app.settings == before
+        )
+
+        # A key with a modifier, and the platform's own name for it.
+        prefs.rows[Action.SAVE].invoke()
+        prefs.on_key(SimpleNamespace(keysym="d", state=app_mod_state()))
+        saved = accelerator(GAME_MENU, "Save…")
+        smoke.check(
+            "a modified key shows as Ctrl or Cmd",
+            saved == ("Cmd+D" if sys.platform == "darwin" else "Ctrl+D"),
+            saved,
+        )
+
+        # Mouse options apply at once.
+        safe = next(
+            c
+            for c in grid.cells()
+            if c not in app.game.revealed
+            and c not in app.game.flags
+            and not board.is_mine(c)
+        )
+        prefs.mouse_checks["swap_buttons"].invoke()
+        smoke.click(safe)
+        swapped = safe in app.game.flags and safe not in app.game.revealed
+        smoke.click(safe)  # a second left click unflags
+        smoke.check(
+            "swapped buttons: the left button flags",
+            app.mouse.options.swap_buttons
+            and swapped
+            and safe not in app.game.flags
+            and SettingsStore(path).settings.mouse.swap_buttons,
+        )
+        prefs.mouse_checks["swap_buttons"].invoke()
+        prefs.mouse_checks["open_on_release"].invoke()
+        app.press(MouseButton.LEFT, smoke.event(safe))
+        waiting = safe not in app.game.revealed
+        app.release(MouseButton.LEFT, smoke.event(safe))
+        smoke.check(
+            "open on release: the cell opens when the button comes up",
+            app.mouse.options.open_on_release
+            and waiting
+            and safe in app.game.revealed
+            and not app.session.busy,
+        )
+        prefs.mouse_checks["open_on_release"].invoke()
+        prefs.mouse_checks["two_button_chord"].invoke()
+        smoke.check(
+            "two-button chord is switched on",
+            app.mouse.options.two_button_chord
+            and SettingsStore(path).settings.mouse.two_button_chord,
+        )
+        prefs.mouse_checks["two_button_chord"].invoke()
+
+        # Reset brings every default key back, in the menus too.
+        prefs.reset_button.invoke()
+        smoke.check(
+            "reset restores the default keys",
+            app.settings.bindings == Settings().bindings
+            and accelerator(ASSIST_MENU, "Hint") == "H"
+            and prefs.rows[Action.HINT].cget("text") == "H",
+        )
+        smoke.check(
+            "mouse options are off again", app.settings.mouse == Settings().mouse
+        )
+
+        # Zoom and the ghost toggle persist.
+        app.reset_zoom()
+        app.zoom_in()
+        smoke.check(
+            "zoom is saved",
+            SettingsStore(path).settings.zoom == ZOOM_LEVELS[app.zoom_index],
+            SettingsStore(path).settings.zoom,
+        )
+        smoke.check(
+            "the View menu shows the zoom keys",
+            accelerator(VIEW_MENU, "Zoom In")
+            == app.settings.bindings.label(Action.ZOOM_IN),
+        )
+        app.reset_zoom()
+        app.show_ghost.set(True)
+        app._ghost_changed()
+        smoke.check(
+            "the ghost toggle is saved", SettingsStore(path).settings.show_ghost
+        )
+        app.show_ghost.set(False)
+        app._ghost_changed()
+        smoke.check(
+            "settings return to the defaults",
+            SettingsStore(path).settings == Settings(),
+        )
+        prefs.close()
+        smoke.check("closing Preferences", app.preferences is None)
+
     smoke.steps = [
         workers,
         menus,
@@ -1239,7 +1435,13 @@ def build_steps(smoke: Smoke) -> None:
         expert_graph,
         keyboard_start,
         keyboard_flag,
+        preferences,
     ]
+
+
+def app_mod_state() -> int:
+    """Return the key event state of the platform's main modifier."""
+    return 0x8 if sys.platform == "darwin" else 0x4  # Command, or Control
 
 
 def main() -> int:

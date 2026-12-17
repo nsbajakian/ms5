@@ -41,11 +41,12 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees (`claude/*`) alone.
 
-## State (2026-12-16)
+## State (2026-12-17)
 
-The roadmap, the improvement list and `docs/feature_plan.md` are all
-complete; v0.2.0 is published. The release steps are in the `release`
-skill (`.claude/skills/release/SKILL.md`).
+v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
+features in four waves). Wave A is merged into the integration branch
+`feature/learning`; Wave B is next. The release steps are in the
+`release` skill (`.claude/skills/release/SKILL.md`).
 
 ## Facts the code does not explain
 

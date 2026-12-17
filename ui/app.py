@@ -18,18 +18,25 @@ from typing import Any
 
 from analysis import Explanation
 from game import (
-    CURSOR_KEYS,
-    AKey,
+    CURSOR_STEPS,
+    Action,
+    Click,
     Game,
     GameStatus,
     GoalStore,
     KeyboardCursor,
+    MouseAction,
+    MouseButton,
+    MouseController,
     Session,
+    Settings,
+    SettingsStore,
     StatsRecorder,
-    a_key_action,
     export_history,
     goals_path,
+    key_from_event,
     mean_efficiencies,
+    settings_path,
 )
 from game.practice_log import PracticeLog, PuzzleKind, practice_log_beside
 from game.puzzles import PuzzleRunner, find_dealer, quiz_dealer
@@ -44,6 +51,7 @@ from .darkmode import enable_dark_title_bar
 from .files import ask_export_path, ask_open_path, ask_save_path
 from .ghost_strip import GhostStrip
 from .menus import SEPARATOR, Menu, MenuEntry, build_menu_bar, use_dark_menu
+from .preferences_window import PreferencesWindow
 from .proof_graph import ProofGraphWindow
 from .proof_window import open_proof_window
 from .puzzle_window import PuzzleWindow
@@ -55,6 +63,7 @@ from .scaling import (
     dpi_factor,
     enable_dpi_awareness,
     fit_cell,
+    nearest_zoom,
 )
 from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
@@ -66,9 +75,33 @@ __all__ = ["CELL", "App", "Theme", "default_workers", "run"]
 ASSIST_MENU = "Assist"
 REPLAY_LABEL = "Replay analysis…"
 GAME_MENU = "Game"
+VIEW_MENU = "View"
 UNDO_LABEL = "Undo losing move"
-MOD = "Command" if sys.platform == "darwin" else "Control"
-MOD_LABEL = "Cmd" if sys.platform == "darwin" else "Ctrl"
+NEW_GAME_LABEL = "New Game"
+SAVE_LABEL = "Save…"
+OPEN_LABEL = "Open…"
+PREFERENCES_LABEL = "Preferences…"
+PROBABILITY_LABEL = "Probability overlay"
+HINT_LABEL = "Hint"
+AUTO_STEP_LABEL = "Auto step"
+AUTO_PLAY_LABEL = "Auto play"
+ZOOM_IN_LABEL = "Zoom In"
+ZOOM_OUT_LABEL = "Zoom Out"
+ZOOM_RESET_LABEL = "Actual Size"
+# The menu entries that show a key: (menu, entry, action).
+ACCELERATED = (
+    (GAME_MENU, NEW_GAME_LABEL, Action.NEW_GAME),
+    (GAME_MENU, UNDO_LABEL, Action.UNDO),
+    (GAME_MENU, SAVE_LABEL, Action.SAVE),
+    (GAME_MENU, OPEN_LABEL, Action.OPEN_FILE),
+    (ASSIST_MENU, PROBABILITY_LABEL, Action.PROBABILITY),
+    (ASSIST_MENU, HINT_LABEL, Action.HINT),
+    (ASSIST_MENU, AUTO_STEP_LABEL, Action.AUTO_STEP),
+    (ASSIST_MENU, AUTO_PLAY_LABEL, Action.AUTO_PLAY),
+    (VIEW_MENU, ZOOM_IN_LABEL, Action.ZOOM_IN),
+    (VIEW_MENU, ZOOM_OUT_LABEL, Action.ZOOM_OUT),
+    (VIEW_MENU, ZOOM_RESET_LABEL, Action.ZOOM_RESET),
+)
 GHOST_LABEL = "Ghost of best run"
 CONFIRM_LABEL = "Confirm risky clicks"
 SITTING_LABEL = "Sitting summary…"
@@ -78,6 +111,7 @@ RECOMMENDED_LABEL = "Recommended drill"
 LADDER_LABEL = "Climb the ladder"
 FIND_LABEL = "Find the move…"
 QUIZ_LABEL = "Flash quiz…"
+SAVE_FAILED = "The settings could not be saved."
 RISKY_QUESTION = "The cells you can see do not prove this click safe. Open it anyway?"
 POLL_MS = 30
 TICK_MS = 200
@@ -130,8 +164,14 @@ class App:
         self._shown: Game | None = None
         self._polling = False
         self.dpi = dpi_factor(self.root)
-        self.zoom_index = DEFAULT_ZOOM
+        self.settings_store = SettingsStore(settings_path(self.session.stats.path))
+        settings = self.settings_store.settings
+        self.zoom_index = nearest_zoom(settings.zoom)
         self.keyboard = KeyboardCursor()
+        self.mouse = MouseController(settings.mouse)
+        # Set while the left button is down as a Ctrl-click (a right click).
+        self._ctrl_click = False
+        self.preferences: PreferencesWindow | None = None
 
         # Packing order sets the layout: bar, board, explanation panel.
         self.status_bar = StatusBar(self.root, self.theme, self.new_game, self.undo)
@@ -145,18 +185,26 @@ class App:
             self.session,
             lambda: self.draw(keep_highlight=True),
         )
-        self.canvas.bind("<Button-1>", self.on_left)
-        right = "<Button-2>" if sys.platform == "darwin" else "<Button-3>"
-        self.canvas.bind(right, self.on_right)
-        self.canvas.bind("<Control-Button-1>", self.on_right)
+        right = "2" if sys.platform == "darwin" else "3"
+        self.canvas.bind("<ButtonPress-1>", partial(self._on_press, MouseButton.LEFT))
+        self.canvas.bind("<Control-ButtonPress-1>", self._on_ctrl_press)
+        self.canvas.bind("<ButtonRelease-1>", self._on_left_release)
+        self.canvas.bind(
+            f"<ButtonPress-{right}>", partial(self._on_press, MouseButton.RIGHT)
+        )
+        self.canvas.bind(
+            f"<ButtonRelease-{right}>", partial(self._on_release, MouseButton.RIGHT)
+        )
         self.canvas.bind("<Motion>", self.on_motion)
+        # A button released while another window had the focus never ends.
+        self.root.bind("<FocusOut>", self._on_focus_out)
 
         # The overlay's menu check mark; ``draw`` passes it to the session.
         self.show_probability = tk.BooleanVar(value=False)
         # Practice: ask before opening a cell the view does not prove safe.
         self.confirm_risky = tk.BooleanVar(value=False)
         # View: race the best run of the level (not an assist).
-        self.show_ghost = tk.BooleanVar(value=False)
+        self.show_ghost = tk.BooleanVar(value=settings.show_ghost)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         self.menu_bar = build_menu_bar(
             self.root,
@@ -165,7 +213,8 @@ class App:
             dark=use_dark_menu() if dark_menu is None else dark_menu,
             before=self.status_bar.frame,
         )
-        self._bind_keys()
+        self._actions = self._action_table()
+        self.root.bind("<Key>", self.on_key)
         enable_dark_title_bar(self.root)
         # Every way out (window close button, Game > Quit, and on macOS
         # Cmd+Q / the app menu's Quit, which go through Tcl's exit and
@@ -176,6 +225,7 @@ class App:
         self.root.protocol("WM_DELETE_WINDOW", self.shutdown)
         if sys.platform == "darwin":
             self.root.createcommand("tk::mac::Quit", self.shutdown)
+            self.root.createcommand("tk::mac::ShowPreferences", self.show_preferences)
         self.draw()
         self.root.after(TICK_MS, self._tick)
 
@@ -266,41 +316,51 @@ class App:
 
     def _menus(self) -> list[Menu]:
         game = [
+            MenuEntry(NEW_GAME_LABEL, self.new_game, self._key(Action.NEW_GAME)),
+            SEPARATOR,
+        ]
+        game += [
             MenuEntry(f"New {level.value.title()}", partial(self.new_game, level))
             for level in Level
         ]
         game += [
             SEPARATOR,
-            MenuEntry(UNDO_LABEL, self.undo, f"{MOD_LABEL}+Z", enabled=False),
-            MenuEntry("Save…", self.save_dialog, f"{MOD_LABEL}+S"),
-            MenuEntry("Open…", self.open_dialog, f"{MOD_LABEL}+O"),
+            MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
+            MenuEntry(SAVE_LABEL, self.save_dialog, self._key(Action.SAVE)),
+            MenuEntry(OPEN_LABEL, self.open_dialog, self._key(Action.OPEN_FILE)),
             MenuEntry("Statistics…", self.show_stats),
             MenuEntry("Export history…", self.export_history),
             MenuEntry(SITTING_LABEL, self.show_sitting),
             MenuEntry(CHARTS_LABEL, self.show_charts),
             SEPARATOR,
+            MenuEntry(PREFERENCES_LABEL, self.show_preferences),
             MenuEntry("Quit", self.shutdown),
         ]
         assist = [
             MenuEntry(
-                "Probability overlay", self.draw, "P", variable=self.show_probability
+                PROBABILITY_LABEL,
+                self.draw,
+                self._key(Action.PROBABILITY),
+                variable=self.show_probability,
             ),
             MenuEntry(CONFIRM_LABEL, self.draw, variable=self.confirm_risky),
             SEPARATOR,
-            MenuEntry("Hint", self.show_hint, "H"),
-            MenuEntry("Auto step", self.auto_step, "A"),
-            MenuEntry("Auto play", self.toggle_autoplay, "Shift+A"),
+            MenuEntry(HINT_LABEL, self.show_hint, self._key(Action.HINT)),
+            MenuEntry(AUTO_STEP_LABEL, self.auto_step, self._key(Action.AUTO_STEP)),
+            MenuEntry(
+                AUTO_PLAY_LABEL, self.toggle_autoplay, self._key(Action.AUTO_PLAY)
+            ),
             MenuEntry("Show proof…", self.show_proof),
             MenuEntry("Proof graph…", self.show_proof_graph),
             # Enabled only once the game is over, so it cannot give hints.
             MenuEntry(REPLAY_LABEL, self.show_replay, enabled=False),
         ]
         view = [
-            MenuEntry("Zoom In", self.zoom_in, f"{MOD_LABEL}++"),
-            MenuEntry("Zoom Out", self.zoom_out, f"{MOD_LABEL}+-"),
-            MenuEntry("Actual Size", self.reset_zoom, f"{MOD_LABEL}+0"),
+            MenuEntry(ZOOM_IN_LABEL, self.zoom_in, self._key(Action.ZOOM_IN)),
+            MenuEntry(ZOOM_OUT_LABEL, self.zoom_out, self._key(Action.ZOOM_OUT)),
+            MenuEntry(ZOOM_RESET_LABEL, self.reset_zoom, self._key(Action.ZOOM_RESET)),
             SEPARATOR,
-            MenuEntry(GHOST_LABEL, self._show_status, variable=self.show_ghost),
+            MenuEntry(GHOST_LABEL, self._ghost_changed, variable=self.show_ghost),
         ]
         training = [
             MenuEntry(RECOMMENDED_LABEL, self.start_recommended),
@@ -319,31 +379,90 @@ class App:
             Menu(GAME_MENU, game),
             Menu(TRAINING_MENU, training),
             Menu(ASSIST_MENU, assist),
-            Menu("View", view),
+            Menu(VIEW_MENU, view),
         ]
 
-    def _bind_keys(self) -> None:
-        for key in ("plus", "equal"):
-            self.root.bind(f"<{MOD}-{key}>", lambda _e: self.zoom_in())
-        self.root.bind(f"<{MOD}-minus>", lambda _e: self.zoom_out())
-        self.root.bind(f"<{MOD}-Key-0>", lambda _e: self.reset_zoom())
-        for key, (dx, dy) in CURSOR_KEYS.items():
-            self.root.bind(f"<{key}>", partial(self._on_cursor_key, dx, dy))
-        for key in ("space", "Return"):
-            self.root.bind(f"<{key}>", lambda _e: self.activate_cursor())
-        # Bind both cases so the keys still work with Caps Lock on.
-        for key in ("f", "F"):
-            self.root.bind(f"<{key}>", lambda _e: self.flag_cursor())
-        for key in ("h", "H"):
-            self.root.bind(f"<{key}>", lambda _e: self.show_hint())
-        for key in ("a", "A"):
-            self.root.bind(f"<{key}>", self.on_a_key)
-        for key in ("p", "P"):
-            self.root.bind(f"<{key}>", lambda _e: self._toggle(self.show_probability))
-        self.root.bind("<F2>", lambda _e: self.new_game())
-        self.root.bind(f"<{MOD}-s>", lambda _e: self.save_dialog())
-        self.root.bind(f"<{MOD}-o>", lambda _e: self.open_dialog())
-        self.root.bind(f"<{MOD}-z>", lambda _e: self.undo())
+    def _key(self, action: Action) -> str:
+        # The text a menu shows for an action's main key.
+        return self.settings.bindings.label(action)
+
+    def _action_table(self) -> dict[Action, Callable[[], object]]:
+        table: dict[Action, Callable[[], object]] = {
+            Action.NEW_GAME: self.new_game,
+            Action.UNDO: self.undo,
+            Action.SAVE: self.save_dialog,
+            Action.OPEN_FILE: self.open_dialog,
+            Action.HINT: self.show_hint,
+            Action.PROBABILITY: lambda: self._toggle(self.show_probability),
+            Action.AUTO_STEP: self.auto_step,
+            Action.AUTO_PLAY: self.toggle_autoplay,
+            Action.OPEN_CELL: self.activate_cursor,
+            Action.FLAG_CELL: self.flag_cursor,
+            Action.ZOOM_IN: self.zoom_in,
+            Action.ZOOM_OUT: self.zoom_out,
+            Action.ZOOM_RESET: self.reset_zoom,
+        }
+        for action, (dx, dy) in CURSOR_STEPS.items():
+            table[action] = partial(self.move_cursor, dx, dy)
+        return table
+
+    @property
+    def settings(self) -> Settings:
+        """Return the current settings.
+
+        Returns:
+            Settings.
+        """
+        return self.settings_store.settings
+
+    def on_key(self, event: Any) -> None:
+        """Run the action bound to a key press, if any.
+
+        Args:
+            event: Key event; ``keysym`` and ``state`` are read.
+        """
+        spec = key_from_event(event.keysym, int(event.state))
+        action = None if spec is None else self.settings.bindings.action_for(spec)
+        if action is not None:
+            self._actions[action]()
+
+    def apply_settings(self, settings: Settings) -> bool:
+        """Make new settings current, save them and apply them.
+
+        Args:
+            settings: The new settings.
+
+        Returns:
+            False when they could not be saved; they still apply.
+        """
+        saved = self.settings_store.update(settings)
+        self.mouse.set_options(settings.mouse)
+        for menu, entry, action in ACCELERATED:
+            self.menu_bar.set_accelerator(menu, entry, self._key(action))
+        if not saved:
+            self.say(SAVE_FAILED)
+        return saved
+
+    def show_preferences(self) -> PreferencesWindow:
+        """Open the Preferences window, or raise it if it is open.
+
+        Returns:
+            The window.
+        """
+        if self.preferences is not None:
+            self.preferences.window.lift()
+            return self.preferences
+        self.preferences = PreferencesWindow(
+            self.root,
+            self.theme,
+            lambda: self.settings,
+            self.apply_settings,
+            self._preferences_closed,
+        )
+        return self.preferences
+
+    def _preferences_closed(self) -> None:
+        self.preferences = None
 
     # Assist and file actions, kept on App as the public surface.
 
@@ -536,6 +655,11 @@ class App:
         if self.session.load(path):
             self._watch()
 
+    def _ghost_changed(self) -> None:
+        if not self.settings_store.change(show_ghost=self.show_ghost.get()):
+            self.say(SAVE_FAILED)
+        self._show_status()
+
     def _toggle(self, variable: tk.BooleanVar) -> None:
         variable.set(not variable.get())
         self.draw()
@@ -570,7 +694,12 @@ class App:
         Args:
             index: Index into the zoom levels; clamped to the valid range.
         """
-        self.zoom_index = max(0, min(index, len(ZOOM_LEVELS) - 1))
+        index = max(0, min(index, len(ZOOM_LEVELS) - 1))
+        if index != self.zoom_index and not self.settings_store.change(
+            zoom=ZOOM_LEVELS[index]
+        ):
+            self.say(SAVE_FAILED)
+        self.zoom_index = index
         self._fit_board()
         self.draw(keep_highlight=True)
 
@@ -655,16 +784,56 @@ class App:
         """
         return self.board_view.cell_at(event.x, event.y, self.game.grid)
 
-    def on_left(self, event: tk.Event[tk.Canvas]) -> None:
-        """Reveal a cell, or chord an opened number.
+    def press(self, button: MouseButton, event: tk.Event[tk.Canvas]) -> None:
+        """Handle a mouse button going down; the mouse settings decide what it does.
 
         Args:
+            button: The physical button.
             event: Mouse event.
         """
         self._hide_cursor()
         cell = self.cell_at(event)
-        if cell is not None:
-            self.open_cell(cell)
+        opened = cell is not None and cell in self.game.revealed
+        self._perform(self.mouse.press(button, cell, opened))
+
+    def release(self, button: MouseButton, event: tk.Event[tk.Canvas]) -> None:
+        """Handle a mouse button coming up.
+
+        Args:
+            button: The physical button.
+            event: Mouse event.
+        """
+        self._perform(self.mouse.release(button, self.cell_at(event)))
+
+    def _perform(self, click: Click | None) -> None:
+        if click is None:
+            return
+        if click.action is MouseAction.FLAG:
+            self.flag_cell(click.cell)
+        else:
+            # Opening a number chords it, so a chord is an open.
+            self.open_cell(click.cell)
+
+    def _on_press(self, button: MouseButton, event: tk.Event[tk.Canvas]) -> None:
+        self.press(button, event)
+
+    def _on_release(self, button: MouseButton, event: tk.Event[tk.Canvas]) -> None:
+        self.release(button, event)
+
+    def _on_ctrl_press(self, event: tk.Event[tk.Canvas]) -> None:
+        # Ctrl-click is a right click, whichever button the keys then lift.
+        self._ctrl_click = True
+        self.press(MouseButton.RIGHT, event)
+
+    def _on_left_release(self, event: tk.Event[tk.Canvas]) -> None:
+        button = MouseButton.RIGHT if self._ctrl_click else MouseButton.LEFT
+        self._ctrl_click = False
+        self.release(button, event)
+
+    def _on_focus_out(self, event: tk.Event[tk.Misc]) -> None:
+        if event.widget is self.root:
+            self._ctrl_click = False
+            self.mouse.cancel()
 
     def open_cell(self, cell: int) -> None:
         """Reveal a cell, or chord it when it is an opened number.
@@ -683,17 +852,6 @@ class App:
             self._watch()
         else:
             self.draw()
-
-    def on_right(self, event: tk.Event[tk.Canvas]) -> None:
-        """Toggle a flag.
-
-        Args:
-            event: Mouse event.
-        """
-        self._hide_cursor()
-        cell = self.cell_at(event)
-        if cell is not None:
-            self.flag_cell(cell)
 
     def flag_cell(self, cell: int) -> None:
         """Toggle a flag, unless background work is pending.
@@ -723,20 +881,6 @@ class App:
             Cell id, or None while the cursor is hidden.
         """
         return self.keyboard.cell
-
-    def on_a_key(self, event: Any) -> None:
-        """Play one step on A, or toggle auto-play on Shift+A.
-
-        Args:
-            event: Key event; only its ``state`` is read.
-        """
-        if a_key_action(int(event.state)) is AKey.AUTOPLAY:
-            self.toggle_autoplay()
-        else:
-            self.auto_step()
-
-    def _on_cursor_key(self, dx: int, dy: int, _event: object) -> None:
-        self.move_cursor(dx, dy)
 
     def move_cursor(self, dx: int, dy: int) -> None:
         """Move the keyboard cursor, showing it first if hidden.

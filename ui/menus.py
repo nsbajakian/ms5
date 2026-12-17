@@ -102,6 +102,15 @@ class MenuBar(Protocol):
             True when the entry can be chosen.
         """
 
+    def set_accelerator(self, menu: str, entry: str, text: str) -> None:
+        """Change the shortcut text shown beside an entry.
+
+        Args:
+            menu: Label of the menu holding the entry.
+            entry: Label of the entry.
+            text: New shortcut text; empty for none.
+        """
+
 
 class NativeMenuBar:
     """Menus built from ``tk.Menu`` and set as the window's menu bar."""
@@ -145,6 +154,16 @@ class NativeMenuBar:
             True when the entry can be chosen.
         """
         return str(self.menus[menu].entrycget(entry, "state")) != "disabled"
+
+    def set_accelerator(self, menu: str, entry: str, text: str) -> None:
+        """Change the shortcut text shown beside an entry.
+
+        Args:
+            menu: Label of the menu holding the entry.
+            entry: Label of the entry.
+            text: New shortcut text; empty for none.
+        """
+        self.menus[menu].entryconfigure(entry, accelerator=text)
 
 
 def _state(enabled: bool) -> Literal["normal", "disabled"]:
@@ -221,6 +240,8 @@ class DarkMenuBar:
             for entry in menu.entries
             if not entry.enabled and not entry.separator
         }
+        # Shortcut texts changed since the menus were described.
+        self.accelerators: dict[tuple[str, str], str] = {}
         self.popup: tk.Toplevel | None = None
         self.open_menu: str | None = None
         self.frame = tk.Frame(root, bg=self.palette.bar, bd=0, highlightthickness=0)
@@ -285,6 +306,21 @@ class DarkMenuBar:
         """
         return (menu, entry) not in self.disabled
 
+    def set_accelerator(self, menu: str, entry: str, text: str) -> None:
+        """Change the shortcut text shown beside an entry.
+
+        Args:
+            menu: Label of the menu holding the entry.
+            entry: Label of the entry.
+            text: New shortcut text; empty for none.
+
+        Raises:
+            KeyError: No such menu or entry.
+        """
+        if not any(e.label == entry for e in self.menus[menu].entries):
+            raise KeyError(entry)
+        self.accelerators[menu, entry] = text
+
     def toggle(self, label: str) -> None:
         """Open a menu, or close it if it is the one already open.
 
@@ -322,7 +358,7 @@ class DarkMenuBar:
                 continue
             row = self._button(inner, palette.menu, 2)
             row.configure(
-                text=self._entry_text(entry),
+                text=self._entry_text(label, entry),
                 anchor="w",
                 justify="left",
                 command=partial(self.choose, entry),
@@ -340,12 +376,13 @@ class DarkMenuBar:
         self.open_menu = label
         return popup
 
-    def _entry_text(self, entry: MenuEntry) -> str:
+    def _entry_text(self, menu: str, entry: MenuEntry) -> str:
         mark = ""
         if entry.variable is not None:
             mark = CHECK_MARK if entry.variable.get() else " "
             mark = f"{mark}  "
-        shortcut = f"    {entry.accelerator}" if entry.accelerator else ""
+        accelerator = self.accelerators.get((menu, entry.label), entry.accelerator)
+        shortcut = f"    {accelerator}" if accelerator else ""
         return f"{mark}{entry.label}{shortcut}"
 
     def _on_focus_out(self, _event: tk.Event[tk.Misc]) -> None:
