@@ -29,6 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 if TYPE_CHECKING:
     from ui import App
+    from ui.lesson_window import LessonWindow
     from ui.probability_window import ProbabilityWindow
     from ui.puzzle_window import PuzzleWindow
     from ui.replay_window import ReplayWindow
@@ -54,6 +55,7 @@ class Smoke:
         self.rung = 0
         self.puzzle: PuzzleWindow | None = None
         self.estimates: ProbabilityWindow | None = None
+        self.lessons: LessonWindow | None = None
         self.autosaved = ""
         self.questions: list[str] = []
 
@@ -1358,6 +1360,113 @@ def build_steps(smoke: Smoke) -> None:
             not window.window.winfo_exists() and not calibration.window.winfo_exists(),
         )
 
+    def lessons_window() -> None:
+        from game.lessons import LESSON_GOAL, LESSONS
+        from ui.app import LESSONS_LABEL, TRAINING_MENU
+
+        smoke.check(
+            "the Training menu offers the lessons",
+            app.menu_bar.is_enabled(TRAINING_MENU, LESSONS_LABEL),
+        )
+        window = app.show_lessons()
+        smoke.lessons = window
+        window.window.update()
+        smoke.check(
+            "the lessons open at Zero and list every rule",
+            window.title.get() == "Lesson 1: Zero"
+            and window.lessons.size() == len(LESSONS)
+            and window.lessons.get(0) == f"1. Zero (0 of {LESSON_GOAL})",
+            window.title.get(),
+        )
+        window.lessons.selection_clear(0, "end")
+        window.lessons.selection_set(2)
+        window._selected(None)
+        smoke.check(
+            "choosing a lesson shows its first pattern",
+            window.title.get() == "Lesson 3: Subset"
+            and window.heading.get().startswith("Pattern 1 of ")
+            and str(window.previous_button.cget("state")) == "disabled",
+            window.heading.get(),
+        )
+        pattern = window.book.pattern
+        grid = pattern.position.grid
+        canvas = window.board_view.canvas
+        size = window.board_view.cell_size
+        smoke.check(
+            "the pattern is drawn on a board of its size",
+            int(canvas.cget("width")) == grid.width * size
+            and not canvas.find_withtag("highlight"),
+        )
+        window.answer_button.invoke()
+        smoke.check(
+            "Show answer outlines the conclusion and explains it",
+            len(canvas.find_withtag("highlight")) == len(pattern.conclusion)
+            and window.explanation.get() == pattern.text
+            and window.answer_button.cget("text") == "Hide answer",
+            window.explanation.get()[:60],
+        )
+        window.next_button.invoke()
+        smoke.check(
+            "Next shows the next pattern with the answer hidden",
+            window.heading.get().startswith("Pattern 2 of ")
+            and not canvas.find_withtag("highlight"),
+            window.heading.get(),
+        )
+        smoke.puzzle = cast("PuzzleWindow", window.puzzles())
+        smoke.steps.insert(0, lesson_puzzle_dealt)
+
+    def lesson_puzzle_dealt() -> None:
+        from game.practice_log import PuzzleKind
+        from game.puzzles import Stage
+        from solver import Rule
+
+        window = smoke.puzzle
+        lessons = smoke.lessons
+        assert window is not None and lessons is not None
+        runner = window.runner
+        if runner.stage is Stage.LOADING:
+            smoke.steps.insert(0, lesson_puzzle_dealt)
+            return
+        puzzle = runner.puzzle
+        smoke.check(
+            "the lesson's puzzles open in the puzzle window",
+            window.window.title() == "Lesson puzzles"
+            and runner.stage is Stage.SHOWING
+            and puzzle is not None
+            and puzzle.rule is Rule.SUBSET
+            and window.timer.get() == "",
+            runner.text()[:60],
+        )
+        assert puzzle is not None
+        for cell in sorted(puzzle.required):
+            window.pick(cell)
+        window.done_button.invoke()
+        smoke.check(
+            "Done grades the lesson puzzle",
+            runner.result is not None and runner.result.correct,
+            window.text.get()[:60],
+        )
+        logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.LESSON]
+        smoke.check("the lesson attempt is in the practice log", len(logged) == 1)
+        window.close()
+        lessons.refresh()
+        smoke.check(
+            "the lesson list counts the solved puzzle",
+            lessons.lessons.get(2) == "3. Subset (1 of 5)",
+            lessons.lessons.get(2),
+        )
+        smoke.check(
+            "the drill button names the rule's drill",
+            lessons.drill_button.cget("text") == "Play the Subset drill",
+        )
+        lessons.drill()
+        smoke.check(
+            "it starts the drill in the main window",
+            app.root.title().endswith(": Subset drill"),
+            app.root.title(),
+        )
+        lessons.close()
+
     def puzzle_review() -> None:
         import time
 
@@ -1990,6 +2099,7 @@ def build_steps(smoke: Smoke) -> None:
         puzzle_quiz,
         puzzle_review,
         probability_training,
+        lessons_window,
         quit_summary,
         first_click(Level.EXPERT),
         generated(Level.EXPERT),

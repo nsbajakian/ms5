@@ -702,6 +702,29 @@ Shift+A, so Caps Lock does not start auto-play.
   the count, mean error and share within 10 points. The chart is a
   `game.Chart` (`ChartKind.CALIBRATION`, outside `HISTORY_CHARTS`) drawn
   by `ui/chart_canvas.py`, which the history's charts window also uses.
+- **Pattern library and lessons** (`game/patterns.py`,
+  `game/lessons.py`, `ui/lesson_window.py`, **Training > Lessons…**).
+  A pattern is a small position written as rows of symbols (digits are
+  open cells; `*` and `.` are hidden mines and safe cells it leaves
+  undecided; `m` and `s` are the hidden mines and safe cells it proves),
+  with walls at the board's edges. Parsing checks every digit against
+  the mines and that no open 0 touches a hidden cell. The tests check
+  each pattern against the solver: its rule proves the conclusion, the
+  tier below does not, and `proving_rule` names the pattern's rule. The
+  solver may decide more than the conclusion, since a wall can settle
+  cells beside the pattern. There are 14 patterns, at least one per
+  rule. A lesson per rule has a short text, its patterns (the answer is
+  outlined only after Show answer), then puzzles, then the rule's drill.
+  Lesson puzzles (`PuzzleKind.LESSON`, untimed, graded like the quiz)
+  come from fresh drill boards of the rule, just before one of its
+  proof steps; the required cells are those the solver proves up to the
+  lesson's tier, and a position is used only when `proving_rule` over
+  them is the lesson's own rule. A safe cell found at T0 always comes
+  from Zero, so the Full lesson asks for the mines (`Puzzle.mines`).
+  Keys are `lesson:<rule>:<position key>`. Progress is folded from the
+  practice log: different lesson puzzles solved, passed at 5. Lesson
+  attempts are not reviewed. The window opens at the first lesson not
+  passed and reads the progress again when it gets the focus.
 - **Pause and autosave** (`game/autosave.py`, `game.Session`). Pause is
   F3 (or the Pause key), the status bar's Pause button and Game > Pause.
   It covers the board and stops the game clock; a click on the cover

@@ -73,6 +73,7 @@ python main.py
 | Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits. A win also shows the minimum clicks for the board and your efficiency (that minimum over your clicks; above 100% when chords saved clicks), and the window averages it per level |
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 | Win rate, times, streaks, missed deductions per rule and split times over time, per mode and range | Game > Charts… |
+| Lessons: one per deduction rule, from Zero to Global. Each has a short text, its patterns from the library (1-1, 1-2, 1-2-1, 1-2-2-1, wall and corner cases and others; work each out, then Show answer), puzzles from fresh boards (find every cell the lesson's rules prove; the Full lesson asks for the mines), and the rule's drill to finish. Five different puzzles solved pass a lesson | Training > Lessons… |
 | Drills: small boards that need one deduction rule | Training > Zero drill … Global drill; F2 deals another |
 | The drill for the rule you miss most | Training > Recommended drill |
 | The ladder (nine graded rungs from Beginner to Master: a win moves you up, two losses in a row move you down) | Training > Climb the ladder; F2 plays your current rung |
