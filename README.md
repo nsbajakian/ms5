@@ -50,7 +50,8 @@ python main.py
 | Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |
 | Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Probability overlay | P |
-| Hint | H |
+| Hint (press again for more: region, then rule, then the full explanation; any move starts over) | H |
+| Ask before risky clicks (practice) | Assist > Confirm risky clicks (off by default): a click not proven safe by the opened cells asks first. The game counts as assisted |
 | Auto step / auto play | A / Shift+A |
 | Step-by-step proof | Assist > Show proof… |
 | Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play |

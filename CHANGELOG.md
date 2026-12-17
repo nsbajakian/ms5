@@ -6,6 +6,10 @@ The version is set in `game/version.py`.
 
 - Difficulty can require a number of steps by one rule (a focus rule),
   the basis for drills; saves keep the focus rule.
+- Hint ladder: pressing Hint again gives the region, then the rule, then
+  the full explanation. Each level counts as its own assist.
+- Practice toggle "Confirm risky clicks" in the Assist menu: asks before
+  opening a cell the visible clues do not prove safe.
 
 ## 0.1.0 (2026-12-16)
 

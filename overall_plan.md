@@ -443,6 +443,21 @@ decides, so Caps Lock does not start auto-play).
   only; player flags are ignored because they may be wrong). Return the
   lowest-tier available deduction. If the player has wrongly flagged a
   cell the deduction relies on, say so.
+- **Hint ladder.** Pressing Hint again on the same position gives more:
+  the region to look at (columns and rows, the clues outlined), then the
+  rule and its clues, then the full explanation. Each level marks the
+  game with its own assist (`HINT_REGION`, `HINT_RULE`, `HINT_CELL`).
+  Any move (flags included), an undo or a new game starts the ladder
+  again. Its decisions are in `game/practice.py` and `Session.hint`;
+  the wrong-flag warning appears only at the last level.
+- **Safety check.** A practice toggle ("Confirm risky clicks", off by
+  default, not persisted). When on, `Session.needs_confirmation(cell)`
+  is true if a reveal or chord would open a cell that the opened cells
+  do not prove safe (the solver's safe conclusions on
+  `game.knowledge()`); the UI then asks, and the move is played or
+  dropped. Mouse and keyboard share `App.open_cell`. `SAFETY_CHECK` is
+  marked only when the question is asked; nothing is checked before the
+  first click.
 - **Explain move.** Show the premises as highlighted cells with their
   constraints, the rule, and the conclusion in plain language.
 - **Probability overlay.** Mine % per unknown cell from the probability

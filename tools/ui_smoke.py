@@ -295,6 +295,43 @@ def build_steps(smoke: Smoke) -> None:
             smoke.panel()[:80],
         )
 
+    def confirm_risky() -> None:
+        from ui.app import ASSIST_MENU, CONFIRM_LABEL
+
+        generated = app.game.generated
+        assert generated is not None
+        mine = min(generated.board.mines - app.game.flags)
+        asked: list[str] = []
+        answers = [False, True]
+
+        def answer(question: str) -> bool:
+            asked.append(question)
+            return answers.pop(0)
+
+        app.ask_risky = answer
+        smoke.check(
+            "risky-click toggle is in the Assist menu",
+            app.menu_bar.is_enabled(ASSIST_MENU, CONFIRM_LABEL),
+        )
+        app._toggle(app.confirm_risky)
+        app.open_cell(mine)
+        smoke.check(
+            "declining a risky click leaves the cell closed",
+            len(asked) == 1 and mine not in app.game.revealed,
+        )
+        # The keyboard path asks the same question; "yes" plays the move.
+        app.keyboard.cell = mine
+        app.activate_cursor()
+        smoke.check(
+            "confirming a risky click from the keyboard plays it",
+            len(asked) == 2 and app.game.status is not GameStatus.PLAYING,
+        )
+        app.undo()
+        smoke.check(
+            "the risky move can be undone", app.game.status is GameStatus.PLAYING
+        )
+        app._toggle(app.confirm_risky)
+
     def overlay() -> None:
         app._toggle(app.show_probability)
         odds = app.session.probabilities()
@@ -701,6 +738,7 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         hint,
+        confirm_risky,
         overlay,
         flag,
         chord,
