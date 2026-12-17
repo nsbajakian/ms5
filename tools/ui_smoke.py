@@ -3,7 +3,8 @@
 Drives ui.App through Tk's event loop (root.after steps): generation on
 the first click, chord, flags, probability overlay, hints, auto-play,
 the proof window, save/load including error paths, statistics, undoing a
-loss and the replay analysis window. Prints each
+loss, the replay analysis window, safe marks (by key and by the
+right-click cycle), effective numbers and the flag check. Prints each
 check and exits non-zero if any fails.
 
 Usage: python tools/ui_smoke.py   (needs a display; on Linux CI use xvfb-run)
@@ -53,6 +54,10 @@ class Smoke:
         print(f"[{'PASS' if ok else 'FAIL'}] {label}{f': {detail}' if detail else ''}")
         if not ok:
             self.failures += 1
+
+    def item(self, item: int | str, option: str) -> str:
+        # One option of a canvas item (the stubs leave ``itemcget`` untyped).
+        return str(self.app.canvas.itemcget(item, option))  # type: ignore[no-untyped-call]
 
     def panel(self) -> str:
         return self.app.explanation.get("1.0", "end").strip()
@@ -1389,6 +1394,151 @@ def build_steps(smoke: Smoke) -> None:
         prefs.close()
         smoke.check("closing Preferences", app.preferences is None)
 
+    def marks_and_overlays() -> None:
+        from dataclasses import replace
+
+        from game import AssistKind, MoveKind, SettingsStore
+        from game.practice import proven_safe
+        from ui.theme import WARN_FLAG, WARN_NUMBER
+
+        game, grid = app.game, app.game.grid
+        smoke.check("this game starts unassisted", not app.session.stats.assisted)
+        hidden = [c for c in grid.cells() if c not in game.revealed]
+        spot = hidden[0]
+        counter = game.mines_left
+        # The M key marks and unmarks the cursor cell.
+        while app.cursor != spot:
+            if app.cursor is None:
+                app.move_cursor(0, 0)
+                continue
+            x, y = grid.coords(app.cursor)
+            tx, ty = grid.coords(spot)
+            app.move_cursor((tx > x) - (tx < x), (ty > y) - (ty < y))
+        smoke.key("m")
+        marked = spot in game.marks
+        symbol = smoke.item(app.board_view._items[spot][1], "text")
+        smoke.key("m")
+        smoke.check(
+            "M marks and unmarks the cursor cell, drawn as a check",
+            marked and symbol == "✓" and spot not in game.marks,
+            symbol,
+        )
+        smoke.check(
+            "a mark is no flag and leaves the counter alone",
+            game.mines_left == counter and spot not in game.flags,
+        )
+        kinds = [m.kind for m in game.moves[-2:]]
+        smoke.check(
+            "marks are recorded as moves",
+            kinds == [MoveKind.MARK, MoveKind.UNMARK],
+            kinds,
+        )
+        # With the option on, right-click goes hidden, flag, mark, hidden.
+        app.apply_settings(
+            replace(app.settings, mouse=replace(app.settings.mouse, cycle_mark=True))
+        )
+        steps = []
+        for _ in range(4):
+            smoke.click(spot, RIGHT)
+            steps.append((spot in game.flags, spot in game.marks))
+        smoke.check(
+            "right click cycles hidden, flag, mark, hidden",
+            steps == [(True, False), (False, True), (False, False), (True, False)],
+            steps,
+        )
+        smoke.click(spot, RIGHT)
+        smoke.click(spot, RIGHT)  # flag, then mark: end hidden again
+        app.apply_settings(
+            replace(app.settings, mouse=replace(app.settings.mouse, cycle_mark=False))
+        )
+        smoke.check("the cycle is undone", spot not in game.marks | game.flags)
+
+        # Effective numbers: clue minus adjacent flags, red when negative.
+        number = next(
+            c
+            for c, clue in game.revealed.items()
+            if clue > 0
+            and sum(1 for n in grid.neighbors(c) if n not in game.revealed) > clue
+        )
+        around = [n for n in grid.neighbors(number) if n not in game.revealed]
+        clue = game.revealed[number]
+        label = app.board_view._items[number][1]
+        app.flag_cell(around[0])
+        smoke.check(
+            "numbers show the clue until the option is on",
+            smoke.item(label, "text") == str(clue),
+        )
+        app.show_effective.set(True)
+        app._effective_changed()
+        smoke.check(
+            "effective numbers subtract the adjacent flags and are saved",
+            smoke.item(label, "text") == str(clue - 1)
+            and SettingsStore(app.settings_store.path).settings.effective_numbers,
+            smoke.item(label, "text"),
+        )
+        app.mark_cell(around[-1])
+        smoke.check(
+            "marks do not count in effective numbers",
+            smoke.item(label, "text") == str(clue - 1),
+        )
+        app.mark_cell(around[-1])
+        for cell in around[1 : clue + 1]:
+            app.flag_cell(cell)
+        text = smoke.item(label, "text")
+        smoke.check(
+            "too many flags show a negative number in the warning color",
+            text == str(clue - len(around[: clue + 1]))
+            and int(text) < 0
+            and smoke.item(label, "fill") == app.theme.warning,
+            text,
+        )
+
+        # The flag check outlines wrong flags and over-flagged numbers.
+        smoke.check(
+            "no outline while the flag check is off",
+            not app.canvas.find_withtag("warning") and not app.session.stats.assisted,
+        )
+        app.warn_flags.set(True)
+        app.draw(keep_highlight=True)
+        colors = {smoke.item(i, "outline") for i in app.canvas.find_withtag("warning")}
+        smoke.check(
+            "an over-flagged number is outlined",
+            WARN_NUMBER[0] in colors and app.session.stats.assisted,
+            colors,
+        )
+        for cell in around[: clue + 1]:
+            app.flag_cell(cell)  # take the flags away again
+        safe = sorted(proven_safe(game) - game.flags)
+        app.flag_cell(safe[0])
+        outlined = [
+            i
+            for i in app.canvas.find_withtag("warning")
+            if smoke.item(i, "outline") == WARN_FLAG[0]
+        ]
+        smoke.check(
+            "a flag the numbers prove safe is outlined and the game is assisted",
+            len(outlined) == 1
+            and AssistKind.FLAG_CHECK in app.session.stats.assists
+            and app.session.stats.assisted,
+            len(outlined),
+        )
+        app.flag_cell(safe[0])
+        smoke.check(
+            "removing the flag removes the outline",
+            not app.canvas.find_withtag("warning"),
+        )
+        # Leave the defaults as they were found.
+        app.warn_flags.set(False)
+        app.show_effective.set(False)
+        app._effective_changed()
+        smoke.check(
+            "the flag check is not saved and the numbers return",
+            smoke.item(label, "text") == str(clue)
+            and not app.canvas.find_withtag("warning")
+            and not game.flags
+            and not game.marks,
+        )
+
     smoke.steps = [
         workers,
         menus,
@@ -1435,6 +1585,7 @@ def build_steps(smoke: Smoke) -> None:
         expert_graph,
         keyboard_start,
         keyboard_flag,
+        marks_and_overlays,
         preferences,
     ]
 
