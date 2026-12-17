@@ -45,10 +45,12 @@ python main.py
 |---|---|
 | Open a cell | Left click |
 | Flag a cell | Right click, or Ctrl-click |
-| Open a number's unflagged neighbors (chord) | Left click the number |
+| Open a number's unflagged neighbors (chord) | Left click the number; with the two-button chord option, press both buttons |
+| Mouse options (open on release, two-button chord, swapped buttons for left-handed play) | Game > Preferences… |
 | New game (same level, drill or rung) | F2, or the Game menu for any level; after a loss, the Restart button at the top |
 | Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |
 | Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
+| Change any keyboard shortcut | Game > Preferences… (also the app menu's Preferences on macOS): click an action, press the new key. A key another action uses, or a reserved one (Esc, Ctrl/Cmd+Q, Alt+F4, Alt+Tab), is refused; Reset restores the defaults. The settings file, `settings.json`, is next to `stats.json` and also keeps your zoom and the ghost toggle |
 | Probability overlay | P |
 | Hint (press again for more: region, then rule, then the full explanation; any move starts over) | H |
 | Ask before risky clicks (practice) | Assist > Confirm risky clicks (off by default): a click not proven safe by the opened cells asks first. The game counts as assisted |
@@ -59,14 +61,16 @@ python main.py
 | Keyboard cursor | Arrow keys (the first press shows it; moving the mouse hides it) |
 | Open or chord the cursor cell | Space or Enter |
 | Flag the cursor cell | F |
-| Zoom in / out / actual size | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
-| Race your best run (a progress strip with a ghost marker for the best run at the same time) | View > Ghost of best run (off by default; not an assist) |
+| Zoom in / out / actual size (saved) | Cmd/Ctrl + `+` / `-` / `0`, or the View menu |
+| Race your best run (a progress strip with a ghost marker for the best run at the same time) | View > Ghost of best run (off by default, saved; not an assist) |
 | Statistics and best times | Game > Statistics… (assisted games are counted separately). A win shows its 25/50/75% split times against your previous best, and the window lists the best's splits |
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 | Win rate, times, streaks, missed deductions per rule and split times over time, per mode and range | Game > Charts… |
 | Drills: small boards that need one deduction rule | Training > Zero drill … Global drill; F2 deals another |
 | The drill for the rule you miss most | Training > Recommended drill |
 | The ladder (nine graded rungs from Beginner to Master: a win moves you up, two losses in a row move you down) | Training > Climb the ladder; F2 plays your current rung |
+
+The keys above are the defaults; Preferences changes them.
 
 On Windows the menu bar and title bars are dark to match the board;
 macOS and Linux use the native menus.

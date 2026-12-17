@@ -123,7 +123,8 @@ generator/    Solver-guided construction, repairs, difficulty control
 analysis/     Read-only: metrics, proof graph, explanations
 game/         Pure game state: reveal, flag, chord, win/loss, save/load;
               Session, the app's game flow without widgets;
-              KeyboardCursor, keyboard play's cursor
+              KeyboardCursor, keyboard play's cursor;
+              Bindings, MouseController and Settings (settings.json)
 ui/           Tkinter front end (thin; all logic lives in game/)
 analytics/    Benchmarks
 tools/        Docstring audit, benchmark runner
@@ -434,8 +435,9 @@ Assists are ignored while it is busy. `ui.App` passes input to it,
 polls it while it is busy, and resets the view when its game changes.
 Keyboard play's decisions live in `game/cursor.py`: where the cursor
 first appears (under the pointer, or the board's middle), clamping at
-the edges, hiding it on mouse use, and A versus Shift+A (the Shift bit
-decides, so Caps Lock does not start auto-play).
+the edges and hiding it on mouse use. Which key does what is
+`game/bindings.py`: the Shift bit of the key event decides A versus
+Shift+A, so Caps Lock does not start auto-play.
 
 - **Classic play.** Reveal, flag, chord, restart, win/loss detection,
   mine counter, timer (time supplied by the caller), board presets.
@@ -600,6 +602,28 @@ decides, so Caps Lock does not start auto-play).
   ladder move. A game left for another is recorded as abandoned before
   the next is chosen (`StatsRecorder.abandon`), so the next rung
   reflects it.
+- **Settings** (`game/bindings.py`, `game/mouse.py`,
+  `game/settings.py`, `ui/preferences_window.py`). **Game >
+  Preferences…** (and the app menu's Preferences on macOS) rebinds every
+  keyboard action: new game, undo, save, open, hint, probability
+  overlay, auto step, auto play, the four cursor moves, open or chord at
+  the cursor, flag at the cursor, and the three zoom actions. A key is a
+  canonical spec such as `Mod+s` or `Shift+a` (`Mod` is Cmd on macOS,
+  Ctrl elsewhere); Shift+A and A are different keys. `Bindings.rebound`
+  refuses a key another action uses and the reserved keys (Escape,
+  Mod+q, Alt+F4, Alt+Tab), and rebinding replaces all of an action's
+  keys (open has Space and Enter by default). The app binds one `<Key>`
+  event and looks the action up, and the menus show the current keys.
+  Mouse options: open on release, two-button chord (both buttons then
+  act on release, so a chord cancels the two clicks) and swapped
+  buttons; `MouseController` decides, and the app only reports presses
+  and releases. Zoom (a factor, snapped to the nearest level) and the
+  ghost toggle persist, and `pause_on_focus_loss` is kept for the pause
+  feature. All of it is `settings.json`, versioned, beside the history
+  and `stats.json` (so `MS5_STATS` moves it). A missing, unreadable or
+  other-version file gives the defaults, with no migration code; bad
+  bindings reset together and any other bad value on its own. Saves are
+  atomic (temporary file, then replace).
 
 UI notes: Tkinter, cross-platform. Platform-specific touches (such as
 the Windows dark title bar) are behind a platform check. Window title
