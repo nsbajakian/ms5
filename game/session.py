@@ -34,6 +34,7 @@ from .practice import (
     proven_safe,
 )
 from .save import SaveError, dumps, loads
+from .skills import SkillTracker
 from .stats import StatsRecorder
 
 GENERATING = "Generating a no-guess board…"
@@ -115,6 +116,7 @@ class Session:
         seeds: Callable[[], int] = time.time_ns,
         level: Level = Level.INTERMEDIATE,
         engine: ProbabilityEngine | None = None,
+        skills: SkillTracker | None = None,
     ) -> None:
         """Start a game at ``level``.
 
@@ -128,9 +130,15 @@ class Session:
             level: Level of the first game.
             engine: Analyzes the probability overlay; a default engine
                 if omitted.
+            skills: Analyzes recorded games; one with a worker thread
+                if omitted. It is given every record and picks up the
+                history's unanalyzed games.
         """
         self.generator = generator
         self.stats = stats
+        self.skills = skills or SkillTracker(stats.history)
+        stats.listeners.append(self.skills.submit)
+        self.skills.resume()
         self._say = say
         self._executor = executor or ThreadPoolExecutor(
             max_workers=1, thread_name_prefix="session"
@@ -506,6 +514,7 @@ class Session:
 
     def close(self) -> None:
         """Cancel background work and shut down the generator's workers."""
+        self.skills.close()
         self._executor.shutdown(wait=False, cancel_futures=True)
         self.generator.close()
 
