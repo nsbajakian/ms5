@@ -36,6 +36,7 @@ from game.whynot import why_not
 from solver import KnowledgeState
 
 from .board_view import BoardView
+from .darkmode import enable_dark_title_bar
 from .theme import (
     HEAT_COLORS,
     REPLAY_ARROW,
@@ -120,9 +121,12 @@ class ReplayWindow:
         self.asking = False
         self._build_proof_column(max(PROOF_CELL_MIN, cell_size // 2))
         self.legend = self._build_legend()
+        # A proof can take several steps, so the text scrolls.
+        text_frame = tk.Frame(self.window, bg=theme.background)
+        text_frame.pack(fill="both", expand=True, padx=8, pady=(0, 8))
         self.panel = tk.Text(
-            self.window,
-            height=5,
+            text_frame,
+            height=12,
             width=60,
             wrap="word",
             bg=theme.hidden,
@@ -131,8 +135,11 @@ class ReplayWindow:
             padx=6,
             pady=4,
         )
-        self.panel.pack(fill="x", padx=8, pady=(0, 8))
-        self.panel.configure(state="disabled")
+        scroll = tk.Scrollbar(text_frame, command=self.panel.yview)
+        self.panel.configure(yscrollcommand=scroll.set, state="disabled")
+        scroll.pack(side="right", fill="y")
+        self.panel.pack(side="left", fill="both", expand=True)
+        self.text_frame = text_frame
 
         self.window.bind("<Left>", lambda _e: self.step(-1))
         self.window.bind("<Right>", lambda _e: self.step(1))
@@ -140,6 +147,7 @@ class ReplayWindow:
         self.window.bind("<End>", lambda _e: self.go(self.state.length))
         self.window.bind("<space>", lambda _e: self.toggle_play())
         self.window.bind("<Destroy>", self._destroyed)
+        enable_dark_title_bar(self.window)
 
         self._thread = threading.Thread(target=self._work, daemon=True)
         self._thread.start()
@@ -342,7 +350,7 @@ class ReplayWindow:
         # Show or hide the legend and the proof's column, and bring the
         # proof's board level with the player's share of open cells.
         if self.show_heat.get():
-            self.legend.pack(before=self.panel, pady=(0, 4))
+            self.legend.pack(before=self.text_frame, pady=(0, 4))
         else:
             self.legend.pack_forget()
         if not self.show_proof.get():

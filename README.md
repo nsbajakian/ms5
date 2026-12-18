@@ -64,7 +64,7 @@ python main.py
 | Auto step / auto play | A / Shift+A |
 | Why not? Why a hidden cell cannot be decided yet, with two layouts that both fit (one with a mine there, one without); a decided cell is explained like a hint. During play it counts as assisted; after the game, in replay and in graded puzzles it is free | Assist > Why not?… or W, then click a cell; the Why not? button in replay and puzzles |
 | Step-by-step proof | Assist > Show proof… |
-| Replay analysis (after the game ends) | Assist > Replay analysis…; ←/→, Home/End to step, Space to play. The end of the replay compares your clicks with the minimum |
+| Replay analysis (after the game ends). Each provable move, and each safe move a guess missed, is explained step by step: every deduction in its proof, the rule and its lesson, the common pattern (1-1, 1-2 and so on) and the clues that count for less because some of their mines are known | Assist > Replay analysis…; ←/→, Home/End to step, Space to play. The end of the replay compares your clicks with the minimum |
 | Thinking-time heatmap in replay (each opened cell shaded by the pause before the move that opened it) | The Thinking time checkbox in the replay window |
 | The proof's run beside yours in replay (a second, smaller board plays the published proof's order, level with your open cells, and lists the regions you opened much earlier or later) | The Proof's run checkbox in the replay window |
 | Proof as a dependency graph (click a step to show it) | Assist > Proof graph…, or Show as graph in the proof window |
