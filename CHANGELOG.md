@@ -2,6 +2,18 @@
 
 The version is set in `game/version.py`.
 
+## Unreleased
+
+- Replay analysis explains every provable move step by step: each
+  deduction of its proof with its rule and lesson, the common pattern
+  (1-1, 1-2, ...) when two side-by-side clues make one, and clues that
+  count for less because some of their mines are known. A guess with a
+  safe alternative gets the same account for that alternative. The
+  text scrolls.
+- The replay window has a dark title bar on Windows, like the others.
+- Fixed the 0.3.0 known issue: the UI smoke test sends the right click
+  as button 2 on macOS, so it passes there again.
+
 ## 0.3.0 (2026-12-17)
 
 Learning, analysis and comfort features. Saves, the game history and

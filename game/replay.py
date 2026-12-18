@@ -25,6 +25,7 @@ from solver import (
     Solver,
 )
 
+from .deduction import describe_chain, proof_chain
 from .moves import (
     NON_OPENING_KINDS,
     Move,
@@ -54,12 +55,13 @@ class Suggestion:
     """A provably safe move that was available instead of a guess.
 
     ``cell`` is the safe cell of the step's conclusions nearest to the
-    move that was played.
+    move that was played; ``proof`` tells how it is proven, step by step.
     """
 
     cell: int
     step: ProofStep
     explanation: Explanation
+    proof: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,7 +75,10 @@ class MoveAnalysis:
     judged ``GUESS`` is an assumption the player could not prove.
     ``odds`` is the full probability result for the position before the
     move. ``wrong_flags`` lists flags that were not on mines: the flag
-    placed by a flag move, or the flags a chord relied on.
+    placed by a flag move, or the flags a chord relied on. ``proof``
+    tells, step by step, how a forced move was proven; it is empty when
+    the solver's rules do not reach the move (exact odds can still
+    show it was forced).
     """
 
     index: int
@@ -83,6 +88,7 @@ class MoveAnalysis:
     odds: ProbabilityResult | None = None
     suggestion: Suggestion | None = None
     wrong_flags: tuple[int, ...] = ()
+    proof: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -177,15 +183,28 @@ class ReplayAnalyzer:
                 risk = max(odds.mine_probability[cell] for cell in move.targets)
             verdict = Verdict.FORCED if risk == 0 else Verdict.GUESS
             suggestion = None if flagging or not risk else self._suggest(state, move)
-            return MoveAnalysis(index, move, verdict, risk, odds, suggestion, wrong)
+            proof = (
+                self._prove(state, move.targets) if verdict is Verdict.FORCED else ""
+            )
+            return MoveAnalysis(
+                index, move, verdict, risk, odds, suggestion, wrong, proof
+            )
         # Region too large for exact odds: the solver's own proof steps
         # can still show that the move was forced.
         steps = self._solver.solve(state).steps
         proven: frozenset[int] = frozenset().union(
             *(step.mines if flagging else step.safe for step in steps)
         )
-        verdict = Verdict.FORCED if proven.issuperset(move.targets) else Verdict.UNKNOWN
-        return MoveAnalysis(index, move, verdict, None, odds, None, wrong)
+        if not proven.issuperset(move.targets):
+            return MoveAnalysis(index, move, Verdict.UNKNOWN, None, odds, None, wrong)
+        proof = self._prove(state, move.targets)
+        return MoveAnalysis(index, move, Verdict.FORCED, None, odds, None, wrong, proof)
+
+    def _prove(self, state: KnowledgeState, targets: Sequence[int]) -> str:
+        chain = proof_chain(state, targets, self._solver)
+        if chain is None:
+            return ""
+        return describe_chain(chain, state.grid, state.revealed)
 
     def _wrong_flags(self, move: Move, revealed: Mapping[int, int]) -> tuple[int, ...]:
         # A chord opens every neighbor that is neither open nor flagged,
@@ -213,7 +232,8 @@ class ReplayAnalyzer:
                     return ((x - px) ** 2 + (y - py) ** 2, cell)
 
                 cell = min(step.safe, key=distance)
-                return Suggestion(cell, step, explain(step, grid))
+                proof = self._prove(state, (cell,))
+                return Suggestion(cell, step, explain(step, grid), proof)
         return None
 
 
@@ -290,7 +310,7 @@ def narrate(item: MoveAnalysis, grid: Grid) -> str:
 def _narrate_flag(item: MoveAnalysis) -> str:
     verdict = "The flag was wrong." if item.wrong_flags else "The flag was right."
     if item.verdict is Verdict.FORCED:
-        return "Provably a mine."
+        return _with_proof("Provably a mine.", item.proof)
     if item.verdict is Verdict.UNKNOWN:
         return (
             "The position is too large to judge exactly, and the solver "
@@ -313,7 +333,7 @@ def _narrate(item: MoveAnalysis, grid: Grid) -> str:
     if item.verdict is Verdict.OPENING:
         return f"{head} The first click is always safe."
     if item.verdict is Verdict.FORCED:
-        return f"{head} Provably safe: the solver could deduce it."
+        return _with_proof(f"{head} Provably safe.", item.proof)
     if item.verdict is Verdict.UNKNOWN:
         return (
             f"{head} The position is too large to judge exactly, and the "
@@ -324,8 +344,18 @@ def _narrate(item: MoveAnalysis, grid: Grid) -> str:
     if item.suggestion is None:
         return f"{text} No provably safe move was found."
     safe = cell_name(grid, item.suggestion.cell)
-    reason = item.suggestion.explanation.text
-    return f"{text} You should have played {safe}, which was provably safe. {reason}"
+    text = f"{text} You should have played {safe}, which was provably safe."
+    proof = item.suggestion.proof or item.suggestion.explanation.text
+    return f"{text}\n\n{proof}"
+
+
+def _with_proof(text: str, proof: str) -> str:
+    if proof:
+        return f"{text}\n\n{proof}"
+    return (
+        f"{text} Every arrangement of mines that fits the clues agrees, "
+        "though the solver's rules alone do not reach it here."
+    )
 
 
 def narrate_summary(summary: ReplaySummary) -> str:

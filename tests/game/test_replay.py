@@ -125,12 +125,22 @@ def test_narration_covers_each_verdict() -> None:
     grid = ONE_TWO_ONE.grid
     opening = analyses(play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 1))
     assert "first click is always safe" in narrate(opening[0], grid)
-    assert "Provably safe" in narrate(opening[1], grid)
+    forced = narrate(opening[1], grid)
+    assert forced.startswith("Move 2: opened (2, 1). Provably safe.\n\n")
+    assert "its hardest rule is Subset (Lesson 3)" in forced
+    assert "the 1-2 pattern" in forced
 
     missed = analyses(play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, 0))[1]
     text = narrate(missed, grid)
     assert "A guess: 100% chance of a mine. It was a mine." in text
     assert "You should have played (2, 1)" in text
+    assert "2. Zero (" in text
+    assert missed.suggestion is not None
+    bare = replace(missed, suggestion=replace(missed.suggestion, proof=""))
+    assert narrate(bare, grid).endswith(missed.suggestion.explanation.text)
+
+    unproven = replace(opening[1], proof="")
+    assert "the solver's rules alone do not reach it" in narrate(unproven, grid)
 
     coin = analyses(play(COIN, COIN_CLICK, 0))[1]
     assert "No provably safe move was found." in narrate(coin, COIN.grid)
@@ -219,7 +229,8 @@ def test_flagging_a_provable_mine_is_forced() -> None:
     result = analyses(flagged(ONE_TWO_ONE, ONE_TWO_ONE_CLICK, ("flag", 0)))
     item = result[1]
     assert (item.verdict, item.risk, item.wrong_flags) == (Verdict.FORCED, 0, ())
-    assert narrate(item, ONE_TWO_ONE.grid).endswith("Provably a mine.")
+    text = narrate(item, ONE_TWO_ONE.grid)
+    assert "Provably a mine.\n\nThe proof takes 1 step" in text
 
 
 def test_flagging_a_provably_safe_cell_is_a_bad_assumption() -> None:

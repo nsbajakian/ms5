@@ -924,8 +924,11 @@ def build_steps(smoke: Smoke) -> None:
         )
         text = window.panel.get("1.0", "end")
         smoke.check(
-            "replay explains the safe alternative",
-            "You should have played" in text and "It was a mine." in text,
+            "replay explains the safe alternative, step by step",
+            "You should have played" in text
+            and "It was a mine." in text
+            and "The proof takes" in text
+            and "\n1. " in text,
             text.strip(),
         )
         window.go(window.state.length)
@@ -1819,8 +1822,10 @@ def build_steps(smoke: Smoke) -> None:
         size = app.board_view.cell_size
         x, y = grid.coords(spot)
         px, py = x * size + size // 2, y * size + size // 2
-        app.canvas.event_generate("<ButtonPress-3>", x=px, y=py)
-        app.canvas.event_generate("<ButtonRelease-3>", x=px, y=py)
+        # Tk numbers the right button 2 on macOS and 3 elsewhere.
+        right = 2 if sys.platform == "darwin" else 3
+        app.canvas.event_generate(f"<ButtonPress-{right}>", x=px, y=py)
+        app.canvas.event_generate(f"<ButtonRelease-{right}>", x=px, y=py)
         right_flag = spot in app.game.flags
         app.canvas.event_generate("<ButtonPress-1>", state=0x4, x=px, y=py)
         app.canvas.event_generate("<ButtonRelease-1>", x=px, y=py)  # Ctrl lifted

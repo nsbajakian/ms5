@@ -49,13 +49,12 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 - Say when it is a good time to /clear: after each phase merges and CI
   passes, before starting the next one.
 
-## State (2026-12-17)
+## State (2026-12-18)
 
-v0.2.0 is published. `docs/feature_plan.md` now plans v0.3.0 (22
-features in four waves). All four waves (Phases 1 to 12) are merged
-into the integration branch `feature/learning`, and so is the release
-prep (Phase 13). Merging into `main` and tagging v0.3.0 are next, after
-the user's go-ahead.
+v0.3.0 is published (tag on `9059e7d`; the release workflow built the
+Windows zip). `docs/feature_plan.md` is complete. The 0.3.0 changelog's
+known issue (the macOS smoke test's right click) is fixed for the next
+version; changes since 0.3.0 go under `## Unreleased` in `CHANGELOG.md`.
 
 ## Facts the code does not explain
 
