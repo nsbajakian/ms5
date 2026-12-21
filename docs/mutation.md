@@ -165,3 +165,23 @@ Equivalent mutants (remaining survivors):
 | `stats.py:280`, `save.py:74`, indent `1` → `2` | Whitespace only. |
 | `stats.py:283`, `missing_ok` flipped | The temporary file exists whenever this runs. |
 | `stats.py:305`, `False` → `True` | With no game yet nothing reads it, and `start` resets it. |
+
+## Baseline run (2026-12-21)
+
+The first run for `tools/mutation_baseline.json` (593 mutants; the
+total score is about 96%). The solver and checker modules have exactly
+the equivalent survivors listed above. The game and difficulty modules
+have grown since their triage, and these survivors are not examined
+yet; the baseline allows them, so only new ones fail the weekly run:
+
+| Mutant |
+|---|
+| `replay.py:114`–`117`, defaults `0` → `1` (equivalent, as before) |
+| `replay.py:404`, unary minus removed |
+| `stats.py:169`, `and` → `or` |
+| `stats.py:209`, `False` → `True` |
+| `stats.py:259`, `raise` → `pass` |
+| `stats.py:325`, indent `1` → `2` (equivalent, as before) |
+| `stats.py:369`, `:370`, `:621`, `False` → `True` |
+| `save.py:62`, indent `1` → `2` (equivalent, as before) |
+| `difficulty.py:80`, `True` → `False` |
