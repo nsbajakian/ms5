@@ -45,26 +45,21 @@ NUMBER_COLORS = {
     8: "#7C8086",
 }
 
-# Outline color and width per highlight layer, drawn in this order.
-HIGHLIGHT_PREMISE = ("#E0C341", 1)
-HIGHLIGHT_SOURCE = ("#6CA6FF", 2)
-HIGHLIGHT_SAFE = ("#6FCF7F", 3)
-HIGHLIGHT_MINE = ("#FF5C5C", 3)
-
-# Flag check: outline of a flag the numbers disprove, and of a number
-# with too many flags around it.
-WARN_FLAG = ("#FF5C5C", 3)
-WARN_NUMBER = ("#FF5C5C", 2)
-
-# Replay window: outline color per kind of move, and the arrow to the
-# move that should have been played.
-REPLAY_OPENING = "#6CA6FF"
-REPLAY_FORCED = "#6FCF7F"
-REPLAY_GUESS = "#FFB347"
-REPLAY_FATAL = "#FF5C5C"
-REPLAY_ARROW = "#6FCF7F"
-# Thinking-time heatmap, from a quick move to a long pause.
-HEAT_COLORS = ("#2D3B52", "#3F4F6B", "#6A5A72", "#9A5F5F", "#C26A4A")
+# The muted accent set. ``Theme`` takes its accents from here, and every
+# canvas color below (board highlights, warnings, replay verdicts, the
+# heatmap, chart series and proof graph tiers) is one of these.
+ACCENT: Final = "#6F93C2"  # blue: selection, information, sources
+SUCCESS: Final = "#6FA67C"  # green: safe, forced, good
+CAUTION: Final = "#C49A5C"  # amber: guesses, harder steps
+DANGER: Final = "#C46A6A"  # red: mines, fatal moves
+PREMISE: Final = "#C2B45E"  # yellow: what a deduction talks about
+# The one louder color, for mistakes the flag check found: orange, so
+# it is not confused with a mine highlight (red) or a flag (tan).
+WARNING: Final = "#E57A3C"
+NEUTRAL: Final = "#8C929A"  # gray: cursor, pending moves, selection rings
+# Two more chart series, chosen to stay apart from the four accents.
+VIOLET: Final = "#A47AB0"
+SILVER: Final = "#A8ACB2"
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,20 +90,38 @@ class Theme:
     text: str = "#9DA2A9"
     secondary: str = "#6B7280"
     disabled: str = "#4A505A"
-    accent: str = "#6F93C2"
-    success: str = "#6FA67C"
-    caution: str = "#C49A5C"
-    danger: str = "#C46A6A"
+    accent: str = ACCENT
+    success: str = SUCCESS
+    caution: str = CAUTION
+    danger: str = DANGER
     flag: str = "#B0946A"
     mark: str = "#8A5252"
     note: str = "#52708A"
-    warning: str = "#E0705A"
+    warning: str = WARNING
     mine: str = "#B86A6A"
-    cursor: str = "#8C929A"
+    cursor: str = NEUTRAL
+
+
+def _mix(start: str, end: str, share: float) -> str:
+    """Blend two hex colors.
+
+    Args:
+        start: Color at ``share`` 0.
+        end: Color at ``share`` 1.
+        share: How far to go from ``start`` to ``end``, in [0, 1].
+
+    Returns:
+        Hex color.
+    """
+    channels = (
+        round(int(start[i : i + 2], 16) * (1 - share) + int(end[i : i + 2], 16) * share)
+        for i in (1, 3, 5)
+    )
+    return "#" + "".join(f"{channel:02X}" for channel in channels)
 
 
 def risk_color(probability: float) -> str:
-    """Blend from green (safe) to red (mine).
+    """Blend from green (safe) through amber to red (mine).
 
     Args:
         probability: Mine probability in [0, 1].
@@ -116,13 +129,46 @@ def risk_color(probability: float) -> str:
     Returns:
         Hex color.
     """
-    red = int(80 + 175 * probability)
-    green = int(80 + 175 * (1 - probability))
-    return f"#{red:02X}{green:02X}60"
+    if probability <= 0.5:
+        return _mix(SUCCESS, CAUTION, probability * 2)
+    return _mix(CAUTION, DANGER, probability * 2 - 1)
 
+
+# Outline color and width per highlight layer, drawn in this order.
+HIGHLIGHT_PREMISE: Final = (PREMISE, 1)
+HIGHLIGHT_SOURCE: Final = (ACCENT, 2)
+HIGHLIGHT_SAFE: Final = (SUCCESS, 3)
+HIGHLIGHT_MINE: Final = (DANGER, 3)
+
+# Flag check: outline of a flag the numbers disprove, and of a number
+# with too many flags around it.
+WARN_FLAG: Final = (WARNING, 3)
+WARN_NUMBER: Final = (WARNING, 2)
+
+# Puzzles and probability training: the dot on a picked cell.
+PICK_COLOR: Final = ACCENT
+
+# Replay window: outline color per kind of move, the outline of a move
+# not analyzed yet, and the arrow to the move that should have been
+# played.
+REPLAY_OPENING: Final = ACCENT
+REPLAY_FORCED: Final = SUCCESS
+REPLAY_GUESS: Final = CAUTION
+REPLAY_FATAL: Final = DANGER
+REPLAY_PENDING: Final = NEUTRAL
+REPLAY_ARROW: Final = SUCCESS
+# Thinking-time heatmap, from a quick move to a long pause: from the
+# accent's hue to the danger's, dark enough that clues stay readable.
+HEAT_COLORS: Final = ("#27324A", "#33405A", "#4A4560", "#5E4450", "#764A44")
 
 # Charts window: grid lines, axes, and the line colors in series order.
-CHART_GRID = "#262A31"
-CHART_AXIS = "#6B7280"
-CHART_COLORS = ("#6CA6FF", "#6FCF7F", "#FFB347", "#B48CFF", "#FF7A7A", "#4FD1C5")
-CHART_STREAK_COLORS = ("#6FCF7F", "#FF7A7A")
+CHART_GRID: Final = "#262A31"
+CHART_AXIS: Final = "#6B7280"
+CHART_COLORS: Final = (ACCENT, SUCCESS, CAUTION, VIOLET, DANGER, SILVER)
+CHART_STREAK_COLORS: Final = (SUCCESS, DANGER)
+
+# Proof graph: node fill per tier (single clue to mine count), edges,
+# and the ring around the selected step.
+TIER_COLORS: Final = (NEUTRAL, ACCENT, CAUTION, DANGER)
+EDGE_COLOR: Final = "#4A505A"
+SELECTED_OUTLINE: Final = "#C4C8CE"

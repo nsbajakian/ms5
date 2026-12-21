@@ -4,7 +4,7 @@ Usage:
     python tools/ci.py [STAGE ...] [PYTEST_ARG ...]
 
 Stages (default ``all``):
-    lint    docstring audit, style audit (report only), ruff format --check,
+    lint    docstring audit, style audit, ruff format --check,
             ruff check
     types   mypy --strict
     tests   pytest on all cores with 100% coverage
@@ -75,9 +75,7 @@ def lint_steps() -> list[Step]:
         check.append("--output-format=github")
     return [
         Step("docstring audit", (PY, "tools/audit_docstrings.py")),
-        # Report only until every window is on the shared style
-        # (docs/style_plan.md, Phase 5 turns on --strict).
-        Step("style audit", (PY, "tools/audit_style.py", "--quiet")),
+        Step("style audit", (PY, "tools/audit_style.py", "--strict")),
         Step("ruff format", (*ruff, "format", "--check", ".")),
         Step("ruff check", tuple(check)),
     ]

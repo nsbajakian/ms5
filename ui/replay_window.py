@@ -47,6 +47,7 @@ from .theme import (
     REPLAY_FORCED,
     REPLAY_GUESS,
     REPLAY_OPENING,
+    REPLAY_PENDING,
     Theme,
 )
 from .whynot_window import WhyNotWindow
@@ -326,7 +327,7 @@ class ReplayWindow:
         if self.state.finished:
             return
         move = self.state.moves[self.state.position]
-        color = VERDICT_COLORS[item.verdict] if item is not None else "#8C929A"
+        color = VERDICT_COLORS[item.verdict] if item is not None else REPLAY_PENDING
         wrong = item.wrong_flags if item is not None else ()
         for cell in dict.fromkeys((*move.targets, *wrong)):
             x1, y1, x2, y2 = self._cell_box(cell)

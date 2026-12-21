@@ -31,6 +31,7 @@ from .theme import (
     HIGHLIGHT_PREMISE,
     HIGHLIGHT_SAFE,
     PAD,
+    PICK_COLOR,
     SECTION,
     Theme,
 )
@@ -44,7 +45,6 @@ TITLES: Final[dict[PuzzleKind | None, str]] = {
     PuzzleKind.QUIZ: "Flash quiz",
     PuzzleKind.LESSON: "Lesson puzzles",
 }
-PICK_COLOR: Final = "#6CA6FF"
 
 
 @dataclass(frozen=True, slots=True)

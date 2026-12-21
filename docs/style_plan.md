@@ -199,7 +199,28 @@ about 30 tool calls, medium about 30 to 80.
   test: the slider and Done use `instate`, Lessons' Previous too, the
   quiz's level is set through `Choice.set`, and a new check drags the
   probability slider.
-- Next: Phase 5, canvas colors and enforcement.
+- **Phase 5 done** (2026-12-21). `ui/theme.py` names the muted
+  accent set once (`ACCENT`, `SUCCESS`, `CAUTION`, `DANGER`, `PREMISE`,
+  `WARNING`, `NEUTRAL`, plus `VIOLET` and `SILVER` for charts); the
+  `Theme` fields and every canvas constant draw from it: the
+  `HIGHLIGHT_*` layers, `WARN_*`, `REPLAY_*` (with the new
+  `REPLAY_PENDING`), `PICK_COLOR`, `CHART_COLORS` and
+  `CHART_STREAK_COLORS`, and the proof graph's `TIER_COLORS`,
+  `EDGE_COLOR` and `SELECTED_OUTLINE` (moved into the theme).
+  `risk_color` blends `SUCCESS` to `CAUTION` to `DANGER`. The heatmap
+  is darker, from the accent's hue to the danger's, so clues on it stay
+  readable. Flag check warnings are orange (`WARNING`, also the
+  over-flagged number's text), which keeps them apart from the red mine
+  highlight (CIELAB distance over 30) and the tan flag; the sixth chart
+  series is silver instead of a teal too close to green. Checked on a
+  board with every overlay at cells of 17, 28 and 56 pixels: each
+  outline is at least 3.9:1 against hidden and opened cells, and the
+  1-pixel premise outline still reads at 17. The style audit runs with
+  `--strict` in `lint` (0 findings) and `CLAUDE.md` says so. Contact
+  sheets from `main` and from this phase are in `docs/style/phase5/`,
+  with `board_overlays.png` and `palette.png` comparing the canvas
+  colors directly.
+- The plan is complete.
 
 ## Notes for the later phases
 - Named fonts are created through Tcl (`font create`): a
