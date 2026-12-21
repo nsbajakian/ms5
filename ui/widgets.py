@@ -19,7 +19,16 @@ from typing import Final
 
 from .darkmode import enable_dark_title_bar
 from .style import COMPACT_BUTTON, PRIMARY_BUTTON
-from .theme import FONT_BODY, FONT_HEADING, FONT_SMALL, GAP, PAD, SECTION, Theme
+from .theme import (
+    FONT_BODY,
+    FONT_HEADING,
+    FONT_MONO,
+    FONT_SMALL,
+    GAP,
+    PAD,
+    SECTION,
+    Theme,
+)
 
 # Width in pixels at which body text wraps.
 WRAP: Final = 440
@@ -63,6 +72,19 @@ def window(
     top.bind("<Escape>", lambda _event: close())
     enable_dark_title_bar(top)
     return top
+
+
+def frame(parent: tk.Misc, theme: Theme) -> tk.Frame:
+    """Make a plain frame on the window's background, to group widgets.
+
+    Args:
+        parent: Containing widget.
+        theme: Colors.
+
+    Returns:
+        The frame, not packed.
+    """
+    return tk.Frame(parent, bg=theme.background)
 
 
 def label(
@@ -176,6 +198,42 @@ def body_text(
     )
     widget.pack(fill="x", pady=(0, GAP))
     return widget
+
+
+def table(
+    parent: tk.Frame, theme: Theme, rows: Sequence[Sequence[str]]
+) -> list[list[tk.Label]]:
+    """Fill a frame with a table, replacing what it held.
+
+    The first row is the header, in the caption color. The first column
+    is left-aligned and the others right-aligned, so columns of numbers
+    line up.
+
+    Args:
+        parent: A frame (from ``frame``) that holds only the table.
+        theme: Colors.
+        rows: The header, then one sequence of cell texts per row.
+
+    Returns:
+        The cells' labels, row by row.
+    """
+    for child in parent.winfo_children():
+        child.destroy()
+    cells: list[list[tk.Label]] = []
+    for r, values in enumerate(rows):
+        line = []
+        for c, value in enumerate(values):
+            cell = label(parent, theme, value, secondary=r == 0)
+            cell.grid(
+                row=r,
+                column=c,
+                padx=(0 if c == 0 else PAD, 0),
+                pady=(0, GAP if r == 0 else 0),
+                sticky="e" if c else "w",
+            )
+            line.append(cell)
+        cells.append(line)
+    return cells
 
 
 def button(
@@ -393,6 +451,40 @@ def set_text(panel: tk.Text, text: str) -> None:
     panel.delete("1.0", "end")
     panel.insert("1.0", text)
     panel.configure(state="disabled")
+
+
+def list_box(
+    parent: tk.Misc, theme: Theme, *, height: int = 10, width: int = 40
+) -> tk.Listbox:
+    """Make a list of lines to pick from, in the fixed-width font.
+
+    The fixed-width font keeps columns laid out with spaces lined up.
+
+    Args:
+        parent: Containing widget.
+        theme: Colors.
+        height: Height in lines.
+        width: Width in characters.
+
+    Returns:
+        The list, not packed.
+    """
+    return tk.Listbox(
+        parent,
+        height=height,
+        width=width,
+        font=FONT_MONO,
+        bg=theme.panel,
+        fg=theme.text,
+        selectbackground=theme.hover,
+        selectforeground=theme.strong,
+        activestyle="none",
+        relief="flat",
+        borderwidth=0,
+        highlightthickness=1,
+        highlightbackground=theme.outline,
+        highlightcolor=theme.outline,
+    )
 
 
 def scrolled(

@@ -9,7 +9,7 @@ from analysis import Explanation, explain
 from board import Grid
 from solver import Proof
 
-from .darkmode import enable_dark_title_bar
+from . import widgets
 from .proof_graph import ProofGraphWindow
 from .theme import Theme
 
@@ -34,18 +34,22 @@ def open_proof_window(
         The new window.
     """
     explanations = [explain(step, grid) for step in proof.steps]
-    window = tk.Toplevel(root)
-    window.title("Proof")
-    window.configure(bg=theme.background)
-    enable_dark_title_bar(window)
-    listbox = tk.Listbox(
+    window = widgets.window(root, theme, "Proof", resizable=True)
+    widgets.button_row(
         window,
-        width=60,
-        height=24,
-        bg=theme.hidden,
-        fg=theme.text,
-        selectbackground=theme.opened,
+        theme,
+        [
+            (
+                "Show as graph…",
+                lambda: ProofGraphWindow(root, theme, grid, proof, on_select),
+            )
+        ],
+        close=window.destroy,
     )
+    holder = widgets.section(window, theme, first=True)
+    holder.pack_configure(fill="both", expand=True)
+    listbox = widgets.list_box(holder, theme, width=48, height=24)
+    widgets.scrolled(listbox)
     for index, (step, item) in enumerate(
         zip(proof.steps, explanations, strict=True), start=1
     ):
@@ -54,12 +58,6 @@ def open_proof_window(
             "end",
             f"{index:>3}. T{step.tier} {item.rule.value:<8} decides {decided} cell(s)",
         )
-    tk.Button(
-        window,
-        text="Show as graph",
-        command=lambda: ProofGraphWindow(root, theme, grid, proof, on_select),
-    ).pack(anchor="w", padx=8, pady=(8, 0))
-    listbox.pack(fill="both", expand=True, padx=8, pady=8)
 
     def selected(_event: object) -> None:
         chosen = listbox.curselection()  # type: ignore[no-untyped-call]  # untyped in typeshed

@@ -11,6 +11,7 @@ import tkinter as tk
 from collections.abc import Callable
 from dataclasses import replace
 from functools import partial
+from tkinter import ttk
 from typing import Any
 
 from game import (
@@ -23,10 +24,12 @@ from game import (
     key_from_event,
 )
 
-from .darkmode import enable_dark_title_bar
-from .theme import Theme
+from . import widgets
+from .theme import GAP, SECTION, Theme
 
 PROMPT = "Press a key (Esc cancels)"
+# Width of a key button, in characters: room for the prompt.
+KEY_WIDTH = 26
 MOUSE_OPTIONS = (
     ("open_on_release", "Open on release instead of on press"),
     ("two_button_chord", "Pressing both buttons chords (clicks then act on release)"),
@@ -61,94 +64,86 @@ class PreferencesWindow:
         self._apply = apply
         self._on_close = on_close
         self.capturing: Action | None = None
-        self.window = tk.Toplevel(root)
-        self.window.title("Preferences")
-        self.window.configure(bg=theme.background)
-        self.window.resizable(False, False)
-        enable_dark_title_bar(self.window)
-        self.message = tk.StringVar(value="Click a key to change it.")
-        self.rows: dict[Action, tk.Button] = {}
-        self.mouse_checks: dict[str, tk.Checkbutton] = {}
+        self.window = widgets.window(root, theme, "Preferences", on_close=self.close)
+        self.message = tk.StringVar(self.window, value="Click a key to change it.")
+        self.rows: dict[Action, ttk.Button] = {}
+        self.mouse_checks: dict[str, ttk.Checkbutton] = {}
         self._mouse_vars: dict[str, tk.BooleanVar] = {}
         self._pause_var = tk.BooleanVar(self.window)
         self._assist_var = tk.BooleanVar(self.window)
         self._build(theme)
         self.window.bind("<Key>", self.on_key)
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        # Escape cancels a key being captured, and otherwise closes.
+        self.window.bind("<Escape>", self._escape)
         self.refresh()
-
-    def _label(self, parent: tk.Misc, theme: Theme, **options: Any) -> tk.Label:
-        return tk.Label(
-            parent, bg=theme.background, fg=theme.text, anchor="w", **options
-        )
 
     def _build(self, theme: Theme) -> None:
         window = self.window
-        self._label(window, theme, text="Keyboard", font=("TkDefaultFont", 12)).pack(
-            padx=12, pady=(12, 4), anchor="w"
+        keys = widgets.frame(
+            widgets.section(window, theme, "Keyboard", first=True), theme
         )
-        grid = tk.Frame(window, bg=theme.background)
-        grid.pack(padx=12, anchor="w")
+        keys.pack(anchor="w")
         for row, action in enumerate(Action):
-            self._label(grid, theme, text=ACTION_LABELS[action]).grid(
-                row=row, column=0, sticky="w", padx=(0, 16)
+            widgets.label(keys, theme, ACTION_LABELS[action]).grid(
+                row=row, column=0, sticky="w", padx=(0, SECTION)
             )
-            button = tk.Button(grid, width=22, command=partial(self.capture, action))
-            button.grid(row=row, column=1, sticky="w", pady=1)
+            button = widgets.button(
+                keys,
+                "",
+                partial(self.capture, action),
+                compact=True,
+                width=KEY_WIDTH,
+            )
+            button.grid(row=row, column=1, sticky="w", pady=(0, GAP))
             self.rows[action] = button
-        self._label(window, theme, text="Mouse", font=("TkDefaultFont", 12)).pack(
-            padx=12, pady=(12, 4), anchor="w"
-        )
+        mouse = widgets.section(window, theme, "Mouse")
         for name, text in MOUSE_OPTIONS:
             variable = tk.BooleanVar(window)
-            check = self._check(theme, text, variable, self._mouse_changed)
+            check = self._check(mouse, text, variable, self._mouse_changed)
             self._mouse_vars[name] = variable
             self.mouse_checks[name] = check
-        self._label(window, theme, text="Pause", font=("TkDefaultFont", 12)).pack(
-            padx=12, pady=(12, 4), anchor="w"
-        )
         self.pause_check = self._check(
-            theme, PAUSE_OPTION, self._pause_var, self._pause_changed
-        )
-        self._label(window, theme, text="Assists", font=("TkDefaultFont", 12)).pack(
-            padx=12, pady=(12, 4), anchor="w"
+            widgets.section(window, theme, "Pause"),
+            PAUSE_OPTION,
+            self._pause_var,
+            self._pause_changed,
         )
         self.assist_check = self._check(
-            theme, ASSIST_OPTION, self._assist_var, self._assist_changed
+            widgets.section(window, theme, "Assists"),
+            ASSIST_OPTION,
+            self._assist_var,
+            self._assist_changed,
         )
-        self._label(window, theme, textvariable=self.message, wraplength=380).pack(
-            padx=12, pady=(12, 4), anchor="w"
+        widgets.body_text(
+            widgets.section(window, theme),
+            theme,
+            textvariable=self.message,
+            secondary=True,
         )
-        buttons = tk.Frame(window, bg=theme.background)
-        buttons.pack(padx=12, pady=(4, 12), anchor="e")
-        self.reset_button = tk.Button(
-            buttons, text="Reset keys to defaults", command=self.reset_keys
+        self.reset_button, self.close_button = widgets.button_row(
+            window,
+            theme,
+            [("Reset keys to defaults", self.reset_keys)],
+            close=self.close,
         )
-        self.reset_button.pack(side="left", padx=(0, 8))
-        self.close_button = tk.Button(buttons, text="Close", command=self.close)
-        self.close_button.pack(side="left")
 
     def _check(
         self,
-        theme: Theme,
+        parent: tk.Misc,
         text: str,
         variable: tk.BooleanVar,
         command: Callable[[], None],
-    ) -> tk.Checkbutton:
-        check = tk.Checkbutton(
-            self.window,
-            text=text,
-            variable=variable,
-            command=command,
-            bg=theme.background,
-            fg=theme.text,
-            selectcolor=theme.hidden,
-            activebackground=theme.background,
-            activeforeground=theme.text,
-            anchor="w",
-        )
-        check.pack(padx=12, anchor="w")
+    ) -> ttk.Checkbutton:
+        check = widgets.check(parent, text, variable, command)
+        check.pack(anchor="w")
         return check
+
+    def _escape(self, event: Any) -> str:
+        if self.capturing is None:
+            self.close()
+        else:
+            self.on_key(event)
+        return "break"
 
     def refresh(self) -> None:
         """Show the current settings."""

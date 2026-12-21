@@ -15,6 +15,13 @@ The version is set in `game/version.py`.
   and Pause buttons (also on macOS), the explanation panel in the
   normal proportional font, and, on Windows, the custom menu bar in the
   same button style. On Linux the menus take the dark colors too.
+- Proof, This sitting, Skill ratings, This week, Why not?, Preferences
+  and Statistics share the main window's look: dark buttons, check
+  boxes and drop-down lists on every platform, headed sections, the
+  same spacing, and a Close button at the bottom right. Escape closes
+  each of them (in Preferences, while a key is being changed, Escape
+  still cancels the change). Drop-down lists show display names
+  ("Beginner", not "beginner"). Preferences is shorter.
 - Fixed the 0.3.0 known issue: the UI smoke test sends the right click
   as button 2 on macOS, so it passes there again.
 

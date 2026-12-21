@@ -628,7 +628,7 @@ def build_steps(smoke: Smoke) -> None:
             stored["levels"]["beginner"]["won"] == 1,
         )
         window = app.show_stats(confirm=lambda _question: True)
-        texts = [w.cget("text") for w in window.winfo_children()[0].winfo_children()]
+        texts = [w.cget("text") for w in _walk(window) if isinstance(w, tk.Label)]
         smoke.check("statistics window lists the levels", "Beginner" in texts)
         best = app.session.stats.bests.get("level:beginner")
         smoke.check(
@@ -661,9 +661,10 @@ def build_steps(smoke: Smoke) -> None:
         add = next(
             w
             for w in _walk(window)
-            if isinstance(w, tk.Button) and w.cget("text") == "Add goal"
+            if isinstance(w, ttk.Button) and w.cget("text") == "Add goal"
         )
-        entry_box = next(w for w in _walk(window) if isinstance(w, tk.Entry))
+        # A combo box is a ttk.Entry too; the goal's target is a plain one.
+        entry_box = next(w for w in _walk(window) if type(w) is ttk.Entry)
         entry_box.insert(0, "1")
         add.invoke()
         smoke.check(
@@ -675,7 +676,7 @@ def build_steps(smoke: Smoke) -> None:
         remove = next(
             w
             for w in _walk(window)
-            if isinstance(w, tk.Button) and w.cget("text") == "Remove"
+            if isinstance(w, ttk.Button) and w.cget("text") == "Remove"
         )
         remove.invoke()
         smoke.check("removing a goal forgets it", app.goals.goals == [])
@@ -724,7 +725,7 @@ def build_steps(smoke: Smoke) -> None:
         reset = next(
             w
             for w in _walk(window)
-            if isinstance(w, tk.Button) and w.cget("text") == "Reset…"
+            if isinstance(w, ttk.Button) and w.cget("text") == "Reset…"
         )
         reset.invoke()
         smoke.check(
@@ -1280,6 +1281,7 @@ def build_steps(smoke: Smoke) -> None:
         single.close()
 
     def ratings_window() -> None:
+        from game.charts import RANGES
         from game.rating import rate
         from solver import Rule
         from ui.chart_canvas import TAG
@@ -1299,7 +1301,7 @@ def build_steps(smoke: Smoke) -> None:
         button = next(
             w
             for w in _walk(window)
-            if isinstance(w, tk.Button) and w.cget("text") == "Rating chart…"
+            if isinstance(w, ttk.Button) and w.cget("text") == "Rating chart…"
         )
         button.invoke()
         window.destroy()
@@ -1311,7 +1313,7 @@ def build_steps(smoke: Smoke) -> None:
             "line" in kinds and len(chart._chart.series) == len(rated),
             kinds[:6],
         )
-        chart.range_var.set(chart.range_labels[-1])
+        chart.range.set(RANGES[-1][1])
         chart.refresh()
         smoke.check(
             "a range change redraws the rating chart",
@@ -1880,6 +1882,14 @@ def build_steps(smoke: Smoke) -> None:
         prefs.on_key(SimpleNamespace(keysym="Escape", state=0))
         smoke.check(
             "Escape cancels", prefs.capturing is None and app.settings == before
+        )
+        prefs.rows[Action.AUTO_STEP].invoke()
+        prefs.window.event_generate("<KeyPress-Escape>")
+        smoke.check(
+            "a real Escape cancels the capture without closing",
+            prefs.capturing is None
+            and prefs.window.winfo_exists()
+            and app.preferences is prefs,
         )
 
         # A key with a modifier, and the platform's own name for it.
