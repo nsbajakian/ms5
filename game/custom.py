@@ -446,6 +446,34 @@ class BoardLibrary:
         """
         self._write({**self._boards, board.name: board})
 
+    def keep(self, board: CustomBoard) -> CustomBoard:
+        """Save a board unless it is already saved, without replacing another.
+
+        A board saved under the same name with the same layout is kept as
+        it is. A name another layout holds gets a number, "Name (2)" and
+        so on, shortened to fit.
+
+        Args:
+            board: The board, such as one from a board code.
+
+        Returns:
+            The board as saved, perhaps under another name.
+
+        Raises:
+            OSError: The file could not be written; nothing changes.
+        """
+        name = board.name
+        number = 1
+        while (held := self._boards.get(name)) is not None:
+            if held == board.renamed(name):
+                return held
+            number += 1
+            suffix = f" ({number})"
+            name = board.name[: NAME_LIMIT - len(suffix)].rstrip() + suffix
+        kept = board.renamed(name)
+        self.put(kept)
+        return kept
+
     def remove(self, name: str) -> bool:
         """Delete a saved board.
 

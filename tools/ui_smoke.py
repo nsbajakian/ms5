@@ -77,9 +77,8 @@ class Smoke:
 
     def event(self, cell: int) -> tk.Event[tk.Canvas]:
         # Cells scale with the screen's DPI and zoom, so use the live size.
-        size = self.app.board_view.cell_size
-        x, y = self.app.game.grid.coords(cell)
-        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        x, y = self.app.board_view.center(cell, self.app.game.grid)
+        fake = SimpleNamespace(x=round(x), y=round(y))
         return cast("tk.Event[tk.Canvas]", fake)
 
     def click(self, cell: int, button: str = LEFT) -> None:
@@ -417,7 +416,7 @@ def build_steps(smoke: Smoke) -> None:
                 window is not None and len(window.views) == 2,
             )
             if window is not None:
-                window.close()
+                window.window.destroy()
         decided = [
             c
             for c in sorted(state.unknown)
@@ -2611,8 +2610,144 @@ def build_steps(smoke: Smoke) -> None:
             and app.session.stats.mode.key == "level:beginner",
         )
 
+    def hex_on() -> None:
+        app.hex_boards.set(True)
+        app._hex_changed()
+        canvas = app.board_view.canvas
+        shapes = [i for i in canvas.find_all() if str(canvas.type(i)) == "polygon"]
+        smoke.check(
+            "Hex boards starts a hex level game, drawn as hexagons",
+            app.session.hex
+            and app.game.grid.hex
+            and "Beginner, hex" in app.root.title()
+            and len(shapes) == app.game.grid.size,
+            (app.root.title(), len(shapes)),
+        )
+
+    def hex_played() -> None:
+        view, grid = app.board_view, app.game.grid
+        centers = [view.center(c, grid) for c in grid.cells()]
+        hits = [view.cell_at(round(x), round(y), grid) for x, y in centers]
+        smoke.check(
+            "every hexagon's center maps back to its cell",
+            hits == list(grid.cells()),
+            [c for c, h in zip(grid.cells(), hits, strict=True) if c != h][:5],
+        )
+        smoke.check(
+            "a point outside every hexagon is no cell",
+            view.cell_at(0, 0, grid) is None,
+        )
+        width = int(app.board_view.canvas.cget("width"))
+        smoke.check(
+            "the hex canvas is half a cell wider than the columns",
+            width == round((grid.width + 0.5) * view.cell_size),
+            width,
+        )
+        game = app.session.game
+        while game.status is GameStatus.PLAYING:
+            game.auto_step(time.monotonic())
+        app.session.update()
+        record = app.session.stats.last_record
+        smoke.check(
+            "a hex win is recorded under its hex mode with a hex board",
+            record is not None
+            and record.mode.key == "hex:beginner"
+            and record.board is not None
+            and record.board.hex,
+        )
+        window = app.show_replay()
+        shown = window is not None and any(
+            str(window.board_view.canvas.type(i)) == "polygon"
+            for i in window.board_view.canvas.find_all()
+        )
+        smoke.check("replay draws the hex board", shown)
+        if window is not None:
+            window.window.destroy()
+
+    def hex_off() -> None:
+        app.hex_boards.set(False)
+        app._hex_changed()
+        smoke.check(
+            "turning Hex boards off plays square boards again",
+            not app.session.hex and not app.game.grid.hex,
+        )
+
+    coded: list[object] = []
+
+    def code_window() -> None:
+        # The board code window copies this board's code and plays it.
+        before = app.game.generated
+        assert before is not None
+        window = app.show_code()
+        code = window.code.get()
+        window.copy()
+        smoke.check(
+            "the board code window shows and copies the board's code",
+            code.startswith("MS5-") and app.root.clipboard_get() == code,
+            code,
+        )
+        window.pasted.set("MS5-ZZZZ")
+        window.play()
+        smoke.check(
+            "a mistyped code is refused and the window stays",
+            bool(window.window.winfo_exists()) and "mistyped" in smoke.panel(),
+            smoke.panel(),
+        )
+        window.pasted.set(code)
+        window.play()
+        start = app.game.start_cell
+        smoke.check(
+            "playing the code starts the same board at its first click",
+            not window.window.winfo_exists()
+            and start == before.request.first_click
+            and app.session.stats.assisted,
+            start,
+        )
+        coded.append(before)
+        assert start is not None
+        smoke.started = time.perf_counter()
+        smoke.click(start)
+
+    def code_played() -> None:
+        played = app.game.generated
+        before = coded[0]
+        smoke.check(
+            "the code's game has the coded board",
+            played is not None
+            and before is not None
+            and played.board == getattr(before, "board", None),
+        )
+
+    errors: list[str] = []
+
+    def crash_raise() -> None:
+        # An error in a Tk callback goes to the crash log and one dialog.
+        app.show_error = lambda title, text: errors.append(text)
+
+        def fail() -> None:
+            raise RuntimeError("smoke crash")
+
+        app.root.after(0, fail)
+        app.root.after(0, fail)
+
+    def crash_logged() -> None:
+        log = smoke.workdir / "crash.log"
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        smoke.check(
+            "a callback error is written to crash.log",
+            text.count("RuntimeError: smoke crash") == 2,
+            text[-200:],
+        )
+        smoke.check(
+            "the player is told once, with the log's path",
+            len(errors) == 1 and str(log) in errors[0],
+            errors,
+        )
+
     smoke.steps = [
         workers,
+        crash_raise,
+        crash_logged,
         menus,
         scaling,
         save_before_start,
@@ -2676,6 +2811,15 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         no_chord_played,
+        hex_on,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        hex_played,
+        hex_off,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        code_window,
+        code_played,
     ]
 
 

@@ -330,15 +330,12 @@ class ReplayWindow:
         color = VERDICT_COLORS[item.verdict] if item is not None else REPLAY_PENDING
         wrong = item.wrong_flags if item is not None else ()
         for cell in dict.fromkeys((*move.targets, *wrong)):
-            x1, y1, x2, y2 = self._cell_box(cell)
-            canvas.create_rectangle(
-                x1 + 1,
-                y1 + 1,
-                x2 - 1,
-                y2 - 1,
-                outline=REPLAY_FATAL
-                if cell == move.exploded or cell in wrong
-                else color,
+            fatal = cell == move.exploded or cell in wrong
+            self.board_view.shape(
+                cell,
+                self.state.grid,
+                1,
+                outline=REPLAY_FATAL if fatal else color,
                 width=3,
                 tags=(MARK_TAG,),
             )
@@ -357,14 +354,8 @@ class ReplayWindow:
                 tags=(MARK_TAG,),
             )
 
-    def _cell_box(self, cell: int) -> tuple[int, int, int, int]:
-        size = self.board_view.cell_size
-        x, y = self.state.grid.coords(cell)
-        return x * size, y * size, (x + 1) * size, (y + 1) * size
-
-    def _center(self, cell: int) -> tuple[int, int]:
-        x1, y1, x2, y2 = self._cell_box(cell)
-        return (x1 + x2) // 2, (y1 + y2) // 2
+    def _center(self, cell: int) -> tuple[float, float]:
+        return self.board_view.center(cell, self.state.grid)
 
     def _text(self, item: MoveAnalysis | None) -> str:
         if self.failure is not None:

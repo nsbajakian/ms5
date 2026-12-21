@@ -31,7 +31,7 @@ from enum import StrEnum
 from typing import Any
 
 from analysis import Explanation, cell_name, explain
-from board import Board, Grid, OpeningPolicy
+from board import Board, OpeningPolicy
 from generator import (
     PRESETS,
     GeneratedBoard,
@@ -207,7 +207,7 @@ def find_puzzles(
         if not any(result.missed for result in report.rules.values()):
             continue
         b = record.board
-        board = Board(Grid(b.width, b.height), frozenset(b.mines))
+        board = Board(b.grid, frozenset(b.mines))
         date = time.strftime("%d %b %Y", time.localtime(record.started))
         title = f"Your {mode_label(record)} game of {date}"
         analyzer = ReplayAnalyzer(board, moves)

@@ -33,7 +33,7 @@ from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Final
 
-from board import Board, Grid
+from board import Board
 from solver import (
     RULE_TIERS,
     KnowledgeState,
@@ -372,7 +372,7 @@ def analyze_record(
     if record.board is None or moves is None:
         return None
     b = record.board
-    board = Board(Grid(b.width, b.height), frozenset(b.mines))
+    board = Board(b.grid, frozenset(b.mines))
     # A misclick's losing move is a slip of the hand, not a missed rule.
     return analyze_game(board, moves, solver=solver, canceled=canceled)
 
@@ -386,13 +386,15 @@ def mode_label(record: GameRecord) -> str:
     Returns:
         ``Beginner`` for a level, ``Subset drill`` for a drill,
         ``Rung 3`` for a ladder rung, ``Custom: Spiral`` for a custom
-        board and ``Beginner, no chording`` for a level played without
-        chording.
+        board, ``Beginner, no chording`` for a level played without
+        chording and ``Beginner, hex`` for a level on a hex board.
     """
     if record.level is not None:
         return record.level.value.title()
     if record.mode.kind is ModeKind.NOCHORD:
         return f"{record.mode.name.title()}, no chording"
+    if record.mode.kind is ModeKind.HEX:
+        return f"{record.mode.name.title()}, hex"
     if record.mode.kind is ModeKind.DRILL:
         return f"{record.mode.name} drill"
     if record.mode.kind is ModeKind.CUSTOM:

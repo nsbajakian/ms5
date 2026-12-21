@@ -99,3 +99,16 @@ def test_pattern_names_need_two_side_by_side_clues() -> None:
     full = ProofStep(Rule.FULL, (clue(5, {0}, 1),), mines=frozenset({0}))
     assert pattern_name(full, grid) is None
     assert describe_step(full, grid, {5: 1}).startswith("Full (a full clue")
+
+
+def test_on_a_hex_board_any_two_neighboring_clues_make_a_pattern() -> None:
+    grid = Grid(5, 5, hex=True)
+    # Cell 6 is (1, 1), on an odd row: (2, 0) is its upper-right neighbor,
+    # (0, 0) is not a neighbor.
+    small = clue(6, {0, 1}, 1)
+    diagonal = clue(2, {0, 1, 3}, 2)
+    apart = clue(0, {0, 1, 3}, 2)
+    step = ProofStep(Rule.SUBSET, (small, diagonal), mines=frozenset({3}))
+    assert pattern_name(step, grid) == "the 1-2 pattern"
+    far = ProofStep(Rule.SUBSET, (small, apart), mines=frozenset({3}))
+    assert pattern_name(far, grid) is None

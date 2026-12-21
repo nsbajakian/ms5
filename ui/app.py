@@ -7,14 +7,17 @@ All rules live in ``game``. Drawing is in ``board_view``, the top bar in
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
 import tkinter as tk
+import traceback
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 from tkinter import messagebox, ttk
+from types import TracebackType
 from typing import Any
 
 from analysis import Explanation
@@ -41,6 +44,7 @@ from game import (
     settings_path,
 )
 from game.autosave import autosave_path
+from game.crashlog import crash_log_path, record_crash
 from game.custom import BoardLibrary, VerifiedBoard, boards_path
 from game.editor import BoardEditor
 from game.estimation import EstimateRunner, estimate_dealer
@@ -57,6 +61,7 @@ from solver import Rule
 from .assist import Assistant
 from .board_view import CELL, BoardView
 from .charts_window import ChartsWindow
+from .code_window import CodeWindow
 from .darkmode import enable_dark_title_bar
 from .editor_window import EditorWindow
 from .files import ask_export_path, ask_open_path, ask_save_path
@@ -95,10 +100,12 @@ GAME_MENU = "Game"
 VIEW_MENU = "View"
 UNDO_LABEL = "Undo losing move"
 NO_CHORD_LABEL = "No chording"
+HEX_LABEL = "Hex boards"
 PAUSE_LABEL = "Pause"
 NEW_GAME_LABEL = "New Game"
 SAVE_LABEL = "Save…"
 OPEN_LABEL = "Open…"
+CODE_LABEL = "Board code…"
 PREFERENCES_LABEL = "Preferences…"
 PROBABILITY_LABEL = "Probability overlay"
 HINT_LABEL = "Hint"
@@ -161,6 +168,10 @@ def _ask_risky(question: str) -> bool:
     return bool(messagebox.askyesno("Risky click", question))
 
 
+def _show_error(title: str, text: str) -> None:
+    messagebox.showerror(title, text)
+
+
 def _ask_resume(question: str) -> bool:
     return bool(messagebox.askyesno("Unfinished game", question))
 
@@ -215,6 +226,12 @@ class App:
             say=lambda text: self.say(text),
             autosave=autosave_path(recorder.path),
         )
+        # Errors in Tk callbacks go to the crash log; a windowed build has
+        # no console to print them on.
+        self.crash_log = crash_log_path(recorder.path)
+        self._crash_shown = False
+        self.show_error: Callable[[str, str], None] = _show_error
+        self.root.report_callback_exception = self._report_error
         self.ask_resume = ask_resume
         self.goals = GoalStore(goals_path(self.session.stats.path))
         # Puzzle attempts, kept beside the history; never in the statistics.
@@ -288,6 +305,7 @@ class App:
         self.paused = tk.BooleanVar(value=False)
         # Game > No chording's check mark, kept in step with the session.
         self.no_chord = tk.BooleanVar(value=False)
+        self.hex_boards = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         # Asks before an assist first marks the game; replaced in tests.
         self.ask_assist: Callable[[str], bool] = _ask_assist
@@ -415,6 +433,7 @@ class App:
         ]
         game += [
             MenuEntry(NO_CHORD_LABEL, self._no_chord_changed, variable=self.no_chord),
+            MenuEntry(HEX_LABEL, self._hex_changed, variable=self.hex_boards),
             MenuEntry(EDITOR_LABEL, self.show_editor),
             SEPARATOR,
             MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
@@ -426,6 +445,7 @@ class App:
             ),
             MenuEntry(SAVE_LABEL, self.save_dialog, self._key(Action.SAVE)),
             MenuEntry(OPEN_LABEL, self.open_dialog, self._key(Action.OPEN_FILE)),
+            MenuEntry(CODE_LABEL, self.show_code),
             MenuEntry("Statistics…", self.show_stats),
             MenuEntry("Export history…", self.export_history),
             MenuEntry(SITTING_LABEL, self.show_sitting),
@@ -1007,6 +1027,35 @@ class App:
         if self.session.load(path):
             self._watch()
 
+    def show_code(self) -> CodeWindow:
+        """Open the board code window.
+
+        Returns:
+            The window.
+        """
+        game = self.session.game
+        code = None
+        if game.generated is not None or game.custom is not None:
+            code = self.session.board_code()
+        return CodeWindow(self.root, self.theme, code, self.open_code)
+
+    def open_code(self, text: str) -> bool:
+        """Play the board a code names.
+
+        Args:
+            text: The code, as pasted.
+
+        Returns:
+            True when it was accepted.
+        """
+        if not self.session.open_code(text, self.boards.keep):
+            return False
+        if self.session.busy:
+            self._watch()
+        else:
+            self.draw()
+        return True
+
     def _ghost_changed(self) -> None:
         if not self.settings_store.change(show_ghost=self.show_ghost.get()):
             self.say(SAVE_FAILED)
@@ -1038,8 +1087,9 @@ class App:
         size = fit_cell(wanted, grid.width, grid.height, screen)
         self.board_view.set_cell_size(size, grid)
         # The canvas has 8 pixels of padding on each side, like the bars.
-        self.status_bar.set_width(grid.width * size + 16)
-        self.ghost_strip.set_width(grid.width * size + 16)
+        width = math.ceil(self.board_view.extent(grid)[0]) + 16
+        self.status_bar.set_width(width)
+        self.ghost_strip.set_width(width)
 
     def set_zoom(self, index: int) -> None:
         """Set the zoom level and redraw.
@@ -1113,6 +1163,20 @@ class App:
 
     def _no_chord_changed(self) -> None:
         self.set_no_chord(self.no_chord.get())
+
+    def set_hex(self, on: bool) -> None:
+        """Play level games on hex boards or square ones, starting one now.
+
+        Ignored while background work is pending.
+
+        Args:
+            on: True for hex boards.
+        """
+        self.session.set_hex(on)
+        self.draw()
+
+    def _hex_changed(self) -> None:
+        self.set_hex(self.hex_boards.get())
 
     def start_drill(self, rule: Rule) -> None:
         """Play drill boards that need one rule.
@@ -1412,6 +1476,7 @@ class App:
         game = self.game
         self.paused.set(self.session.paused)
         self.no_chord.set(self.session.no_chord)
+        self.hex_boards.set(self.session.hex)
         if self.session.paused:
             key = self.settings.bindings.label(Action.PAUSE)
             self.board_view.cover(game.grid, PAUSED_COVER.format(key=key))
@@ -1462,6 +1527,32 @@ class App:
                 editor.editor.close()
         self.session.close()
         self.root.destroy()
+
+    def _report_error(
+        self,
+        kind: type[BaseException],
+        error: BaseException,
+        tb: TracebackType | None,
+    ) -> None:
+        """Log an error raised in a Tk callback and tell the player once.
+
+        Args:
+            kind: The exception's class.
+            error: The exception.
+            tb: Its traceback.
+        """
+        written = record_crash(self.crash_log, kind, error, tb)
+        if sys.stderr is not None:
+            traceback.print_exception(kind, error, tb)
+        if self._crash_shown:
+            return
+        self._crash_shown = True
+        where = f"It was written to {self.crash_log}." if written else ""
+        self.show_error(
+            "Something went wrong",
+            f"An error occurred: {error!r}. {where} The game keeps running, "
+            "but if something looks wrong, save and restart.",
+        )
 
     def run(self) -> None:
         """Enter the Tk main loop, shutting down cleanly however it ends."""

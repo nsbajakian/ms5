@@ -1,0 +1,54 @@
+name: macOS
+
+# The test suite and the UI smoke test on macOS. Kept apart from ci.yml
+# because GitHub's macOS runners can queue for a long time: the Linux
+# and Windows checks report without waiting for these. They still run on
+# every pull request, so a macOS-only failure (such as the 0.3.0 smoke
+# test's right click) is caught before a release.
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  HYPOTHESIS_PROFILE: ci
+  PYTHONUNBUFFERED: "1"
+  NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba-cache
+
+jobs:
+  macos:
+    name: Tests and UI smoke (macOS)
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - run: uv pip install --system -e ".[dev]"
+      - uses: actions/cache@v6
+        with:
+          path: .numba-cache
+          key: numba-${{ runner.os }}-${{ env.PYTHON_VERSION }}-${{ hashFiles('solver/fast.py', 'pyproject.toml') }}
+      - name: Warm the Numba cache
+        run: python tools/ci.py warm
+      - name: Tests with 100% coverage
+        run: python tools/ci.py tests
+      # macOS runners have a logged-in desktop session, so Tk can open a
+      # window without a virtual display.
+      - name: UI smoke test
+        run: python tools/ci.py smoke

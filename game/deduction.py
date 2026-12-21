@@ -99,7 +99,8 @@ def pattern_name(step: ProofStep, grid: Grid) -> str | None:
 
     Two side-by-side clues compared by Subset or Overlap make the
     patterns players call 1-1, 1-2 and so on, read with each clue's
-    remaining mines (a 3 with two mines found counts as a 1).
+    remaining mines (a 3 with two mines found counts as a 1). On a hex
+    board any two neighboring clues are side by side.
 
     Args:
         step: The step.
@@ -114,8 +115,10 @@ def pattern_name(step: ProofStep, grid: Grid) -> str | None:
     first, second = step.premises
     if SourceKind.GLOBAL in (first.source.kind, second.source.kind):
         return None
-    (x1, y1), (x2, y2) = (grid.coords(p.source.cell) for p in step.premises)
-    if abs(x1 - x2) + abs(y1 - y2) != 1:
+    a, b = (p.source.cell for p in step.premises)
+    (x1, y1), (x2, y2) = grid.coords(a), grid.coords(b)
+    beside = b in grid.neighbors(a) if grid.hex else abs(x1 - x2) + abs(y1 - y2) == 1
+    if not beside:
         return None
     low, high = sorted((first.mines, second.mines))
     return f"the {low}-{high} pattern"

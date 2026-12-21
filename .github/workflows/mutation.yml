@@ -1,0 +1,49 @@
+name: Mutation testing
+
+# Weekly (and by hand): mutate the core modules (tools/mutation.py) and
+# fail when a module has more surviving mutants than
+# tools/mutation_baseline.json allows. The allowance is each module's
+# equivalent mutants, listed in docs/mutation.md; a new survivor means a
+# behavior no test pins down. Too slow for every pull request.
+
+on:
+  schedule:
+    - cron: "17 3 * * 1"  # Mondays, 03:17 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  PYTHON_VERSION: "3.14"
+  HYPOTHESIS_PROFILE: ci
+  PYTHONUNBUFFERED: "1"
+  NUMBA_CACHE_DIR: ${{ github.workspace }}/.numba-cache
+
+jobs:
+  mutation:
+    name: Mutation testing
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: ${{ env.PYTHON_VERSION }}
+      - uses: astral-sh/setup-uv@v10.4.2  # no floating major tag is published
+        with:
+          enable-cache: true
+          cache-dependency-glob: pyproject.toml
+      - run: uv pip install --system -e ".[dev]"
+      - name: Warm the Numba cache
+        run: python tools/ci.py warm
+      - name: Mutate and compare with the baseline
+        run: >-
+          python tools/mutation.py --jobs 4 --out mutation.json
+          --baseline tools/mutation_baseline.json
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: mutation-results
+          path: mutation.json
+          if-no-files-found: ignore

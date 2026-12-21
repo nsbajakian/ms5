@@ -91,14 +91,18 @@ class Position:
         """Encode the position.
 
         Returns:
-            ``width``, ``height``, ``mines`` and ``opened`` (sorted cells).
+            ``width``, ``height``, ``mines`` and ``opened`` (sorted cells),
+            and ``hex`` for a hex board.
         """
-        return {
+        data: dict[str, Any] = {
             "width": self.grid.width,
             "height": self.grid.height,
             "mines": sorted(self.board.mines),
             "opened": sorted(self.opened),
         }
+        if self.grid.hex:
+            data["hex"] = True
+        return data
 
     @classmethod
     def from_json(cls, data: Any) -> Position:
@@ -113,7 +117,7 @@ class Position:
         Raises:
             ValueError: The value is malformed or does not fit the board.
         """
-        if not isinstance(data, dict) or set(data) != {
+        if not isinstance(data, dict) or set(data) - {"hex"} != {
             "width",
             "height",
             "mines",
@@ -128,7 +132,10 @@ class Position:
             isinstance(c, list) and all(type(i) is int for i in c) for c in cells
         ):
             raise ValueError("A position's cells must be lists of cell numbers")
-        board = Board(Grid(width, height), frozenset(data["mines"]))
+        hex_board = data.get("hex", False)
+        if type(hex_board) is not bool:
+            raise ValueError("A position's hex must be true or false")
+        board = Board(Grid(width, height, hex_board), frozenset(data["mines"]))
         return cls(board, frozenset(data["opened"]))
 
 

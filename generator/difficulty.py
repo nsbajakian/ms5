@@ -103,12 +103,13 @@ class Difficulty:
 
 @dataclass(frozen=True, slots=True)
 class Preset:
-    """A standard board size with its difficulty."""
+    """A standard board size with its difficulty; ``hex`` for hexagons."""
 
     width: int
     height: int
     mines: int
     difficulty: Difficulty
+    hex: bool = False
 
 
 PRESETS: dict[Level, Preset] = {
@@ -126,4 +127,23 @@ PRESETS: dict[Level, Preset] = {
     ),
     Level.EXPERT: Preset(30, 16, 99, Difficulty(Tier.T2, min_top_steps=1)),
     Level.MASTER: Preset(30, 16, 99, Difficulty(Tier.T3, min_top_steps=1)),
+}
+
+# The levels on hex boards. With six neighbors, deductions past Zero and
+# Full are rarer than on square boards, so the floors are lower: about
+# one hex board in ten meets Advanced's square floor of 10 Subset or
+# Overlap steps. Intermediate's maximum sits below Advanced's floor, and
+# the denser 16 by 16 boards make those steps likelier.
+HEX_PRESETS: dict[Level, Preset] = {
+    Level.BEGINNER: Preset(9, 9, 10, Difficulty(Tier.T0), hex=True),
+    Level.INTERMEDIATE: Preset(
+        16,
+        16,
+        44,
+        Difficulty(Tier.T1, min_top_steps=1, max_top_steps=2, max_overlap=0),
+        hex=True,
+    ),
+    Level.ADVANCED: Preset(16, 16, 48, Difficulty(Tier.T1, min_top_steps=3), hex=True),
+    Level.EXPERT: Preset(30, 16, 99, Difficulty(Tier.T2, min_top_steps=1), hex=True),
+    Level.MASTER: Preset(30, 16, 99, Difficulty(Tier.T3, min_top_steps=1), hex=True),
 }

@@ -62,15 +62,39 @@ def test_parity_on_random_boards(
     )
 
 
+@given(
+    boards(max_width=7, max_height=7, max_density=0.3, hex=True),
+    st.sampled_from(list(Tier)),
+    st.integers(1, 40),
+    st.randoms(use_true_random=False),
+)
+def test_parity_on_random_hex_boards(
+    board: Board, tier: Tier, cap: int, rng: random.Random
+) -> None:
+    safe = [c for c in board.grid.cells() if not board.is_mine(c)]
+    assume(safe)
+    click = rng.choice(safe)
+    assert fast_summary(board, click, tier, cap) == python_summary(
+        board, click, tier, cap
+    )
+
+
 @pytest.mark.parametrize(
-    ("width", "height", "mines", "seed"),
-    [(16, 16, 40, 1), (16, 16, 40, 2), (30, 16, 99, 3), (30, 16, 99, 4)],
+    ("width", "height", "mines", "seed", "hex"),
+    [
+        (16, 16, 40, 1, False),
+        (16, 16, 40, 2, False),
+        (30, 16, 99, 3, False),
+        (30, 16, 99, 4, False),
+        (16, 16, 48, 5, True),
+        (30, 16, 99, 6, True),
+    ],
 )
 def test_parity_on_full_size_layouts(
-    width: int, height: int, mines: int, seed: int
+    width: int, height: int, mines: int, seed: int, hex: bool
 ) -> None:
     rng = random.Random(seed)
-    grid = Grid(width, height)
+    grid = Grid(width, height, hex)
     click = grid.cell(width // 2, height // 2)
     protected = {click, *grid.neighbors(click)}
     layout = rng.sample([c for c in grid.cells() if c not in protected], mines)

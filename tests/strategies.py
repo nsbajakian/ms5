@@ -13,12 +13,16 @@ from solver import Constraint, Source
 
 @st.composite
 def boards(
-    draw: st.DrawFn, max_width: int = 6, max_height: int = 6, max_density: float = 0.4
+    draw: st.DrawFn,
+    max_width: int = 6,
+    max_height: int = 6,
+    max_density: float = 0.4,
+    hex: bool = False,
 ) -> Board:
-    """Draw a random small board."""
+    """Draw a random small board, square or (with ``hex``) of hexagons."""
     width = draw(st.integers(1, max_width))
     height = draw(st.integers(1, max_height))
-    grid = Grid(width, height)
+    grid = Grid(width, height, hex)
     limit = int(grid.size * max_density)
     mines = draw(st.sets(st.integers(0, grid.size - 1), max_size=limit))
     return Board(grid, frozenset(mines))

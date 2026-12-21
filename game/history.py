@@ -29,9 +29,10 @@ from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
-from analysis import efficiency, minimum_clicks
+from analysis import ProofMetrics, efficiency, minimum_clicks
 from board import Board, Grid
 from generator import Level
+from solver import Tier
 
 from .assists import AssistKind
 from .files import write_atomic
@@ -50,7 +51,10 @@ KEEP_FULL = 2000
 CURRENT = "current.jsonl"
 SEGMENT = re.compile(r"\d{4}\.jsonl\.xz")
 # Summary fields that older records lack; they are read as unknown.
-LATER_FIELDS = frozenset({"min_clicks", "efficiency"})
+PROOF_FIELDS = ("steps_t0", "steps_t1", "steps_t2", "steps_t3", "proof_depth")
+LATER_FIELDS = frozenset({"min_clicks", "efficiency", *PROOF_FIELDS})
+# Fields that hold a whole number or None (unknown).
+_COUNT_OR_NONE = frozenset({"min_clicks", *PROOF_FIELDS})
 
 
 class Outcome(StrEnum):
@@ -65,9 +69,9 @@ class ModeKind(StrEnum):
     """What kind of game was played.
 
     Only ``LEVEL`` games count in the statistics; drills, ladder rungs,
-    custom boards from the editor and level games played without
-    chording (``NOCHORD``, named after the level) are stored, and left
-    out of them.
+    custom boards from the editor, level games played without chording
+    (``NOCHORD``, named after the level) and levels on hex boards
+    (``HEX``, named after the level) are stored, and left out of them.
     """
 
     LEVEL = "level"
@@ -75,6 +79,7 @@ class ModeKind(StrEnum):
     RUNG = "rung"
     CUSTOM = "custom"
     NOCHORD = "nochord"
+    HEX = "hex"
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,6 +113,30 @@ class Mode:
         """
         return cls(ModeKind.NOCHORD, level.value)
 
+    @classmethod
+    def of_hex(cls, level: Level) -> Mode:
+        """Return the mode of a preset level played on a hex board.
+
+        Args:
+            level: The level played.
+
+        Returns:
+            The ``hex`` mode, named after the level.
+        """
+        return cls(ModeKind.HEX, level.value)
+
+    @property
+    def level(self) -> Level | None:
+        """Return the preset level a level mode plays, on any board.
+
+        Returns:
+            The level of a ``level``, ``nochord`` or ``hex`` mode; None
+            for any other.
+        """
+        if self.kind in (ModeKind.LEVEL, ModeKind.NOCHORD, ModeKind.HEX):
+            return Level(self.name)
+        return None
+
     @property
     def key(self) -> str:
         """Return a string that identifies the mode.
@@ -120,12 +149,22 @@ class Mode:
 
 @dataclass(frozen=True, slots=True)
 class BoardRecord:
-    """The board of a full record."""
+    """The board of a full record; ``hex`` for a board of hexagons."""
 
     width: int
     height: int
     mines: tuple[int, ...]
     first_click: int
+    hex: bool = False
+
+    @property
+    def grid(self) -> Grid:
+        """Return the board's geometry.
+
+        Returns:
+            The grid, square or hex.
+        """
+        return Grid(self.width, self.height, self.hex)
 
 
 @dataclass(frozen=True, slots=True)
@@ -143,6 +182,10 @@ class Summary:
         ``clicks`` for a won game (above 1 when chords saved clicks).
         Both are None when unknown, as in records from before they
         existed.
+
+    Board, for the expected time (``game.expected``):
+        ``steps_t0`` to ``steps_t3``, the proof's steps per tier, and
+        ``proof_depth``, its longest chain of steps; None when unknown.
 
     Pace, in seconds on the game clock:
         ``first_move_seconds`` from the opening click to the next move,
@@ -170,6 +213,11 @@ class Summary:
     lost: bool = False
     min_clicks: int | None = None
     efficiency: float | None = None
+    steps_t0: int | None = None
+    steps_t1: int | None = None
+    steps_t2: int | None = None
+    steps_t3: int | None = None
+    proof_depth: int | None = None
 
     @classmethod
     def from_json(cls, data: Any) -> Summary:
@@ -195,7 +243,7 @@ class Summary:
                 valid = isinstance(value, bool)
             elif isinstance(default, int):
                 valid = type(value) is int and value >= 0
-            elif name == "min_clicks":
+            elif name in _COUNT_OR_NONE:
                 valid = value is None or (type(value) is int and value >= 0)
             else:
                 valid = value is None or (
@@ -211,6 +259,7 @@ def summarize(
     mines: Iterable[int],
     outcome: Outcome,
     min_clicks: int | None = None,
+    proof: ProofMetrics | None = None,
 ) -> Summary:
     """Work out the metrics of a game.
 
@@ -219,6 +268,7 @@ def summarize(
         mines: Mine cells.
         outcome: How the game ended.
         min_clicks: The board's minimum number of clicks, if known.
+        proof: The metrics of the board's proof, if known.
 
     Returns:
         The summary.
@@ -261,6 +311,7 @@ def summarize(
         lost=outcome is Outcome.LOST,
         min_clicks=min_clicks,
         efficiency=ratio,
+        **_proof_fields(proof),
     )
 
 
@@ -276,6 +327,14 @@ def describe_efficiency(summary: Summary) -> str:
     if summary.min_clicks is None or summary.efficiency is None:
         return ""
     return f"min {summary.min_clicks} clicks, {summary.efficiency:.0%}"
+
+
+def _proof_fields(proof: ProofMetrics | None) -> dict[str, int | None]:
+    # The proof's steps per tier and its depth, all unknown without it.
+    if proof is None:
+        return dict.fromkeys(PROOF_FIELDS)
+    tiers = [proof.steps_by_tier.get(tier, 0) for tier in Tier]
+    return dict(zip(PROOF_FIELDS, [*tiers, proof.proof_depth], strict=True))
 
 
 def _first_move(moves: Sequence[Move]) -> float | None:
@@ -344,6 +403,7 @@ class GameRecord:
         board: BoardRecord | None,
         moves: Sequence[Move] | None,
         misclick: bool = False,
+        proof: ProofMetrics | None = None,
     ) -> GameRecord:
         """Create a record for a game that just ended.
 
@@ -358,6 +418,8 @@ class GameRecord:
             moves: The timed moves, or None for a pruned record.
             misclick: The player said the losing move was a misclick;
                 only a loss keeps it.
+            proof: The metrics of the board's proof, kept in the summary
+                for the expected time.
 
         Returns:
             The record, with a new id and its summary.
@@ -365,7 +427,7 @@ class GameRecord:
         mines = () if board is None else board.mines
         minimum = None
         if board is not None:
-            grid = Grid(board.width, board.height)
+            grid = board.grid
             minimum = minimum_clicks(Board(grid, frozenset(board.mines)))
         return cls(
             id=uuid.uuid4().hex,
@@ -380,7 +442,7 @@ class GameRecord:
             moves=None if moves is None else tuple(moves),
             summary=Summary()
             if moves is None
-            else summarize(moves, mines, outcome, minimum),
+            else summarize(moves, mines, outcome, minimum, proof),
             misclick=misclick and outcome is Outcome.LOST,
         )
 
@@ -436,6 +498,9 @@ class GameRecord:
                 "mines": list(self.board.mines),
                 "first_click": self.board.first_click,
             }
+            # Written only for hex boards, so square records keep their form.
+            if self.board.hex:
+                board["hex"] = True
         return {
             "version": HISTORY_VERSION,
             "id": self.id,
@@ -481,8 +546,11 @@ class GameRecord:
             raise ValueError("A record needs its board and moves, or neither")
         if data["board"] is not None:
             b = data["board"]
+            hex_board = b.get("hex", False)
+            if type(hex_board) is not bool:
+                raise ValueError("A record's hex must be true or false")
             board = BoardRecord(
-                b["width"], b["height"], tuple(b["mines"]), b["first_click"]
+                b["width"], b["height"], tuple(b["mines"]), b["first_click"], hex_board
             )
             size = board.width * board.height
             if any(type(c) is not int or not 0 <= c < size for c in board.mines):

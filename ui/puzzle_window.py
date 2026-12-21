@@ -237,26 +237,14 @@ class PuzzleWindow:
                     self._outline(cell, position.grid, color)
 
     def _dot(self, cell: int, grid: Grid) -> None:
-        size = self.board_view.cell_size
-        x, y = grid.coords(cell)
-        r = max(3, size // 6)
-        cx, cy = x * size + size // 2, y * size + size // 2
+        r = max(3, self.board_view.cell_size // 6)
+        cx, cy = self.board_view.center(cell, grid)
         self.board_view.canvas.create_oval(
             cx - r, cy - r, cx + r, cy + r, fill=PICK_COLOR, outline="", tags=MARK_TAG
         )
 
     def _outline(self, cell: int, grid: Grid, color: str) -> None:
-        size = self.board_view.cell_size
-        x, y = grid.coords(cell)
-        self.board_view.canvas.create_rectangle(
-            x * size + 2,
-            y * size + 2,
-            (x + 1) * size - 2,
-            (y + 1) * size - 2,
-            outline=color,
-            width=3,
-            tags=MARK_TAG,
-        )
+        self.board_view.shape(cell, grid, 2, outline=color, width=3, tags=MARK_TAG)
 
     def close(self) -> None:
         """Stop dealing and close the window."""

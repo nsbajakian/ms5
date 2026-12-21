@@ -1,4 +1,4 @@
-from .difficulty import PRESETS, Difficulty, Level, Preset
+from .difficulty import HEX_PRESETS, PRESETS, Difficulty, Level, Preset
 from .generate import (
     GeneratedBoard,
     GenerationFailed,
@@ -8,6 +8,7 @@ from .generate import (
 )
 
 __all__ = [
+    "HEX_PRESETS",
     "PRESETS",
     "Difficulty",
     "GeneratedBoard",

@@ -70,15 +70,14 @@ class Autosave:
 
     @property
     def level(self) -> Level | None:
-        """Return the preset level of a level game, with or without chording.
+        """Return the preset level of a level game, on any board or rules.
 
         Returns:
-            The level, or None for any other game.
+            The level of a level, no-chording or hex game; None for any
+            other game.
         """
         mode = self.mode
-        if mode is None or mode.kind not in (ModeKind.LEVEL, ModeKind.NOCHORD):
-            return None
-        return Level(mode.name)
+        return None if mode is None else mode.level
 
     @property
     def no_chord(self) -> bool:
@@ -88,6 +87,15 @@ class Autosave:
             True for a ``nochord`` game.
         """
         return self.mode is not None and self.mode.kind is ModeKind.NOCHORD
+
+    @property
+    def hex(self) -> bool:
+        """Return whether the game is a level game on a hex board.
+
+        Returns:
+            True for a ``hex`` game.
+        """
+        return self.mode is not None and self.mode.kind is ModeKind.HEX
 
     @property
     def drill(self) -> Drill | None:
@@ -119,6 +127,8 @@ class Autosave:
             name = f"game of the custom board {mode.name}"
         elif mode.kind is ModeKind.NOCHORD:
             name = f"{mode.name.title()} game without chording"
+        elif mode.kind is ModeKind.HEX:
+            name = f"{mode.name.title()} game on a hex board"
         else:
             index = rung_of(mode)
             assert index is not None  # checked when read
@@ -218,6 +228,7 @@ def _parse(data: dict[str, Any]) -> Autosave:
             int(request["height"]),
             tuple(int(cell) for cell in save["layout"]),
             int(request["first_click"]),
+            request.get("hex", False) is True,
         )
     seconds = float(save["elapsed"])
     if not seconds >= 0:
@@ -244,7 +255,7 @@ def _mode(key: object) -> Mode | None:
     kind, _, name = key.partition(":")
     mode = Mode(ModeKind(kind), name)
     # Each lookup raises ValueError or KeyError for a name it does not know.
-    if mode.kind in (ModeKind.LEVEL, ModeKind.NOCHORD):
+    if mode.kind in (ModeKind.LEVEL, ModeKind.NOCHORD, ModeKind.HEX):
         Level(name)
     elif mode.kind is ModeKind.DRILL:
         DRILLS[Rule(name)]

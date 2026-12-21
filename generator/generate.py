@@ -26,6 +26,10 @@ from solver.fast import FastScore, FastSolver
 from .difficulty import Difficulty
 
 Backend = Literal["process", "thread"]
+# Layouts a hex request may try, per layout a square one may: on a hex
+# board deductions above Zero and Full come up more rarely, so a floor
+# takes more layouts to meet.
+HEX_RESEED_FACTOR = 4
 
 
 class GenerationFailed(RuntimeError):
@@ -34,7 +38,10 @@ class GenerationFailed(RuntimeError):
 
 @dataclass(frozen=True, slots=True)
 class GenerationRequest:
-    """Everything that determines a generated board."""
+    """Everything that determines a generated board.
+
+    ``hex`` asks for a board of hexagons (``Grid.hex``).
+    """
 
     width: int
     height: int
@@ -43,6 +50,7 @@ class GenerationRequest:
     difficulty: Difficulty
     policy: OpeningPolicy = OpeningPolicy.OPENING
     seed: int | str = 0
+    hex: bool = False
 
     def __post_init__(self) -> None:
         """Validate that the mines fit outside the protected area.
@@ -50,12 +58,21 @@ class GenerationRequest:
         Raises:
             ValueError: The request is impossible.
         """
-        grid = Grid(self.width, self.height)
+        grid = self.grid
         if not 0 <= self.first_click < grid.size:
             raise ValueError("First click is off the board")
         protected = protected_cells(grid, self.first_click, self.policy)
         if not 0 <= self.mines <= grid.size - len(protected):
             raise ValueError("Mines do not fit outside the protected area")
+
+    @property
+    def grid(self) -> Grid:
+        """Return the board's geometry.
+
+        Returns:
+            The grid, square or hex.
+        """
+        return Grid(self.width, self.height, self.hex)
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,12 +140,14 @@ def run_attempt(
     Returns:
         The chosen layout (or None) and the work it took.
     """
-    grid = Grid(request.width, request.height)
+    grid = request.grid
     protected = protected_cells(grid, request.first_click, request.policy)
     movable = [c for c in grid.cells() if c not in protected]
     rng = random.Random(f"{request.seed}:{attempt}")
     mines = set(rng.sample(movable, request.mines))
-    fast = _fast_solver(request.width, request.height, request.difficulty.max_tier)
+    fast = _fast_solver(
+        request.width, request.height, request.difficulty.max_tier, request.hex
+    )
     scorer = _Scorer(request, fast)
     found = _search(mines, movable, scorer, rng, settings)
     return AttemptResult(found, scorer.repairs, scorer.solves)
@@ -163,8 +182,8 @@ class _Scorer:
 
 
 @lru_cache(maxsize=16)
-def _fast_solver(width: int, height: int, tier: Tier) -> FastSolver:
-    return FastSolver(Grid(width, height), tier)
+def _fast_solver(width: int, height: int, tier: Tier, hex: bool = False) -> FastSolver:
+    return FastSolver(Grid(width, height, hex), tier)
 
 
 def warm_worker() -> None:
@@ -416,7 +435,7 @@ class Generator:
             solves += outcome.solves
             if outcome.mines is None:
                 continue
-            board = Board(Grid(request.width, request.height), outcome.mines)
+            board = Board(request.grid, outcome.mines)
             oracle = Oracle(board)
             solver = Solver(request.difficulty.max_tier)
             result = solver.solve(oracle.start(request.first_click), oracle)
@@ -433,12 +452,17 @@ class Generator:
             )
             return GeneratedBoard(request, board, proof, result.available, stats)
         raise GenerationFailed(
-            f"No board after {self._max_reseeds + 1} layouts for {request}"
+            f"No board after {self._layouts(request)} layouts for {request}"
         )
+
+    def _layouts(self, request: GenerationRequest) -> int:
+        # Hex boards meet a floor less often per layout, so they get more.
+        factor = HEX_RESEED_FACTOR if request.hex else 1
+        return (self._max_reseeds + 1) * factor
 
     def _attempts(self, request: GenerationRequest) -> Iterator[AttemptResult]:
         # Yields attempt outcomes in attempt order until the caller stops.
-        total = self._max_reseeds + 1
+        total = self._layouts(request)
         # While the pool warms up, run here: waiting could take seconds,
         # and the attempts, so the result, are the same either way.
         pool = None

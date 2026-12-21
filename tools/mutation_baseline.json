@@ -1,0 +1,11 @@
+{
+ "solver/constraint.py": 0,
+ "solver/rules.py": 2,
+ "solver/enumeration.py": 2,
+ "solver/probability.py": 3,
+ "proof/checker.py": 2,
+ "game/replay.py": 5,
+ "game/stats.py": 7,
+ "game/save.py": 1,
+ "generator/difficulty.py": 1
+}

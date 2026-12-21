@@ -61,7 +61,12 @@ class Game:
     """
 
     def __init__(
-        self, width: int, height: int, mines: int, factory: BoardFactory
+        self,
+        width: int,
+        height: int,
+        mines: int,
+        factory: BoardFactory,
+        hex: bool = False,
     ) -> None:
         """Initialize a game that has not started.
 
@@ -70,8 +75,9 @@ class Game:
             height: Board height.
             mines: Mine count.
             factory: Builds the board for a given first click.
+            hex: Play on hexagons.
         """
-        self._grid = Grid(width, height)
+        self._grid = Grid(width, height, hex)
         self._mine_total = mines
         self._factory = factory
         self._generated: GeneratedBoard | None = None
@@ -89,6 +95,8 @@ class Game:
         self._complete = True
         # The editor's board this game plays, if it is a custom game.
         self._custom: VerifiedBoard | None = None
+        # The cell a game from a board code must start from.
+        self._start: int | None = None
 
     @classmethod
     def for_level(
@@ -132,10 +140,35 @@ class Game:
                 click,
                 preset.difficulty,
                 seed=seed,
+                hex=preset.hex,
             )
             return generator.generate(request)
 
-        return cls(preset.width, preset.height, preset.mines, factory)
+        return cls(preset.width, preset.height, preset.mines, factory, preset.hex)
+
+    @classmethod
+    def for_request(
+        cls, request: GenerationRequest, generator: Generator | None = None
+    ) -> Game:
+        """Create a game of one generated board, such as a board code's.
+
+        It starts only at the request's first click.
+
+        Args:
+            request: The board's request, seed and first click included.
+            generator: Generator to use; a sequential one if omitted.
+
+        Returns:
+            New game.
+        """
+        generator = generator or Generator()
+
+        def factory(_click: int) -> GeneratedBoard:
+            return generator.generate(request)
+
+        game = cls(request.width, request.height, request.mines, factory, request.hex)
+        game._start = request.first_click
+        return game
 
     @classmethod
     def for_custom(cls, verified: VerifiedBoard) -> Game:
@@ -210,7 +243,7 @@ class Game:
         def no_new_boards(click: int) -> GeneratedBoard:
             raise AssertionError("A restored game never generates")
 
-        game = cls(grid.width, grid.height, board.mine_count, no_new_boards)
+        game = cls(grid.width, grid.height, board.mine_count, no_new_boards, grid.hex)
         game._generated = generated
         game._revealed = {cell: board.clue(cell) for cell in revealed}
         game._flags = set(flags)
@@ -240,12 +273,14 @@ class Game:
         """Return the cell the game must start from, before it starts.
 
         Returns:
-            A custom board's first click while the game is ready; None
-            otherwise, when any cell may be opened.
+            A custom board's first click, or a board code's, while the
+            game is ready; None otherwise, when any cell may be opened.
         """
-        if self._custom is None or self._status is not GameStatus.READY:
+        if self._status is not GameStatus.READY:
             return None
-        return self._custom.board.first_click
+        if self._custom is not None:
+            return self._custom.board.first_click
+        return self._start
 
     @property
     def grid(self) -> Grid:

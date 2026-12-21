@@ -176,16 +176,8 @@ class ProbabilityWindow:
         self._shown = shown
         graded = runner.stage is Stage.GRADED
         self.board_view.draw(shown, puzzle.odds if graded else None, None)
-        size = self.board_view.cell_size
-        x, y = position.grid.coords(puzzle.cell)
-        canvas.create_rectangle(
-            x * size + 2,
-            y * size + 2,
-            (x + 1) * size - 2,
-            (y + 1) * size - 2,
-            outline=PICK_COLOR,
-            width=3,
-            tags=MARK_TAG,
+        self.board_view.shape(
+            puzzle.cell, position.grid, 2, outline=PICK_COLOR, width=3, tags=MARK_TAG
         )
 
     def close(self) -> None:

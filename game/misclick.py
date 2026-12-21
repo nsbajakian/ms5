@@ -10,6 +10,7 @@ judged as a missed deduction. Asking is not an assist.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Collection
 from dataclasses import dataclass
 
@@ -22,22 +23,38 @@ __all__ = ["EDGE", "FAST_SECONDS", "Misclick", "edge_neighbors"]
 EDGE = 0.25
 # A click this soon after the previous move (on the game clock) is fast.
 FAST_SECONDS = 0.15
+# A hexagon's six edges, by the angle of their outward normal (y down,
+# pointy-top cells), with the neighbor's offset on an even and an odd row.
+_HEX_EDGES = (
+    (0, (1, 0), (1, 0)),
+    (60, (0, 1), (1, 1)),
+    (120, (-1, 1), (0, 1)),
+    (180, (-1, 0), (-1, 0)),
+    (240, (-1, -1), (0, -1)),
+    (300, (0, -1), (1, -1)),
+)
 
 
 def edge_neighbors(grid: Grid, cell: int, where: tuple[float, float]) -> frozenset[int]:
     """Find the neighbors a click near a cell's edge may have been meant for.
 
+    A hex cell is a pointy-top hexagon in its box; a click is near an
+    edge when it lies in the outer half of the way from the center to
+    that edge, as on a square cell (``EDGE`` of the side from each edge).
+
     Args:
         grid: Board geometry.
         cell: The cell clicked.
-        where: Where in the cell the click landed, each coordinate from
-            0 (left or top) to 1 (right or bottom).
+        where: Where in the cell's box the click landed, each coordinate
+            from 0 (left or top) to 1 (right or bottom).
 
     Returns:
         The neighbors across the near edges, and across the corner
         when the click was near two edges; empty for a click near the
         center.
     """
+    if grid.hex:
+        return _hex_edge_neighbors(grid, cell, where)
     fx, fy = where
     dx = -1 if fx < EDGE else 1 if fx > 1 - EDGE else 0
     dy = -1 if fy < EDGE else 1 if fy > 1 - EDGE else 0
@@ -46,6 +63,25 @@ def edge_neighbors(grid: Grid, cell: int, where: tuple[float, float]) -> frozens
     return frozenset(
         grid.cell(x + sx, y + sy) for sx, sy in steps if grid.contains(x + sx, y + sy)
     )
+
+
+def _hex_edge_neighbors(
+    grid: Grid, cell: int, where: tuple[float, float]
+) -> frozenset[int]:
+    # The box is sqrt(3) wide and 2 high for a hexagon of radius 1, whose
+    # edges are sqrt(3) / 2 from the center.
+    fx, fy = where
+    vx, vy = (fx - 0.5) * math.sqrt(3), (fy - 0.5) * 2
+    inner = math.sqrt(3) / 2
+    x, y = grid.coords(cell)
+    found = set()
+    for angle, even, odd in _HEX_EDGES:
+        rad = math.radians(angle)
+        if (vx * math.cos(rad) + vy * math.sin(rad)) / inner > 1 - 2 * EDGE:
+            sx, sy = odd if y % 2 else even
+            if grid.contains(x + sx, y + sy):
+                found.add(grid.cell(x + sx, y + sy))
+    return frozenset(found)
 
 
 @dataclass(frozen=True, slots=True)

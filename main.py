@@ -1,5 +1,7 @@
 """Launch the Minesweeper application.
 
+With a command-line tool command first (``generate``, ``show``,
+``proof``, ``verify``; see ``cli``), it runs that instead of the window.
 ``--self-test`` generates and verifies an Expert board, once in this
 process and once with a worker pool, without opening a window, and exits
 non-zero on failure. Release builds run it to check that the frozen app
@@ -13,6 +15,10 @@ import os
 import sys
 import time
 from pathlib import Path
+from types import TracebackType
+
+# The command-line tool's commands; the app runs one when given its name.
+COMMANDS = ("generate", "show", "proof", "verify", "-h", "--help")
 
 
 def _user_cache_dir() -> Path:
@@ -98,6 +104,24 @@ def self_test() -> int:
     return 0 if ok else 1
 
 
+def _install_crash_log() -> None:
+    """Write errors that end the app to the crash log as well."""
+    from game.crashlog import crash_log_path, record_crash
+    from game.stats import default_path
+
+    log = crash_log_path(default_path())
+    previous = sys.excepthook
+
+    def hook(
+        kind: type[BaseException], error: BaseException, tb: TracebackType | None
+    ) -> None:
+        record_crash(log, kind, error, tb)
+        if sys.stderr is not None:
+            previous(kind, error, tb)
+
+    sys.excepthook = hook
+
+
 def main() -> int:
     """Run the app, or the self-test with ``--self-test``.
 
@@ -108,6 +132,11 @@ def main() -> int:
     _configure_frozen()
     if "--self-test" in sys.argv[1:]:
         return self_test()
+    if sys.argv[1:2] and sys.argv[1] in COMMANDS:
+        from cli import main as command
+
+        return command(sys.argv[1:])
+    _install_crash_log()
     from ui import run
 
     run()
