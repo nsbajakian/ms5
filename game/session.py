@@ -13,7 +13,9 @@ and assists are ignored. The session also keeps the game in progress
 autosaved (``game.autosave``) and offers it back on the next start.
 
 With ``no_chord`` set, level games are played without chording and
-recorded under their own mode (``nochord:<level>``).
+recorded under their own mode (``nochord:<level>``). With ``hex`` set,
+level games are played on hex boards (``HEX_PRESETS``) and recorded
+under ``hex:<level>``; the two options exclude each other.
 """
 
 from __future__ import annotations
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any, Final, Literal
 
 from analysis import Explanation, cell_name
-from generator import Generator, Level
+from generator import HEX_PRESETS, Generator, Level
 from solver import (
     KnowledgeState,
     ProbabilityEngine,
@@ -219,6 +221,8 @@ class Session:
         self.level = level
         # Level games are played without chording, in their own mode.
         self.no_chord = False
+        # Level games are played on hex boards, in their own mode.
+        self.hex = False
         # What New Game plays besides levels: a drill, the ladder or a
         # custom board from the editor.
         self.training: Drill | Literal["ladder"] | VerifiedBoard | None = None
@@ -317,12 +321,15 @@ class Session:
         """Name the drill, ladder rung or custom board being played, if any.
 
         Returns:
-            For example ``Subset drill``, ``Custom: Spiral`` or
-            ``Beginner, no chording``; None for a level game.
+            For example ``Subset drill``, ``Custom: Spiral``,
+            ``Beginner, no chording`` or ``Expert, hex``; None for a
+            level game.
         """
         mode = self.stats.mode
         if mode is not None and mode.kind is ModeKind.NOCHORD:
             return f"{mode.name.title()}, no chording"
+        if mode is not None and mode.kind is ModeKind.HEX:
+            return f"{mode.name.title()}, hex"
         if isinstance(self.training, Drill):
             return self.training.label
         if isinstance(self.training, VerifiedBoard):
@@ -355,6 +362,26 @@ class Session:
         if self.busy:
             return False
         self.no_chord = on
+        self.hex = self.hex and not on
+        return self.new_game(self.level)
+
+    def set_hex(self, on: bool) -> bool:
+        """Play level games on hex boards or square ones, and start one.
+
+        Like choosing a level, it leaves training and starts a game at
+        the current level. Hex games keep chording, so turning hex on
+        turns no chording off.
+
+        Args:
+            on: True to play level games on hex boards.
+
+        Returns:
+            True when a game was started; nothing changes while busy.
+        """
+        if self.busy:
+            return False
+        self.hex = on
+        self.no_chord = self.no_chord and not on
         return self.new_game(self.level)
 
     def new_game(self, level: Level | None = None) -> bool:
@@ -815,6 +842,7 @@ class Session:
         if level is not None:
             self.level, self.training = level, None
             self.no_chord = offer.no_chord
+            self.hex = offer.hex
         elif offer.drill is not None:
             self.training = offer.drill
         elif game.custom is not None:
@@ -823,7 +851,8 @@ class Session:
             # A rung, or a board that is not recorded, which only a load
             # gives.
             self.training = None if offer.mode is None else LADDER
-        mode = None if level is not None and not offer.no_chord else offer.mode
+        plain = level is not None and not offer.no_chord and not offer.hex
+        mode = None if plain else offer.mode
         if mode is not None:
             level = None
         self._install(game, level, mode=mode, assists=offer.assists)
@@ -1193,6 +1222,7 @@ class Session:
         level = level_for(target)
         self.training = None
         self.level = level or self.level
+        self._follow_shape(target.hex)
         mode = None if level is None else self._level_mode(level)
         game = Game.for_request(target, self.generator)
         self._install(game, None if mode else level, loaded=True, mode=mode)
@@ -1231,7 +1261,13 @@ class Session:
         # The next game of the current kind, and its mode for training.
         training = self.training
         if training is None:
-            game = Game.for_level(self.level, seed=self.seed, generator=self.generator)
+            if self.hex:
+                preset = HEX_PRESETS[self.level]
+                game = Game.for_preset(preset, seed=self.seed, generator=self.generator)
+            else:
+                game = Game.for_level(
+                    self.level, seed=self.seed, generator=self.generator
+                )
             return game, self._level_mode(self.level)
         if isinstance(training, VerifiedBoard):
             return Game.for_custom(training), training.board.mode
@@ -1242,9 +1278,17 @@ class Session:
         return game, target.mode
 
     def _level_mode(self, level: Level) -> Mode | None:
-        # The mode a level game is recorded under: its own, or the level
-        # without chording.
+        # The mode a level game is recorded under: its own (None), the
+        # level on hex boards or the level without chording.
+        if self.hex:
+            return Mode.of_hex(level)
         return Mode.without_chords(level) if self.no_chord else None
+
+    def _follow_shape(self, hex_board: bool) -> None:
+        # A loaded game, or one from a code, sets the board shape later
+        # level games are played on; hex games keep chording.
+        self.hex = hex_board
+        self.no_chord = self.no_chord and not hex_board
 
     def _install(
         self,
@@ -1297,10 +1341,11 @@ class Session:
             level = level_for(game.generated.request)
             self.level = level or self.level
             self.training = None
-            no_chord = None if level is None else self._level_mode(level)
-            if no_chord is not None:
+            self._follow_shape(game.grid.hex)
+            shaped = None if level is None else self._level_mode(level)
+            if shaped is not None:
                 level = None
-            self._install(game, level, loaded=True, mode=no_chord)
+            self._install(game, level, loaded=True, mode=shaped)
         self._say("Game loaded.")
 
 

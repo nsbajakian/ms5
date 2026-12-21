@@ -98,32 +98,25 @@ class WhyNotWindow:
             # Mines are drawn as shapes, not a font glyph, so the layouts
             # read the same whatever fonts are installed.
             for mine in sorted(layout - state.mines):
-                mx, my = state.grid.coords(mine)
                 pad = max(2, size // 4)
-                view.canvas.create_rectangle(
-                    mx * size + 1,
-                    my * size + 1,
-                    (mx + 1) * size - 1,
-                    (my + 1) * size - 1,
-                    fill=theme.mine,
-                    outline="",
-                    tags=MARK_TAG,
+                view.shape(
+                    mine, state.grid, 1, fill=theme.mine, outline="", tags=MARK_TAG
                 )
+                cx, cy = view.center(mine, state.grid)
+                dot = size / 2 - pad
                 view.canvas.create_oval(
-                    mx * size + pad,
-                    my * size + pad,
-                    (mx + 1) * size - pad,
-                    (my + 1) * size - pad,
+                    cx - dot,
+                    cy - dot,
+                    cx + dot,
+                    cy + dot,
                     fill=theme.background,
                     outline="",
                     tags=MARK_TAG,
                 )
-            x, y = state.grid.coords(answer.cell)
-            view.canvas.create_rectangle(
-                x * size + 1,
-                y * size + 1,
-                (x + 1) * size - 1,
-                (y + 1) * size - 1,
+            view.shape(
+                answer.cell,
+                state.grid,
+                1,
                 outline=HIGHLIGHT_PREMISE[0],
                 width=3,
                 tags=MARK_TAG,

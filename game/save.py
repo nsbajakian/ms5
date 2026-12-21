@@ -101,7 +101,7 @@ def _request(game: Game) -> dict[str, Any]:
         "policy": request.policy.value,
         "seed": request.seed,
         "difficulty": difficulty,
-    }
+    } | ({"hex": True} if request.hex else {})
 
 
 def loads(text: str, now: float, generator: Generator | None = None) -> Game:
@@ -174,7 +174,15 @@ def _seeded(r: dict[str, Any]) -> GenerationRequest:
         ),
         policy=OpeningPolicy(r["policy"]),
         seed=r["seed"],
+        hex=_flag(r.get("hex", False)),
     )
+
+
+def _flag(value: Any) -> bool:
+    # A true-or-false field; anything else makes the save malformed.
+    if type(value) is not bool:
+        raise ValueError("hex must be true or false")
+    return value
 
 
 def _custom_board(r: dict[str, Any]) -> CustomBoard:

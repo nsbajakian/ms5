@@ -61,7 +61,12 @@ class Game:
     """
 
     def __init__(
-        self, width: int, height: int, mines: int, factory: BoardFactory
+        self,
+        width: int,
+        height: int,
+        mines: int,
+        factory: BoardFactory,
+        hex: bool = False,
     ) -> None:
         """Initialize a game that has not started.
 
@@ -70,8 +75,9 @@ class Game:
             height: Board height.
             mines: Mine count.
             factory: Builds the board for a given first click.
+            hex: Play on hexagons.
         """
-        self._grid = Grid(width, height)
+        self._grid = Grid(width, height, hex)
         self._mine_total = mines
         self._factory = factory
         self._generated: GeneratedBoard | None = None
@@ -134,10 +140,11 @@ class Game:
                 click,
                 preset.difficulty,
                 seed=seed,
+                hex=preset.hex,
             )
             return generator.generate(request)
 
-        return cls(preset.width, preset.height, preset.mines, factory)
+        return cls(preset.width, preset.height, preset.mines, factory, preset.hex)
 
     @classmethod
     def for_request(
@@ -159,7 +166,7 @@ class Game:
         def factory(_click: int) -> GeneratedBoard:
             return generator.generate(request)
 
-        game = cls(request.width, request.height, request.mines, factory)
+        game = cls(request.width, request.height, request.mines, factory, request.hex)
         game._start = request.first_click
         return game
 
@@ -236,7 +243,7 @@ class Game:
         def no_new_boards(click: int) -> GeneratedBoard:
             raise AssertionError("A restored game never generates")
 
-        game = cls(grid.width, grid.height, board.mine_count, no_new_boards)
+        game = cls(grid.width, grid.height, board.mine_count, no_new_boards, grid.hex)
         game._generated = generated
         game._revealed = {cell: board.clue(cell) for cell in revealed}
         game._flags = set(flags)

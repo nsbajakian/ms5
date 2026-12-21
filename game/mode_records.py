@@ -129,15 +129,17 @@ class ModeRecords:
 
 
 def _order(key: str, index: int) -> tuple[int, int]:
-    # Levels first, then levels without chording, each in level order;
-    # every other mode after them, in order of first appearance.
+    # Levels first, then levels without chording, then hex levels, each in
+    # level order; every other mode after them, in order of first appearance.
     kind, _, name = key.partition(":")
     levels = [level.value for level in Level]
     if kind == ModeKind.LEVEL and name in levels:
         return 0, levels.index(name)
     if kind == ModeKind.NOCHORD and name in levels:
         return 1, levels.index(name)
-    return 2, index
+    if kind == ModeKind.HEX and name in levels:
+        return 2, levels.index(name)
+    return 3, index
 
 
 @dataclass(slots=True)

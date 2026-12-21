@@ -69,9 +69,9 @@ class ModeKind(StrEnum):
     """What kind of game was played.
 
     Only ``LEVEL`` games count in the statistics; drills, ladder rungs,
-    custom boards from the editor and level games played without
-    chording (``NOCHORD``, named after the level) are stored, and left
-    out of them.
+    custom boards from the editor, level games played without chording
+    (``NOCHORD``, named after the level) and levels on hex boards
+    (``HEX``, named after the level) are stored, and left out of them.
     """
 
     LEVEL = "level"
@@ -79,6 +79,7 @@ class ModeKind(StrEnum):
     RUNG = "rung"
     CUSTOM = "custom"
     NOCHORD = "nochord"
+    HEX = "hex"
 
 
 @dataclass(frozen=True, slots=True)
@@ -112,6 +113,30 @@ class Mode:
         """
         return cls(ModeKind.NOCHORD, level.value)
 
+    @classmethod
+    def of_hex(cls, level: Level) -> Mode:
+        """Return the mode of a preset level played on a hex board.
+
+        Args:
+            level: The level played.
+
+        Returns:
+            The ``hex`` mode, named after the level.
+        """
+        return cls(ModeKind.HEX, level.value)
+
+    @property
+    def level(self) -> Level | None:
+        """Return the preset level a level mode plays, on any board.
+
+        Returns:
+            The level of a ``level``, ``nochord`` or ``hex`` mode; None
+            for any other.
+        """
+        if self.kind in (ModeKind.LEVEL, ModeKind.NOCHORD, ModeKind.HEX):
+            return Level(self.name)
+        return None
+
     @property
     def key(self) -> str:
         """Return a string that identifies the mode.
@@ -124,12 +149,22 @@ class Mode:
 
 @dataclass(frozen=True, slots=True)
 class BoardRecord:
-    """The board of a full record."""
+    """The board of a full record; ``hex`` for a board of hexagons."""
 
     width: int
     height: int
     mines: tuple[int, ...]
     first_click: int
+    hex: bool = False
+
+    @property
+    def grid(self) -> Grid:
+        """Return the board's geometry.
+
+        Returns:
+            The grid, square or hex.
+        """
+        return Grid(self.width, self.height, self.hex)
 
 
 @dataclass(frozen=True, slots=True)
@@ -392,7 +427,7 @@ class GameRecord:
         mines = () if board is None else board.mines
         minimum = None
         if board is not None:
-            grid = Grid(board.width, board.height)
+            grid = board.grid
             minimum = minimum_clicks(Board(grid, frozenset(board.mines)))
         return cls(
             id=uuid.uuid4().hex,
@@ -463,6 +498,9 @@ class GameRecord:
                 "mines": list(self.board.mines),
                 "first_click": self.board.first_click,
             }
+            # Written only for hex boards, so square records keep their form.
+            if self.board.hex:
+                board["hex"] = True
         return {
             "version": HISTORY_VERSION,
             "id": self.id,
@@ -508,8 +546,11 @@ class GameRecord:
             raise ValueError("A record needs its board and moves, or neither")
         if data["board"] is not None:
             b = data["board"]
+            hex_board = b.get("hex", False)
+            if type(hex_board) is not bool:
+                raise ValueError("A record's hex must be true or false")
             board = BoardRecord(
-                b["width"], b["height"], tuple(b["mines"]), b["first_click"]
+                b["width"], b["height"], tuple(b["mines"]), b["first_click"], hex_board
             )
             size = board.width * board.height
             if any(type(c) is not int or not 0 <= c < size for c in board.mines):

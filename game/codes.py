@@ -8,8 +8,8 @@ rather than read as another board.
 
 There are three kinds:
 
-- *level*: a level's board: the level, the first click and the seed
-  (24 characters).
+- *level*: a level's board, square or hex: the level, the first click
+  and the seed (24 characters).
 - *seeded*: any other generated board (a drill, a ladder rung): the
   whole request, with its difficulty.
 - *layout*: a board from the editor: its size, first click, name and
@@ -27,10 +27,11 @@ import zlib
 from typing import Final
 
 from board import OpeningPolicy
-from generator import PRESETS, Difficulty, GenerationRequest, Level
+from generator import HEX_PRESETS, PRESETS, Difficulty, GenerationRequest, Level
 from solver import Rule, Tier
 
 from .custom import CustomBoard
+from .levels import level_for
 
 PREFIX: Final = "MS5"
 VERSION: Final = 1
@@ -44,6 +45,9 @@ _LEVELS: Final = tuple(Level)
 _POLICIES: Final = tuple(OpeningPolicy)
 _RULES: Final = tuple(Rule)
 _SEED_LIMIT: Final = 1 << 64
+# Set in the level byte of a level code, or the policy byte of a seeded
+# one, for a hex board.
+_HEX: Final = 0x80
 
 
 class CodeError(ValueError):
@@ -66,12 +70,12 @@ def request_code(request: GenerationRequest) -> str:
     seed = request.seed
     if not isinstance(seed, int) or not 0 <= seed < _SEED_LIMIT:
         raise CodeError("This board's seed cannot be written as a code.")
-    level = _level_of(request)
+    level = level_for(request) if request.policy is OpeningPolicy.OPENING else None
+    shape = _HEX if request.hex else 0
     try:
         if level is not None:
-            body = struct.pack(
-                ">BBHQ", _KIND_LEVEL, _LEVELS.index(level), request.first_click, seed
-            )
+            index = _LEVELS.index(level) | shape
+            body = struct.pack(">BBHQ", _KIND_LEVEL, index, request.first_click, seed)
         else:
             d = request.difficulty
             body = struct.pack(
@@ -81,7 +85,7 @@ def request_code(request: GenerationRequest) -> str:
                 request.height,
                 request.mines,
                 request.first_click,
-                _POLICIES.index(request.policy),
+                _POLICIES.index(request.policy) | shape,
                 seed,
                 int(d.max_tier),
                 d.min_top_steps,
@@ -143,18 +147,10 @@ def read_code(text: str) -> GenerationRequest | CustomBoard:
     raise CodeError("This code is of a kind this version cannot read.")
 
 
-def _level_of(request: GenerationRequest) -> Level | None:
-    key = (request.width, request.height, request.mines, request.difficulty)
-    for level, preset in PRESETS.items():
-        if (preset.width, preset.height, preset.mines, preset.difficulty) == key:
-            if request.policy is OpeningPolicy.OPENING:
-                return level
-    return None
-
-
 def _read_level(body: bytes) -> GenerationRequest:
     index, first_click, seed = struct.unpack(">BHQ", body)
-    preset = PRESETS[_LEVELS[index]]
+    presets = HEX_PRESETS if index & _HEX else PRESETS
+    preset = presets[_LEVELS[index & ~_HEX]]
     return GenerationRequest(
         preset.width,
         preset.height,
@@ -162,6 +158,7 @@ def _read_level(body: bytes) -> GenerationRequest:
         first_click,
         preset.difficulty,
         seed=seed,
+        hex=preset.hex,
     )
 
 
@@ -196,8 +193,9 @@ def _read_seeded(body: bytes) -> GenerationRequest:
         mines,
         first_click,
         difficulty,
-        policy=_POLICIES[policy],
+        policy=_POLICIES[policy & ~_HEX],
         seed=seed,
+        hex=bool(policy & _HEX),
     )
 
 

@@ -1,10 +1,16 @@
-"""The board canvas: cell geometry, cell drawing and hint highlights."""
+"""The board canvas: cell geometry, cell drawing and hint highlights.
+
+Square cells are ``cell_size`` pixels a side. Hex cells are pointy-top
+hexagons ``cell_size`` pixels wide, in rows 3/4 of a hexagon's height
+apart, each odd row shifted right by half a cell (``Grid.hex``).
+"""
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from collections.abc import Mapping
-from typing import Protocol
+from typing import Any, Protocol
 
 from analysis import Explanation
 from board import Board, Grid
@@ -120,9 +126,88 @@ class BoardView:
         Args:
             grid: Board geometry.
         """
-        size = self.cell_size
-        self.canvas.configure(width=grid.width * size, height=grid.height * size)
+        width, height = self.extent(grid)
+        self.canvas.configure(width=math.ceil(width), height=math.ceil(height))
         self._game = None
+
+    @property
+    def _radius(self) -> float:
+        # A hexagon's center-to-corner distance, for its width in pixels.
+        return self.cell_size / math.sqrt(3)
+
+    def extent(self, grid: Grid) -> tuple[float, float]:
+        """Return the size the grid takes on the canvas.
+
+        Args:
+            grid: Board geometry.
+
+        Returns:
+            Width and height in pixels.
+        """
+        size = self.cell_size
+        if not grid.hex:
+            return grid.width * size, grid.height * size
+        shift = 0.5 if grid.height > 1 else 0.0
+        return (grid.width + shift) * size, self._radius * (1.5 * grid.height + 0.5)
+
+    def center(self, cell: int, grid: Grid) -> tuple[float, float]:
+        """Return the middle of a cell on the canvas.
+
+        Args:
+            cell: The cell.
+            grid: Board geometry.
+
+        Returns:
+            Canvas x and y in pixels.
+        """
+        x, y = grid.coords(cell)
+        size = self.cell_size
+        if not grid.hex:
+            return (x + 0.5) * size, (y + 0.5) * size
+        return (x + 0.5 + 0.5 * (y % 2)) * size, self._radius * (1 + 1.5 * y)
+
+    def box(self, cell: int, grid: Grid) -> tuple[float, float, float, float]:
+        """Return the rectangle around a cell (a square cell is its box).
+
+        Args:
+            cell: The cell.
+            grid: Board geometry.
+
+        Returns:
+            Left, top, right and bottom in canvas pixels.
+        """
+        cx, cy = self.center(cell, grid)
+        half_width = self.cell_size / 2
+        half_height = self._radius if grid.hex else half_width
+        return cx - half_width, cy - half_height, cx + half_width, cy + half_height
+
+    def shape(self, cell: int, grid: Grid, inset: float = 0, **options: Any) -> int:
+        """Draw a cell's outline: a square, or a hexagon on a hex grid.
+
+        Args:
+            cell: The cell.
+            grid: Board geometry.
+            inset: Pixels between the shape and the cell's edges.
+            **options: Canvas item options (``outline``, ``fill``,
+                ``width``, ``tags``, ``dash``); unfilled unless given.
+
+        Returns:
+            The canvas item.
+        """
+        options.setdefault("fill", "")
+        if not grid.hex:
+            x1, y1, x2, y2 = self.box(cell, grid)
+            return self.canvas.create_rectangle(
+                x1 + inset, y1 + inset, x2 - inset, y2 - inset, **options
+            )
+        cx, cy = self.center(cell, grid)
+        # Corners sit 2 / sqrt(3) times farther out than the edges.
+        radius = self._radius - inset * 2 / math.sqrt(3)
+        points: list[float] = []
+        for corner in range(6):
+            angle = math.radians(60 * corner - 90)
+            points += [cx + radius * math.cos(angle), cy + radius * math.sin(angle)]
+        return self.canvas.create_polygon(points, **options)
 
     def cell_at(self, x: int, y: int, grid: Grid) -> int | None:
         """Map a canvas position to a cell.
@@ -135,8 +220,30 @@ class BoardView:
         Returns:
             Cell id, or None outside the grid.
         """
-        column, row = x // self.cell_size, y // self.cell_size
-        return grid.cell(column, row) if grid.contains(column, row) else None
+        if not grid.hex:
+            column, row = x // self.cell_size, y // self.cell_size
+            return grid.cell(column, row) if grid.contains(column, row) else None
+        # The hexagon holding a point is the one whose center is nearest,
+        # if the point is inside it at all.
+        row = int(y // (1.5 * self._radius))
+        candidates = [
+            grid.cell(column, r)
+            for r in (row - 1, row, row + 1)
+            for column in range(
+                int(x // self.cell_size) - 1, int(x // self.cell_size) + 2
+            )
+            if grid.contains(column, r)
+        ]
+        if not candidates:
+            return None
+        nearest = min(candidates, key=lambda c: math.dist((x, y), self.center(c, grid)))
+        cx, cy = self.center(nearest, grid)
+        inner = self.cell_size / 2
+        for corner in range(6):
+            angle = math.radians(60 * corner)
+            if (x - cx) * math.cos(angle) + (y - cy) * math.sin(angle) > inner:
+                return None
+        return nearest
 
     def where_in(self, x: int, y: int, cell: int, grid: Grid) -> tuple[float, float]:
         """Say where in a cell a canvas position is.
@@ -148,16 +255,15 @@ class BoardView:
             grid: Board geometry.
 
         Returns:
-            Each coordinate from 0 (left or top edge) to 1 (right or
-            bottom), clamped for a position outside the cell.
+            Each coordinate from 0 (left or top edge of the cell's box)
+            to 1 (right or bottom), clamped for a position outside it.
         """
-        column, row = grid.coords(cell)
-        size = self.cell_size
+        x1, y1, x2, y2 = self.box(cell, grid)
 
-        def share(pixel: int, start: int) -> float:
-            return min(1.0, max(0.0, (pixel - start * size) / size))
+        def share(pixel: int, start: float, end: float) -> float:
+            return min(1.0, max(0.0, (pixel - start) / (end - start)))
 
-        return share(x, column), share(y, row)
+        return share(x, x1, x2), share(y, y1, y2)
 
     def draw(
         self,
@@ -222,17 +328,7 @@ class BoardView:
         self.canvas.delete(START_TAG)
         if cell is None:
             return
-        size = self.cell_size
-        x, y = grid.coords(cell)
-        self.canvas.create_rectangle(
-            x * size + 2,
-            y * size + 2,
-            (x + 1) * size - 2,
-            (y + 1) * size - 2,
-            outline=HIGHLIGHT_SAFE[0],
-            width=3,
-            tags=(START_TAG,),
-        )
+        self.shape(cell, grid, 2, outline=HIGHLIGHT_SAFE[0], width=3, tags=(START_TAG,))
 
     def cover(self, grid: Grid, text: str) -> None:
         """Hide the board behind a plain cover, as while paused.
@@ -243,17 +339,17 @@ class BoardView:
             grid: Board geometry.
             text: What to show on the cover.
         """
-        canvas, size = self.canvas, self.cell_size
+        canvas = self.canvas
         canvas.delete("all")
         self._game = None
         self._items = []
-        width, height = grid.width * size, grid.height * size
+        width, height = self.extent(grid)
         canvas.create_rectangle(
             0, 0, width, height, fill=self.theme.hidden, outline=self.theme.outline
         )
         canvas.create_text(
-            width // 2,
-            height // 2,
+            width / 2,
+            height / 2,
             text=text,
             fill=self.theme.text,
             font=FONT_TITLE,
@@ -263,18 +359,14 @@ class BoardView:
 
     def _rebuild(self, game: BoardState) -> None:
         # One rectangle and one (initially empty) text item per cell.
-        canvas, size, theme = self.canvas, self.cell_size, self.theme
+        canvas, theme, grid = self.canvas, self.theme, game.grid
         canvas.delete("all")
         self.full_redraws += 1
         self._game = game
         self._items = []
-        for cell in game.grid.cells():
-            x, y = game.grid.coords(cell)
-            x1, y1 = x * size, y * size
-            rect = canvas.create_rectangle(
-                x1, y1, x1 + size, y1 + size, fill=theme.hidden, outline=theme.outline
-            )
-            label = canvas.create_text(x1 + size // 2, y1 + size // 2, text="")
+        for cell in grid.cells():
+            rect = self.shape(cell, grid, fill=theme.hidden, outline=theme.outline)
+            label = canvas.create_text(*self.center(cell, grid), text="")
             self._items.append((rect, label))
         self._shown = [_BLANK] * game.grid.size
 
@@ -330,23 +422,15 @@ class BoardView:
         Args:
             game: Game whose marks and notes to draw.
         """
-        canvas, size = self.canvas, self.cell_size
-        canvas.delete(MARK_TAG)
-        inset = max(4, size // 5)
+        self.canvas.delete(MARK_TAG)
+        inset = max(4, self.cell_size // 5)
         for cells, color in (
             (game.marks, self.theme.mark),
             (game.notes, self.theme.note),
         ):
             for cell in cells:
-                x, y = game.grid.coords(cell)
-                canvas.create_rectangle(
-                    x * size + inset,
-                    y * size + inset,
-                    (x + 1) * size - inset,
-                    (y + 1) * size - inset,
-                    outline=color,
-                    width=2,
-                    tags=(MARK_TAG,),
+                self.shape(
+                    cell, game.grid, inset, outline=color, width=2, tags=(MARK_TAG,)
                 )
 
     def draw_warnings(self, warnings: FlagWarnings, grid: Grid) -> None:
@@ -356,22 +440,14 @@ class BoardView:
             warnings: What the check found.
             grid: Board geometry.
         """
-        size = self.cell_size
         layers = (
             (warnings.over_flagged, WARN_NUMBER),
             (warnings.wrong_flags, WARN_FLAG),
         )
         for cells, (color, width) in layers:
             for cell in cells:
-                x, y = grid.coords(cell)
-                self.canvas.create_rectangle(
-                    x * size + 2,
-                    y * size + 2,
-                    (x + 1) * size - 2,
-                    (y + 1) * size - 2,
-                    outline=color,
-                    width=width,
-                    tags=(WARNING_TAG,),
+                self.shape(
+                    cell, grid, 2, outline=color, width=width, tags=(WARNING_TAG,)
                 )
 
     def draw_cursor(self, cell: int | None, grid: Grid) -> None:
@@ -384,13 +460,10 @@ class BoardView:
         self.canvas.delete("cursor")
         if cell is None:
             return
-        size = self.cell_size
-        x, y = grid.coords(cell)
-        self.canvas.create_rectangle(
-            x * size + 1,
-            y * size + 1,
-            (x + 1) * size - 1,
-            (y + 1) * size - 1,
+        self.shape(
+            cell,
+            grid,
+            1,
             outline=self.theme.cursor,
             width=2,
             dash=(3, 2),
@@ -404,7 +477,6 @@ class BoardView:
             item: Explanation to outline.
             grid: Board geometry.
         """
-        size = self.cell_size
         layers = (
             (item.premise_cells, HIGHLIGHT_PREMISE),
             (item.sources, HIGHLIGHT_SOURCE),
@@ -413,13 +485,6 @@ class BoardView:
         )
         for cells, (color, width) in layers:
             for cell in cells:
-                x, y = grid.coords(cell)
-                self.canvas.create_rectangle(
-                    x * size + 2,
-                    y * size + 2,
-                    (x + 1) * size - 2,
-                    (y + 1) * size - 2,
-                    outline=color,
-                    width=width,
-                    tags=HIGHLIGHT_TAG,
+                self.shape(
+                    cell, grid, 2, outline=color, width=width, tags=HIGHLIGHT_TAG
                 )

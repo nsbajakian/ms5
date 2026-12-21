@@ -597,6 +597,7 @@ class StatsRecorder:
                 request.height,
                 tuple(sorted(generated.board.mines)),
                 request.first_click,
+                request.hex,
             )
             moves = game.moves
             proof = generated.metrics()

@@ -7,8 +7,27 @@ reviewed and merged before the next starts. Changes go under
 `## Unreleased` in `CHANGELOG.md`.
 
 ## Status (2026-12-21)
-- Phases 1 to 4 are done on `main-ero913` (one pull request, since
-  Phase 1's mutation baseline came last). Phases 5 and 6 are next.
+- Phases 1 to 4 are in pull request #14 (one pull request, since
+  Phase 1's mutation baseline came last).
+- Phases 5 and 6 (hex boards) are done on `main-ero913`, in the pull
+  request after #14. Choices made there:
+  - Hex presets (`HEX_PRESETS`) keep the square sizes; the floors are
+    lower, since boards rarely need more than Zero and Full with six
+    neighbors. Intermediate 44 mines, 1–2 Subset steps and no Overlap;
+    Advanced 48 mines, at least 3; Expert and Master 99 mines with a
+    Region or Global step. 20 seeds per level generate with none
+    failing.
+  - A hex request may try 4 times as many layouts
+    (`HEX_RESEED_FACTOR`); Expert hex takes about 0.6 s at the median
+    and up to 4 s on one worker.
+  - Hex is a Session option like No chording, and excludes it (hex
+    games keep chording). A loaded game or a code sets the option from
+    its board.
+  - Pattern names (1-1, 1-2) count any two neighboring clues on a hex
+    board; the misclick check measures the click against the
+    hexagon's six edges.
+  - The board editor, patterns, lessons, drills and the ladder stay
+    square.
 
 ## Decided
 - Level generation does not change for square boards, so the golden
@@ -38,8 +57,8 @@ reviewed and merged before the next starts. Changes go under
 - `game/codes.py`: a short text code for a seeded board (level, seed,
   hex) or an editor layout (size, mines, first click), with a check
   character so a mistyped code is refused rather than misread.
-- Game > Copy board code puts the current board's code on the
-  clipboard; Game > Open board code… plays a pasted one. Choosing the
+- Game > Board code… shows the board's code with a Copy button and
+  plays a pasted one. Choosing the
   board is like opening a save, so the game is recorded as loaded
   (assisted) under the code's mode.
 

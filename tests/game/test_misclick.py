@@ -46,3 +46,22 @@ def test_the_question_names_every_reason() -> None:
     assert fast is not None and "0.05 s after your previous move" in fast.question()
     both = Misclick.find(GRID, at(1, 1), {at(2, 1)}, 0.05)
     assert both is not None and "; and it came " in both.question()
+
+
+HEX = Grid(5, 5, hex=True)
+
+
+def test_hex_clicks_point_across_the_edge_they_are_near() -> None:
+    def near(x: int, y: int, where: tuple[float, float]) -> set[tuple[int, int]]:
+        return {HEX.coords(n) for n in edge_neighbors(HEX, HEX.cell(x, y), where)}
+
+    assert near(2, 2, (0.5, 0.5)) == set()
+    assert near(2, 2, (0.95, 0.5)) == {(3, 2)}
+    assert near(2, 2, (0.05, 0.5)) == {(1, 2)}
+    # Below the middle of an even row's lower-right edge, then an odd row's.
+    assert near(2, 2, (0.69, 0.78)) == {(2, 3)}
+    assert near(2, 1, (0.69, 0.78)) == {(3, 2)}
+    # Near the top tip: both upper edges.
+    assert near(2, 1, (0.5, 0.05)) == {(2, 0), (3, 0)}
+    # Off the board.
+    assert near(0, 0, (0.5, 0.05)) == set()

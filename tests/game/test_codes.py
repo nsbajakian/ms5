@@ -14,7 +14,7 @@ from game.codes import (
 )
 from game.custom import CustomBoard
 from game.training import DRILLS
-from generator import PRESETS, Difficulty, GenerationRequest, Level
+from generator import HEX_PRESETS, PRESETS, Difficulty, GenerationRequest, Level
 from solver import Rule, Tier
 
 
@@ -162,3 +162,29 @@ def test_bodies_that_name_no_board(body: bytes) -> None:
 def test_an_unknown_kind_is_refused() -> None:
     with pytest.raises(CodeError, match="kind"):
         read_code(_render(bytes([7, 0])))
+
+
+@pytest.mark.parametrize("level", list(Level))
+def test_hex_level_codes_round_trip(level: Level) -> None:
+    p = HEX_PRESETS[level]
+    request = GenerationRequest(
+        p.width, p.height, p.mines, 3, p.difficulty, seed=8, hex=True
+    )
+    code = request_code(request)
+    assert len(code.replace("-", "")) == len(PREFIX) + 24
+    assert read_code(code) == request
+    assert code != request_code(_level(level, click=3, seed=8))
+
+
+def test_hex_seeded_codes_round_trip() -> None:
+    request = GenerationRequest(
+        12,
+        7,
+        9,
+        5,
+        Difficulty(Tier.T1),
+        policy=OpeningPolicy.SAFE_CELL,
+        seed=2,
+        hex=True,
+    )
+    assert read_code(request_code(request)) == request

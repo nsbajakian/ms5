@@ -77,9 +77,8 @@ class Smoke:
 
     def event(self, cell: int) -> tk.Event[tk.Canvas]:
         # Cells scale with the screen's DPI and zoom, so use the live size.
-        size = self.app.board_view.cell_size
-        x, y = self.app.game.grid.coords(cell)
-        fake = SimpleNamespace(x=x * size + size // 2, y=y * size + size // 2)
+        x, y = self.app.board_view.center(cell, self.app.game.grid)
+        fake = SimpleNamespace(x=round(x), y=round(y))
         return cast("tk.Event[tk.Canvas]", fake)
 
     def click(self, cell: int, button: str = LEFT) -> None:
@@ -417,7 +416,7 @@ def build_steps(smoke: Smoke) -> None:
                 window is not None and len(window.views) == 2,
             )
             if window is not None:
-                window.close()
+                window.window.destroy()
         decided = [
             c
             for c in sorted(state.unknown)
@@ -2611,6 +2610,68 @@ def build_steps(smoke: Smoke) -> None:
             and app.session.stats.mode.key == "level:beginner",
         )
 
+    def hex_on() -> None:
+        app.hex_boards.set(True)
+        app._hex_changed()
+        canvas = app.board_view.canvas
+        shapes = [i for i in canvas.find_all() if str(canvas.type(i)) == "polygon"]
+        smoke.check(
+            "Hex boards starts a hex level game, drawn as hexagons",
+            app.session.hex
+            and app.game.grid.hex
+            and "Beginner, hex" in app.root.title()
+            and len(shapes) == app.game.grid.size,
+            (app.root.title(), len(shapes)),
+        )
+
+    def hex_played() -> None:
+        view, grid = app.board_view, app.game.grid
+        centers = [view.center(c, grid) for c in grid.cells()]
+        hits = [view.cell_at(round(x), round(y), grid) for x, y in centers]
+        smoke.check(
+            "every hexagon's center maps back to its cell",
+            hits == list(grid.cells()),
+            [c for c, h in zip(grid.cells(), hits, strict=True) if c != h][:5],
+        )
+        smoke.check(
+            "a point outside every hexagon is no cell",
+            view.cell_at(0, 0, grid) is None,
+        )
+        width = int(app.board_view.canvas.cget("width"))
+        smoke.check(
+            "the hex canvas is half a cell wider than the columns",
+            width == round((grid.width + 0.5) * view.cell_size),
+            width,
+        )
+        game = app.session.game
+        while game.status is GameStatus.PLAYING:
+            game.auto_step(time.monotonic())
+        app.session.update()
+        record = app.session.stats.last_record
+        smoke.check(
+            "a hex win is recorded under its hex mode with a hex board",
+            record is not None
+            and record.mode.key == "hex:beginner"
+            and record.board is not None
+            and record.board.hex,
+        )
+        window = app.show_replay()
+        shown = window is not None and any(
+            str(window.board_view.canvas.type(i)) == "polygon"
+            for i in window.board_view.canvas.find_all()
+        )
+        smoke.check("replay draws the hex board", shown)
+        if window is not None:
+            window.window.destroy()
+
+    def hex_off() -> None:
+        app.hex_boards.set(False)
+        app._hex_changed()
+        smoke.check(
+            "turning Hex boards off plays square boards again",
+            not app.session.hex and not app.game.grid.hex,
+        )
+
     coded: list[object] = []
 
     def code_window() -> None:
@@ -2750,6 +2811,11 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         no_chord_played,
+        hex_on,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        hex_played,
+        hex_off,
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         code_window,

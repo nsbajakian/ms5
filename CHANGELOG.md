@@ -4,6 +4,14 @@ The version is set in `game/version.py`.
 
 ## Unreleased
 
+- Hex boards: Game > Hex boards plays every level on hexagons, with
+  six neighbors per cell and hex levels of their own (Intermediate 1–2
+  Subset steps, Advanced at least 3 on 48 mines, Expert a Region step,
+  Master a Global step). Hex games are their own modes ("Expert, hex"),
+  outside the main statistics, and keep chording. Board codes, saves,
+  autosave, replay, Find the move positions, the misclick check and
+  `ms5 generate --hex` handle them. Square boards generate exactly as
+  before.
 - Expected time: once a mode has 10 unassisted wins, a win's notice
   says how long the board should have taken you, from your earlier
   wins (a fit of their times against each board's minimum clicks,

@@ -163,3 +163,13 @@ def test_the_module_runs_as_a_program(
         runpy.run_module("cli", run_name="__main__")
     assert exit_info.value.code == 0
     assert capsys.readouterr().out.startswith("Code: ")
+
+
+def test_generate_makes_hex_boards() -> None:
+    status, text = run("generate", "beginner", "--hex", "--seed", "2")
+    lines = text.splitlines()
+    assert status == 0 and lines[1] == "9 by 9, hexagons, 10 mines; first click (5, 5)"
+    assert lines[5].startswith(" ") and not lines[4].startswith(" ")
+    code = lines[0].removeprefix("Code: ")
+    assert run("show", code)[1] == text
+    assert json.loads(run("show", code, "--json")[1])["hex"] is True

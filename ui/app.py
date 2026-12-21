@@ -7,6 +7,7 @@ All rules live in ``game``. Drawing is in ``board_view``, the top bar in
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import time
@@ -99,6 +100,7 @@ GAME_MENU = "Game"
 VIEW_MENU = "View"
 UNDO_LABEL = "Undo losing move"
 NO_CHORD_LABEL = "No chording"
+HEX_LABEL = "Hex boards"
 PAUSE_LABEL = "Pause"
 NEW_GAME_LABEL = "New Game"
 SAVE_LABEL = "Save…"
@@ -303,6 +305,7 @@ class App:
         self.paused = tk.BooleanVar(value=False)
         # Game > No chording's check mark, kept in step with the session.
         self.no_chord = tk.BooleanVar(value=False)
+        self.hex_boards = tk.BooleanVar(value=False)
         self.ask_risky: Callable[[str], bool] = _ask_risky
         # Asks before an assist first marks the game; replaced in tests.
         self.ask_assist: Callable[[str], bool] = _ask_assist
@@ -430,6 +433,7 @@ class App:
         ]
         game += [
             MenuEntry(NO_CHORD_LABEL, self._no_chord_changed, variable=self.no_chord),
+            MenuEntry(HEX_LABEL, self._hex_changed, variable=self.hex_boards),
             MenuEntry(EDITOR_LABEL, self.show_editor),
             SEPARATOR,
             MenuEntry(UNDO_LABEL, self.undo, self._key(Action.UNDO), enabled=False),
@@ -1083,8 +1087,9 @@ class App:
         size = fit_cell(wanted, grid.width, grid.height, screen)
         self.board_view.set_cell_size(size, grid)
         # The canvas has 8 pixels of padding on each side, like the bars.
-        self.status_bar.set_width(grid.width * size + 16)
-        self.ghost_strip.set_width(grid.width * size + 16)
+        width = math.ceil(self.board_view.extent(grid)[0]) + 16
+        self.status_bar.set_width(width)
+        self.ghost_strip.set_width(width)
 
     def set_zoom(self, index: int) -> None:
         """Set the zoom level and redraw.
@@ -1158,6 +1163,20 @@ class App:
 
     def _no_chord_changed(self) -> None:
         self.set_no_chord(self.no_chord.get())
+
+    def set_hex(self, on: bool) -> None:
+        """Play level games on hex boards or square ones, starting one now.
+
+        Ignored while background work is pending.
+
+        Args:
+            on: True for hex boards.
+        """
+        self.session.set_hex(on)
+        self.draw()
+
+    def _hex_changed(self) -> None:
+        self.set_hex(self.hex_boards.get())
 
     def start_drill(self, rule: Rule) -> None:
         """Play drill boards that need one rule.
@@ -1457,6 +1476,7 @@ class App:
         game = self.game
         self.paused.set(self.session.paused)
         self.no_chord.set(self.session.no_chord)
+        self.hex_boards.set(self.session.hex)
         if self.session.paused:
             key = self.settings.bindings.label(Action.PAUSE)
             self.board_view.cover(game.grid, PAUSED_COVER.format(key=key))

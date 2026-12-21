@@ -75,3 +75,31 @@ def test_protected_cells() -> None:
     grid = Grid(3, 3)
     assert protected_cells(grid, 0, OpeningPolicy.SAFE_CELL) == {0}
     assert protected_cells(grid, 0, OpeningPolicy.OPENING) == {0, 1, 3, 4}
+
+
+def test_hex_grid_neighbors() -> None:
+    # Odd rows sit half a cell to the right.
+    grid = Grid(4, 3, hex=True)
+    assert grid.hex and grid != Grid(4, 3)
+    # An inner cell of an even row and of an odd row: six neighbors.
+    assert grid.neighbors(grid.cell(1, 2)) == tuple(
+        sorted(grid.cell(x, y) for x, y in [(0, 1), (1, 1), (0, 2), (2, 2)])
+    )
+    assert grid.neighbors(grid.cell(1, 1)) == tuple(
+        sorted(
+            grid.cell(x, y) for x, y in [(1, 0), (2, 0), (0, 1), (2, 1), (1, 2), (2, 2)]
+        )
+    )
+    assert grid.neighbors(0) == (1, 4)
+    assert grid.neighbors(grid.cell(3, 1)) == tuple(
+        sorted(grid.cell(x, y) for x, y in [(3, 0), (2, 1), (3, 2)])
+    )
+
+
+@given(boards(hex=True))
+def test_hex_neighbors_are_symmetric(board: Board) -> None:
+    grid = board.grid
+    for cell in grid.cells():
+        assert len(grid.neighbors(cell)) <= 6
+        for other in grid.neighbors(cell):
+            assert cell in grid.neighbors(other)

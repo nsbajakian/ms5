@@ -2,7 +2,7 @@
 
 Usage (``ms5`` once installed, or ``python -m cli``)::
 
-    python -m cli generate expert [--seed N] [--click COLUMN,ROW] [--json]
+    python -m cli generate expert [--hex] [--seed N] [--click COLUMN,ROW] [--json]
     python -m cli show CODE [--json]
     python -m cli proof CODE [--json]
     python -m cli verify CODE_OR_SAVE
@@ -31,7 +31,14 @@ from board import Board
 from game.codes import CodeError, layout_code, read_code, request_code
 from game.custom import CustomBoard, NotNoGuessError, verify
 from game.save import SaveError, loads
-from generator import PRESETS, GeneratedBoard, GenerationRequest, Generator, Level
+from generator import (
+    HEX_PRESETS,
+    PRESETS,
+    GeneratedBoard,
+    GenerationRequest,
+    Generator,
+    Level,
+)
 from proof import ProofChecker, ProofError
 from solver import Rule
 
@@ -80,6 +87,7 @@ def _parser() -> argparse.ArgumentParser:
     generate.add_argument(
         "--click", help="first click as COLUMN,ROW, 1-based (default: the middle)"
     )
+    generate.add_argument("--hex", action="store_true", help="a board of hexagons")
     generate.add_argument("--json", action="store_true", help="print JSON")
     generate.set_defaults(run=_generate)
     show = commands.add_parser("show", help="print the board a code names")
@@ -97,14 +105,20 @@ def _parser() -> argparse.ArgumentParser:
 
 
 def _generate(args: argparse.Namespace, out: TextIO) -> int:
-    preset = PRESETS[Level(args.level)]
+    preset = (HEX_PRESETS if args.hex else PRESETS)[Level(args.level)]
     seed = time.time_ns() if args.seed is None else args.seed
     if args.click is None:
         click = (preset.height // 2) * preset.width + preset.width // 2
     else:
         click = _parse_click(args.click, preset.width, preset.height)
     request = GenerationRequest(
-        preset.width, preset.height, preset.mines, click, preset.difficulty, seed=seed
+        preset.width,
+        preset.height,
+        preset.mines,
+        click,
+        preset.difficulty,
+        seed=seed,
+        hex=preset.hex,
     )
     generated = Generator().generate(request)
     _print_board(generated, _code(generated, None), args.json, out)
@@ -201,6 +215,7 @@ def _parse_click(text: str, width: int, height: int) -> int:
 
 def _picture(board: Board) -> list[str]:
     # One line per row: * for a mine, . for an empty cell, else its clue.
+    # A hex board's odd rows are indented by half a cell.
     grid = board.grid
     rows = []
     for y in range(grid.height):
@@ -211,7 +226,8 @@ def _picture(board: Board) -> list[str]:
             cells.append(
                 "*" if board.is_mine(cell) else "." if clue == 0 else str(clue)
             )
-        rows.append(" ".join(cells))
+        indent = " " if grid.hex and y % 2 else ""
+        rows.append(indent + " ".join(cells))
     return rows
 
 
@@ -224,6 +240,7 @@ def _print_board(
         "code": code,
         "width": grid.width,
         "height": grid.height,
+        "hex": grid.hex,
         "mines": board.mine_count,
         "first_click": cell_name(grid, generated.proof.first_click),
         "layout": [cell_name(grid, c) for c in sorted(board.mines)],
@@ -244,8 +261,9 @@ def _print_board(
         return
     rules = ", ".join(f"{rule} {n}" for rule, n in data["steps_by_rule"].items())
     print(f"Code: {code}", file=out)
+    shape = ", hexagons" if grid.hex else ""
     print(
-        f"{grid.width} by {grid.height}, {board.mine_count} mines; "
+        f"{grid.width} by {grid.height}{shape}, {board.mine_count} mines; "
         f"first click {data['first_click']}",
         file=out,
     )

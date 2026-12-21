@@ -69,7 +69,8 @@ version; changes since 0.3.0 go under `## Unreleased` in `CHANGELOG.md`.
   layout from the board editor (`layout`, `name`); a `layout` key makes
   it a layout request. Custom boards live in `boards.json`, and their
   games are the mode `custom:<name>`. Level games played with Game >
-  No chording are the mode `nochord:<level>`.
+  No chording are the mode `nochord:<level>`, and with Game > Hex boards
+  the mode `hex:<level>` (a save's request then has `"hex": true`).
 - Replay is refused until the game is over, so it cannot act as a hint,
   and it does not mark a game as assisted.
 - Replay analysis takes probabilities from `ProbabilityEngine` and

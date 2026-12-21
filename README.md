@@ -81,6 +81,7 @@ python main.py
 | Win rate, times, streaks, missed deductions per rule and split times over time, per mode and range | Game > Charts… |
 | This week: a plan built each Monday from your two lowest skill ratings and the puzzles due for review: win two drills of each rule, pass its lesson (or solve three more of its puzzles), review what came due, and a level goal (three wins at the hardest level you have won, or one win a level up once you have won half of at least ten recent games there). Progress follows your games and puzzles; each task has a button that starts it | Training > This week… |
 | Records per mode beyond time: fewest clicks, best efficiency and the longest run of wins without flags (with the run you are on), and your pace. Beating a record is told in the panel | Game > Statistics… |
+| Hex boards: every level on a board of hexagons (six neighbors; odd rows shifted half a cell). Fewer deductions past Zero and Full turn up with six neighbors, so the hex levels have their own floors: Intermediate needs 1–2 Subset steps, Advanced at least 3 (48 mines on 16 by 16), Expert a Region step and Master a Global step. Hex games are recorded as their own modes ("Beginner, hex"), with bests, charts and records, outside the main statistics; they keep chording, so No chording turns off. Codes, saves, replay and the misclick check work on them; drills, lessons, the ladder and the board editor stay square | Game > Hex boards (starts a game at the current level) |
 | Expected time: after 10 unassisted wins in a mode, each win is told how long the board should have taken you ("expected 96.0 s, 12% faster"), from a fit of your earlier wins' times against their boards (minimum clicks, proof steps per tier and the proof's depth). Pace in the Records table is your last 20 wins' times over their expected times; under 100% is faster than your history predicts | Automatic, in the win notice and Game > Statistics… |
 | No chording: level games refuse chords and are recorded as their own mode (such as "Beginner, no chording"), with their own bests, charts and records, outside the main statistics. Drills, the ladder and custom boards are not affected | Game > No chording (starts a game at the current level) |
 | Skill ratings: a rating per deduction rule that rises and falls with how many of its deductions you find, games that needed the rule more counting more (1500 is half found, about 1900 is nine in ten). Rating chart… plots them over your games | Game > Statistics… |
@@ -108,6 +109,7 @@ project; `python -m cli` and `python main.py` take the same commands.
 
 ```bash
 ms5 generate expert --seed 42 --click 1,1   # a level's board and its code
+ms5 generate master --hex                   # the same on hexagons
 ms5 show MS5-0400-0018-33SN-EB03-TGXD-0WC3  # the board a code names
 ms5 proof MS5-0400-0018-33SN-EB03-TGXD-0WC3 # its proof, step by step
 ms5 verify game.ms5.json                    # check a save's or a code's proof

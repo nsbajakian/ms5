@@ -9,10 +9,16 @@ class Grid:
 
     A cell id is ``y * width + x``. Neighbor tuples are precomputed
     once per grid.
+
+    A square grid's cells have up to eight neighbors. A hex grid
+    (``hex``) lays out hexagons in rows, each odd row (counting from 0)
+    shifted right by half a cell, so a cell has up to six neighbors: the
+    two beside it and two in each row above and below.
     """
 
     width: int
     height: int
+    hex: bool = False
     _neighbors: tuple[tuple[int, ...], ...] = field(
         init=False, repr=False, compare=False
     )
@@ -29,12 +35,27 @@ class Grid:
         neighbors: list[tuple[int, ...]] = []
         for cell in range(self.width * self.height):
             x, y = self.coords(cell)
+            if self.hex:
+                # The row above and below overlap columns x - 1 and x on
+                # an even row, x and x + 1 on an odd one.
+                left = x - 1 + y % 2
+                around = [
+                    (nx, ny) for ny in (y - 1, y + 1) for nx in (left, left + 1)
+                ] + [(x - 1, y), (x + 1, y)]
+            else:
+                around = [
+                    (nx, ny)
+                    for ny in (y - 1, y, y + 1)
+                    for nx in (x - 1, x, x + 1)
+                    if (nx, ny) != (x, y)
+                ]
             neighbors.append(
                 tuple(
-                    ny * self.width + nx
-                    for ny in range(max(0, y - 1), min(self.height, y + 2))
-                    for nx in range(max(0, x - 1), min(self.width, x + 2))
-                    if (nx, ny) != (x, y)
+                    sorted(
+                        ny * self.width + nx
+                        for nx, ny in around
+                        if self.contains(nx, ny)
+                    )
                 )
             )
         object.__setattr__(self, "_neighbors", tuple(neighbors))
@@ -102,7 +123,7 @@ class Grid:
         return cell % self.width, cell // self.width
 
     def neighbors(self, cell: int) -> tuple[int, ...]:
-        """Return the up-to-eight neighbors of a cell.
+        """Return the neighbors of a cell: up to eight, or six on a hex grid.
 
         Args:
             cell: Cell id.
