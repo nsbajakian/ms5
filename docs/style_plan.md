@@ -40,7 +40,7 @@ test under Xvfb.
   windows and not others. Native `tk.Menu` (Linux, macOS) and message
   boxes are left in the system's light colors.
 
-## Decided (proposed; confirm before Phase 1)
+## Decided (confirmed by the user, 2026-12-21)
 1. **ttk with one custom theme** for controls: buttons, check and
    radio buttons, entries, spin boxes, combo boxes (in place of
    `tk.OptionMenu`), scales, scroll bars and progress bars. The theme
@@ -53,7 +53,8 @@ test under Xvfb.
    - Text: primary, secondary (captions, axes), disabled.
    - Accents, one muted set used by every feature: accent (blue),
      success (green), caution (amber), danger (red), plus the
-     highlight set. Board highlights, replay verdicts, chart series,
+     highlight set. The bright highlight and chart colors are toned
+     down to match the rest of the palette. Board highlights, replay verdicts, chart series,
      the proof graph tiers and the heatmap all draw from it.
    - Fonts: named Tk fonts `ms5.body`, `ms5.small`, `ms5.heading`,
      `ms5.title`, `ms5.mono` (only for aligned numbers), created once
@@ -118,15 +119,8 @@ about 30 tool calls, medium about 30 to 80.
 - ttk changes some widget APIs the smoke test pokes at (state, values
   of combo boxes). Each phase updates the smoke test with the windows
   it touches.
-- `clam` on macOS has not been seen in this project; the macOS smoke
-  test is already a known issue in 0.3.0, so macOS gets a manual look
-  from the user at the end of Phase 2 and Phase 4.
+- `clam` on macOS has not been seen in this project, and CI has no
+  macOS smoke run, so macOS gets a manual look from the user at the
+  end of Phase 2 and Phase 4.
 - Toning down the accents must not cost legibility: highlights and
   warnings must still stand out against hidden and opened cells.
-
-## Open questions
-- ttk with a custom theme (recommended) or keep `tk` widgets with a
-  shared factory? The `tk` route is less churn but cannot make buttons
-  dark on macOS.
-- Tone the bright accents down to the muted palette (recommended), or
-  keep them bright for visibility and bring the rest up to match?
