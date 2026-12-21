@@ -123,7 +123,22 @@ about 30 tool calls, medium about 30 to 80.
   files to start) and `tools/style_sample.py`, a window with one of
   each control for a quick look on any platform. The "before" contact
   sheets are in `docs/style/before/`. No window changed yet.
-- Next: Phase 2, the main window.
+- **Phase 2 done** (2026-12-21). The main window is on the shared
+  style: the status bar's Restart, Undo and Pause are ttk buttons
+  (`widgets.button(..., compact=True)`, a new `Compact.TButton` style
+  with no vertical padding so two stacked buttons still fit beside two
+  lines of text), the status text is `ms5.body`, the explanation panel
+  is `widgets.text_panel`, the ghost strip uses `ms5.small`, the board
+  cover `ms5.title`, and the keyboard cursor's outline is the new
+  `Theme.cursor`. `DarkMenuBar` dropped `_Palette`: its bar and
+  drop-down entries are `ttk.Button`s in two new styles,
+  `MenuBar.TButton` and `MenuItem.TButton` (flat, on the panel color,
+  hover color on mouse-over), so no exemption was needed. Native
+  `tk.Menu` takes the theme's colors everywhere but macOS
+  (`menus.color_native_menu`). The audit reports nothing for these
+  five files (216 findings in 15 files remain). Smoke test: the dark
+  menu checks use `ttk.Button` and `instate`.
+- Next: Phase 3, the small windows.
 
 ## Notes for the later phases
 - Named fonts are created through Tcl (`font create`): a
@@ -132,6 +147,12 @@ about 30 tool calls, medium about 30 to 80.
   theme sets matching light and dark colors so it stays flat.
 - The Linux CI and this container use Tk's core X11 fonts (no Xft), so
   font sizes in screenshots are approximate there.
+- A ttk button gets its width from the style's `width` (clam's
+  default is a minimum of about 11 characters); styles for buttons
+  that should fit their text set `width=0`.
+- The status bar's buttons are only checked on Linux; on macOS look at
+  whether Restart and Undo, stacked, still fit beside two lines of
+  status text.
 
 ## Risks
 - ttk changes some widget APIs the smoke test pokes at (state, values

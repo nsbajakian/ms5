@@ -14,7 +14,7 @@ import tkinter as tk
 from collections.abc import Callable
 from functools import partial
 from pathlib import Path
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 from typing import Any
 
 from analysis import Explanation
@@ -350,7 +350,7 @@ class App:
         return self.assist.panel
 
     @property
-    def restart_button(self) -> tk.Button:
+    def restart_button(self) -> ttk.Button:
         """Return the Restart button.
 
         Returns:
@@ -359,7 +359,7 @@ class App:
         return self.status_bar.restart_button
 
     @property
-    def undo_button(self) -> tk.Button:
+    def undo_button(self) -> ttk.Button:
         """Return the Undo button.
 
         Returns:

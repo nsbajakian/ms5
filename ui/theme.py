@@ -79,7 +79,7 @@ class Theme:
     ``disabled``. The accents are one muted set that every feature
     draws from: ``accent`` (selection, focus, information), ``success``,
     ``caution`` and ``danger``. ``hidden``, ``opened`` and the rest are
-    the board's own colors.
+    the board's own colors; ``cursor`` outlines the keyboard cursor.
     """
 
     title: str = "Minesweeper"
@@ -104,6 +104,7 @@ class Theme:
     note: str = "#52708A"
     warning: str = "#E0705A"
     mine: str = "#B86A6A"
+    cursor: str = "#8C929A"
 
 
 def risk_color(probability: float) -> str:
