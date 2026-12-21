@@ -11,6 +11,10 @@ The version is set in `game/version.py`.
   safe alternative gets the same account for that alternative. The
   text scrolls.
 - The replay window has a dark title bar on Windows, like the others.
+- The main window has one look on every platform: dark Restart, Undo
+  and Pause buttons (also on macOS), the explanation panel in the
+  normal proportional font, and, on Windows, the custom menu bar in the
+  same button style. On Linux the menus take the dark colors too.
 - Fixed the 0.3.0 known issue: the UI smoke test sends the right click
   as button 2 on macOS, so it passes there again.
 

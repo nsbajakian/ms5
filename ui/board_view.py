@@ -13,11 +13,14 @@ from solver import ProbabilityResult, ProbabilityStatus
 
 from .scaling import BASE_CELL, number_font, small_font, symbol_font
 from .theme import (
+    FONT_TITLE,
+    GAP,
     HIGHLIGHT_MINE,
     HIGHLIGHT_PREMISE,
     HIGHLIGHT_SAFE,
     HIGHLIGHT_SOURCE,
     NUMBER_COLORS,
+    PAD,
     WARN_FLAG,
     WARN_NUMBER,
     Theme,
@@ -29,7 +32,6 @@ HIGHLIGHT_TAG = "highlight"
 WARNING_TAG = "warning"
 MARK_TAG = "mark"
 START_TAG = "start"
-CURSOR_COLOR = "#8C929A"
 
 # A cell's appearance: fill, text, text color, font.
 _Font = tuple[str, int] | tuple[str, int, str]
@@ -95,7 +97,7 @@ class BoardView:
         self.theme = theme
         self.cell_size = cell_size
         self.canvas = tk.Canvas(parent, bg=theme.background, highlightthickness=0)
-        self.canvas.pack(padx=8, pady=(0, 4))
+        self.canvas.pack(padx=PAD, pady=(0, GAP))
         # Canvas items and the appearance last drawn, per cell.
         self._game: BoardState | None = None
         self._items: list[tuple[int, int]] = []
@@ -254,7 +256,7 @@ class BoardView:
             height // 2,
             text=text,
             fill=self.theme.text,
-            font=("TkDefaultFont", 14),
+            font=FONT_TITLE,
             justify="center",
             width=max(width - 16, 1),
         )
@@ -389,7 +391,7 @@ class BoardView:
             y * size + 1,
             (x + 1) * size - 1,
             (y + 1) * size - 1,
-            outline=CURSOR_COLOR,
+            outline=self.theme.cursor,
             width=2,
             dash=(3, 2),
             tags=("cursor",),

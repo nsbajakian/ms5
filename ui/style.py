@@ -21,6 +21,13 @@ THEME_NAME: Final = "ms5"
 # A button for the action a window is mostly for, drawn with an accent
 # border.
 PRIMARY_BUTTON: Final = "Primary.TButton"
+# A button with no vertical padding, for bars where height is tight
+# (the main window's status bar).
+COMPACT_BUTTON: Final = "Compact.TButton"
+# The custom menu bar's buttons (on the bar) and its drop-down entries:
+# flat, borderless and only as wide as their text.
+MENU_BAR_BUTTON: Final = "MenuBar.TButton"
+MENU_ITEM_BUTTON: Final = "MenuItem.TButton"
 
 
 def install(root: tk.Misc, theme: Theme) -> ttk.Style:
@@ -119,6 +126,8 @@ def _configure(style: ttk.Style, theme: Theme) -> None:
     )
     style.configure(PRIMARY_BUTTON, bordercolor=theme.accent)
     style.map(PRIMARY_BUTTON, bordercolor=[("disabled", theme.outline)])
+    style.configure(COMPACT_BUTTON, padding=(PAD, 0))
+    _configure_menu_buttons(style, theme)
     for check in ("TCheckbutton", "TRadiobutton"):
         style.configure(
             check,
@@ -203,3 +212,37 @@ def _configure(style: ttk.Style, theme: Theme) -> None:
             darkcolor=theme.accent,
         )
     style.configure("TSeparator", background=theme.outline)
+
+
+def _configure_menu_buttons(style: ttk.Style, theme: Theme) -> None:
+    # The custom menu bar sits on the panel color; its buttons blend into
+    # it until hovered, as a native menu bar's entries do.
+    for name, padding, anchor in (
+        (MENU_BAR_BUTTON, (PAD + 2, 2), "center"),
+        (MENU_ITEM_BUTTON, (PAD + 2, 0), "w"),
+    ):
+        style.configure(
+            name,
+            background=theme.panel,
+            foreground=theme.text,
+            bordercolor=theme.panel,
+            lightcolor=theme.panel,
+            darkcolor=theme.panel,
+            focuscolor=theme.panel,
+            padding=padding,
+            anchor=anchor,
+            width=0,
+            relief="flat",
+        )
+        style.map(
+            name,
+            background=[
+                ("disabled", theme.panel),
+                ("pressed", theme.pressed),
+                ("active", theme.hover),
+            ],
+            lightcolor=[("pressed", theme.pressed), ("active", theme.hover)],
+            darkcolor=[("pressed", theme.pressed), ("active", theme.hover)],
+            bordercolor=[("pressed", theme.pressed), ("active", theme.hover)],
+            foreground=[("disabled", theme.disabled), ("active", theme.strong)],
+        )

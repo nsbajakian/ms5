@@ -22,6 +22,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable
 from pathlib import Path
+from tkinter import ttk
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -222,7 +223,7 @@ def build_steps(smoke: Smoke) -> None:
         popup = bar.show("Test")
         window.update_idletasks()
         rows = [w for w in popup.winfo_children()[0].winfo_children()]
-        buttons = [w for w in rows if isinstance(w, tk.Button)]
+        buttons = [w for w in rows if isinstance(w, ttk.Button)]
         smoke.check(
             "dark menu lists entries and a separator",
             len(rows) == 4 and len(buttons) == 3,
@@ -230,7 +231,7 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.check(
             "dark menu shows a disabled entry",
-            str(buttons[2].cget("state")) == "disabled",
+            buttons[2].instate(["disabled"]),
         )
         buttons[0].invoke()
         smoke.check(
@@ -250,7 +251,7 @@ def build_steps(smoke: Smoke) -> None:
         later = bar.popup.winfo_children()[0].winfo_children()[3] if bar.popup else None
         smoke.check(
             "dark menu entry can be enabled",
-            later is not None and str(later.cget("state")) == "normal",
+            isinstance(later, ttk.Button) and not later.instate(["disabled"]),
         )
         bar.close()
         window.destroy()

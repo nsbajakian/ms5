@@ -6,7 +6,7 @@ import tkinter as tk
 
 from game import Ghost
 
-from .theme import Theme
+from .theme import FONT_SMALL, Theme
 
 HEIGHT = 34
 MARGIN = 12
@@ -83,5 +83,5 @@ class GhostStrip:
             text=ghost.text,
             anchor="w",
             fill=theme.text,
-            font=("TkDefaultFont", 10),
+            font=FONT_SMALL,
         )

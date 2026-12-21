@@ -18,7 +18,7 @@ from tkinter import ttk
 from typing import Final
 
 from .darkmode import enable_dark_title_bar
-from .style import PRIMARY_BUTTON
+from .style import COMPACT_BUTTON, PRIMARY_BUTTON
 from .theme import FONT_BODY, FONT_HEADING, FONT_SMALL, GAP, PAD, SECTION, Theme
 
 # Width in pixels at which body text wraps.
@@ -184,6 +184,7 @@ def button(
     command: Callable[[], object],
     *,
     primary: bool = False,
+    compact: bool = False,
     width: int | None = None,
 ) -> ttk.Button:
     """Make a button.
@@ -193,6 +194,7 @@ def button(
         text: Label; end it with "..." when it opens another window.
         command: Called on click.
         primary: Mark it as the window's main action.
+        compact: No vertical padding, for a bar with little height.
         width: Width in characters, or None to fit the label.
 
     Returns:
@@ -201,6 +203,8 @@ def button(
     widget = ttk.Button(parent, text=text, command=command)
     if primary:
         widget.configure(style=PRIMARY_BUTTON)
+    elif compact:
+        widget.configure(style=COMPACT_BUTTON)
     if width is not None:
         widget.configure(width=width)
     return widget

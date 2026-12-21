@@ -13,7 +13,8 @@ from collections.abc import Callable
 from analysis import Explanation
 from game import Session, describe
 
-from .theme import Theme
+from . import widgets
+from .theme import PAD, Theme
 
 AUTOPLAY_DELAY_MS = 30  # About the key-repeat rate of a held-down A key.
 
@@ -48,20 +49,8 @@ class Assistant:
         # width=1 keeps the panel from setting the window width: it fills
         # whatever width the board gives the window (its default of 80
         # characters made it wider than small boards).
-        self.panel = tk.Text(
-            root,
-            width=1,
-            height=4,
-            wrap="word",
-            bg=theme.hidden,
-            fg=theme.text,
-            relief="flat",
-            highlightthickness=0,
-            padx=6,
-            pady=4,
-        )
-        self.panel.pack(fill="x", padx=8, pady=(0, 8))
-        self.panel.configure(state="disabled")
+        self.panel = widgets.text_panel(root, theme, height=4, width=1)
+        self.panel.pack(fill="x", padx=PAD, pady=(0, PAD))
 
     def say(self, text: str) -> None:
         """Show text in the explanation panel.
@@ -69,10 +58,7 @@ class Assistant:
         Args:
             text: Text to show.
         """
-        self.panel.configure(state="normal")
-        self.panel.delete("1.0", "end")
-        self.panel.insert("1.0", text)
-        self.panel.configure(state="disabled")
+        widgets.set_text(self.panel, text)
 
     def show(self, item: Explanation) -> None:
         """Highlight and explain one deduction.

@@ -4,10 +4,12 @@ The menus are described once as data (``Menu`` and ``MenuEntry``) and
 built by one of two classes with the same small interface:
 
 - ``NativeMenuBar`` uses ``tk.Menu``. It is the default on macOS, where
-  it becomes the system menu bar, and on Linux.
-- ``DarkMenuBar`` draws its own bar and drop-downs from frames and
-  buttons, because Windows always draws ``tk.Menu`` bars in the light
-  system colors, which clash with the dark theme.
+  it becomes the system menu bar and keeps the system's look, and on
+  Linux, where it takes the theme's colors.
+- ``DarkMenuBar`` draws its own bar and drop-downs from frames and ttk
+  buttons (in the ``ui.style`` menu button styles), because Windows
+  always draws ``tk.Menu`` bars in the light system colors, which clash
+  with the dark theme.
 """
 
 from __future__ import annotations
@@ -17,9 +19,11 @@ import tkinter as tk
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from functools import partial
+from tkinter import ttk
 from typing import Literal, Protocol
 
-from .theme import Theme
+from .style import MENU_BAR_BUTTON, MENU_ITEM_BUTTON
+from .theme import FONT_BODY, GAP, PAD, Theme
 
 __all__ = [
     "SEPARATOR",
@@ -29,6 +33,7 @@ __all__ = [
     "MenuEntry",
     "NativeMenuBar",
     "build_menu_bar",
+    "color_native_menu",
     "use_dark_menu",
 ]
 
@@ -115,17 +120,20 @@ class MenuBar(Protocol):
 class NativeMenuBar:
     """Menus built from ``tk.Menu`` and set as the window's menu bar."""
 
-    def __init__(self, root: tk.Tk, menus: Sequence[Menu]) -> None:
+    def __init__(self, root: tk.Tk, theme: Theme, menus: Sequence[Menu]) -> None:
         """Build the menus and attach them to ``root``.
 
         Args:
             root: Main window.
+            theme: Colors, used everywhere but on macOS.
             menus: Menus, left to right.
         """
         self.bar = tk.Menu(root)
+        color_native_menu(self.bar, theme)
         self.menus: dict[str, tk.Menu] = {}
         for menu in menus:
             drop = tk.Menu(self.bar, tearoff=False)
+            color_native_menu(drop, theme)
             for entry in menu.entries:
                 _add_native_entry(drop, entry)
             self.bar.add_cascade(label=menu.label, menu=drop)
@@ -166,6 +174,32 @@ class NativeMenuBar:
         self.menus[menu].entryconfigure(entry, accelerator=text)
 
 
+def color_native_menu(menu: tk.Menu, theme: Theme) -> None:
+    """Color a ``tk.Menu`` from the theme, except on macOS.
+
+    macOS draws its menu bar and menus itself and ignores most colors,
+    so there the menu keeps the system look.
+
+    Args:
+        menu: The menu (the bar or a drop-down).
+        theme: Colors.
+    """
+    if sys.platform == "darwin":
+        return
+    menu.configure(
+        background=theme.panel,
+        foreground=theme.text,
+        activebackground=theme.hover,
+        activeforeground=theme.strong,
+        disabledforeground=theme.disabled,
+        selectcolor=theme.strong,
+        font=FONT_BODY,
+        relief="flat",
+        borderwidth=1,
+        activeborderwidth=0,
+    )
+
+
 def _state(enabled: bool) -> Literal["normal", "disabled"]:
     return "normal" if enabled else "disabled"
 
@@ -192,29 +226,8 @@ def _add_native_entry(drop: tk.Menu, entry: MenuEntry) -> None:
         )
 
 
-@dataclass(frozen=True, slots=True)
-class _Palette:
-    bar: str
-    menu: str
-    border: str
-    hover: str
-    text: str
-    disabled: str
-
-    @classmethod
-    def from_theme(cls, theme: Theme) -> _Palette:
-        return cls(
-            bar=theme.hidden,
-            menu=theme.hidden,
-            border=theme.outline,
-            hover=theme.opened,
-            text=theme.text,
-            disabled=theme.outline,
-        )
-
-
 class DarkMenuBar:
-    """A themed menu bar drawn with frames, buttons and pop-up windows."""
+    """A themed menu bar drawn with frames, ttk buttons and pop-up windows."""
 
     def __init__(
         self,
@@ -232,7 +245,7 @@ class DarkMenuBar:
             before: Widget the bar is packed in front of, if any.
         """
         self.root = root
-        self.palette = _Palette.from_theme(theme)
+        self.theme = theme
         self.menus = {menu.label: menu for menu in menus}
         self.disabled: set[tuple[str, str]] = {
             (menu.label, entry.label)
@@ -244,37 +257,23 @@ class DarkMenuBar:
         self.accelerators: dict[tuple[str, str], str] = {}
         self.popup: tk.Toplevel | None = None
         self.open_menu: str | None = None
-        self.frame = tk.Frame(root, bg=self.palette.bar, bd=0, highlightthickness=0)
+        self.frame = tk.Frame(root, bg=theme.panel, bd=0, highlightthickness=0)
         if before is None:
             self.frame.pack(fill="x", side="top")
         else:
             self.frame.pack(fill="x", side="top", before=before)
-        self.buttons: dict[str, tk.Button] = {}
+        self.buttons: dict[str, ttk.Button] = {}
         for menu in menus:
-            button = self._button(self.frame, self.palette.bar, 4)
-            button.configure(
+            button = ttk.Button(
+                self.frame,
                 text=menu.label,
                 command=partial(self.toggle, menu.label),
+                style=MENU_BAR_BUTTON,
+                takefocus=False,
             )
             button.pack(side="left")
             self.buttons[menu.label] = button
         root.bind("<Escape>", lambda _e: self.close(), add="+")
-
-    def _button(self, parent: tk.Misc, background: str, pady: int) -> tk.Button:
-        palette = self.palette
-        return tk.Button(
-            parent,
-            bg=background,
-            fg=palette.text,
-            activebackground=palette.hover,
-            activeforeground=palette.text,
-            disabledforeground=palette.disabled,
-            relief="flat",
-            borderwidth=0,
-            highlightthickness=0,
-            padx=10,
-            pady=pady,
-        )
 
     def set_enabled(self, menu: str, entry: str, enabled: bool) -> None:
         """Enable or disable one entry.
@@ -342,28 +341,34 @@ class DarkMenuBar:
             The drop-down window.
         """
         self.close()
-        palette = self.palette
+        theme = self.theme
         anchor = self.buttons[label]
         popup = tk.Toplevel(self.root)
         popup.overrideredirect(True)
+        popup.configure(bg=theme.panel)
         # A 1-pixel border around the items.
-        popup.configure(bg=palette.border, padx=1, pady=1)
-        inner = tk.Frame(popup, bg=palette.menu, bd=0, highlightthickness=0)
+        inner = tk.Frame(
+            popup,
+            bg=theme.panel,
+            bd=0,
+            highlightthickness=1,
+            highlightbackground=theme.outline,
+            highlightcolor=theme.outline,
+        )
         inner.pack(fill="both", expand=True)
         for entry in self.menus[label].entries:
             if entry.separator:
-                tk.Frame(inner, bg=palette.border, height=1).pack(
-                    fill="x", padx=8, pady=2
-                )
+                ttk.Separator(inner).pack(fill="x", padx=PAD, pady=GAP)
                 continue
-            row = self._button(inner, palette.menu, 2)
-            row.configure(
+            row = ttk.Button(
+                inner,
                 text=self._entry_text(label, entry),
-                anchor="w",
-                justify="left",
                 command=partial(self.choose, entry),
-                state=_state(self.is_enabled(label, entry.label)),
+                style=MENU_ITEM_BUTTON,
+                takefocus=False,
             )
+            if not self.is_enabled(label, entry.label):
+                row.state(["disabled"])
             row.pack(fill="x")
         x = anchor.winfo_rootx()
         y = anchor.winfo_rooty() + anchor.winfo_height()
@@ -434,7 +439,7 @@ def build_menu_bar(
 
     Args:
         root: Main window.
-        theme: Colors, used by the dark bar.
+        theme: Colors.
         menus: Menus, left to right.
         dark: Build the custom dark bar instead of native menus.
         before: Widget the dark bar is packed in front of, if any.
@@ -444,4 +449,4 @@ def build_menu_bar(
     """
     if dark:
         return DarkMenuBar(root, theme, menus, before)
-    return NativeMenuBar(root, menus)
+    return NativeMenuBar(root, theme, menus)
