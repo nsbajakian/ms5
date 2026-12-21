@@ -39,6 +39,7 @@ from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
 
+from analysis import ProofMetrics
 from generator import Level
 
 from .assists import AssistKind
@@ -588,7 +589,7 @@ class StatsRecorder:
         seconds = game.elapsed(now)
         generated = game.generated
         assert generated is not None  # a recorded game has started
-        board = moves = None
+        board = moves = proof = None
         if game.replayable:
             request = generated.request
             board = BoardRecord(
@@ -598,6 +599,7 @@ class StatsRecorder:
                 request.first_click,
             )
             moves = game.moves
+            proof = generated.metrics()
         return self._append(
             mode,
             self._level,
@@ -607,6 +609,7 @@ class StatsRecorder:
             board,
             moves,
             misclick=self._misclick,
+            proof=proof,
         )
 
     def _append(
@@ -619,6 +622,7 @@ class StatsRecorder:
         board: BoardRecord | None,
         moves: Sequence[Move] | None,
         misclick: bool = False,
+        proof: ProofMetrics | None = None,
     ) -> Recorded:
         record = GameRecord.new(
             mode=mode,
@@ -630,6 +634,7 @@ class StatsRecorder:
             board=board,
             moves=moves,
             misclick=misclick,
+            proof=proof,
         )
         self.history.append(record)
         self.last_record = record

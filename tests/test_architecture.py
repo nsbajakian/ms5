@@ -16,6 +16,7 @@ ALLOWED: dict[str, set[str]] = {
     "game": {"board", "solver", "proof", "generator", "analysis"},
     "ui": {"board", "solver", "proof", "generator", "analysis", "game"},
     "analytics": {"board", "solver", "proof", "generator", "analysis", "game"},
+    "cli": {"board", "solver", "proof", "generator", "analysis", "game"},
 }
 
 

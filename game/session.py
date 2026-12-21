@@ -44,7 +44,9 @@ from .autosave import (
     write_autosave,
 )
 from .bests import Ghost, describe_comparison, ghost_state
-from .custom import VerifiedBoard
+from .codes import CodeError, layout_code, read_code, request_code
+from .custom import CustomBoard, NotNoGuessError, VerifiedBoard, verify
+from .expected import describe_expected
 from .game import Game, GameStatus, Hint
 from .history import Mode, ModeKind, describe_efficiency
 from .levels import level_for
@@ -88,7 +90,7 @@ NO_RECOMMENDATION = (
     "once the analysis of your games has found a missed deduction."
 )
 PAUSED = "Paused"
-START_HERE = "A custom board starts at its first click: open the marked cell."
+START_HERE = "This board starts at its first click: open the marked cell."
 NO_CHORDING = "Chording is off in this game: open the cells one at a time."
 RESUMED = "Game resumed."
 MISCLICK_NOTED = (
@@ -440,17 +442,21 @@ class Session:
             "move you down one."
         )
 
-    def _begin(self, intro: str) -> bool:
+    def _leave(self) -> list[str]:
         # The game being left is recorded first, so a ladder move it
-        # causes decides the next rung.
-        if self.busy:
-            return False
+        # causes decides the next rung; returns what to say about it.
         lines = []
         climb = None
         if self.stats.abandon(self._now()) is not None:
             climb = self.stats.last_climb
         if climb is not None:
             lines.append(climb.describe())
+        return lines
+
+    def _begin(self, intro: str) -> bool:
+        if self.busy:
+            return False
+        lines = self._leave()
         self.seed = self._seeds()
         game, mode = self._next_game()
         self._install(game, None if mode else self.level, mode=mode)
@@ -673,9 +679,12 @@ class Session:
         if record is not None and comparison is not None:
             last = self.stats.last_record
             assert last is not None  # a record was just made
-            extra = describe_efficiency(last.summary)
+            extras = [describe_efficiency(last.summary)]
+            expected = self.stats.records.last_expected
+            if expected is not None:
+                extras.append(describe_expected(last.seconds, expected))
             self.notice = f"  {describe_comparison(comparison)}"
-            self.notice += f"; {extra}" if extra else ""
+            self.notice += "".join(f"; {extra}" for extra in extras if extra)
         if record is not None:
             self._announce_climb()
             beaten = describe_records(self.stats.last_records)
@@ -1127,6 +1136,85 @@ class Session:
             partial(self._loaded, started),
         )
         return True
+
+    def board_code(self) -> str | None:
+        """Return the code of the board being played.
+
+        Returns:
+            The code, or None (with the reason said) before a generated
+            board exists or when its seed has no code.
+        """
+        game = self._game
+        if game.custom is not None:
+            return layout_code(game.custom.board)
+        if game.generated is None:
+            self._say(NO_BOARD_YET)
+            return None
+        try:
+            return request_code(game.generated.request)
+        except CodeError as error:
+            self._say(str(error))
+            return None
+
+    def open_code(
+        self,
+        text: str,
+        keep: Callable[[CustomBoard], CustomBoard] = lambda board: board,
+    ) -> bool:
+        """Play the board a code names.
+
+        A generated board's game starts at the code's first click and is
+        recorded like a loaded save: assisted, under its level when it is
+        one. A board from the editor is checked on a background thread
+        and played as a custom game.
+
+        Args:
+            text: The code, as pasted.
+            keep: Saves a board from the editor among the player's boards
+                and returns it as saved (perhaps under another name).
+
+        Returns:
+            True when the game started or its check began; False when
+            busy or the text is not a code.
+        """
+        if self.busy:
+            return False
+        try:
+            target = read_code(text)
+        except CodeError as error:
+            self._say(str(error))
+            return False
+        if isinstance(target, CustomBoard):
+            self._submit(
+                partial(verify, target), LOADING, partial(self._code_checked, keep)
+            )
+            return True
+        lines = self._leave()
+        level = level_for(target)
+        self.training = None
+        self.level = level or self.level
+        mode = None if level is None else self._level_mode(level)
+        game = Game.for_request(target, self.generator)
+        self._install(game, None if mode else level, loaded=True, mode=mode)
+        lines.append(f"Board code opened. {START_HERE} It counts as assisted.")
+        self._say("\n".join(lines))
+        return True
+
+    def _code_checked(
+        self, keep: Callable[[CustomBoard], CustomBoard], future: Future[Any]
+    ) -> None:
+        try:
+            verified = future.result()
+        except NotNoGuessError:
+            self._say("This code's board needs a guess, so it cannot be played.")
+            return
+        assert isinstance(verified, VerifiedBoard)
+        try:
+            board = keep(verified.board)
+        except OSError as error:
+            self._say(f"The board could not be saved: {error}")
+            return
+        self.start_custom(VerifiedBoard(board, verified.generated))
 
     def close(self) -> None:
         """Bring the autosave up to date, then cancel background work.

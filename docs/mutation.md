@@ -30,9 +30,19 @@ seeds. A survivor is re-run against the whole suite before it is
 reported. A run that takes far longer than the baseline counts as a
 *timeout*: the mutant caused an infinite loop, which counts as killed.
 
-It is not part of CI. A full run is 542 mutants, about 15 minutes on 8
-cores, far longer than the rest of CI combined. Run it after changing
-any target module.
+It is not part of the pull request checks: a full run is over 500
+mutants, about 15 minutes on 8 cores, far longer than the rest of CI
+combined. Run it after changing any target module.
+
+A weekly workflow (`.github/workflows/mutation.yml`, also run by hand)
+runs it with `--baseline tools/mutation_baseline.json`, which fails when
+a module has more survivors than the file allows. The allowance is each
+module's equivalent mutants (below). After killing a survivor or
+confirming a new equivalent one, record the counts again:
+
+```bash
+python tools/mutation.py --write-baseline tools/mutation_baseline.json
+```
 
 Targets: `solver/constraint.py`, `solver/rules.py`,
 `solver/enumeration.py`, `solver/probability.py`, `proof/checker.py`,

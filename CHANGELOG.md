@@ -4,6 +4,37 @@ The version is set in `game/version.py`.
 
 ## Unreleased
 
+- Expected time: once a mode has 10 unassisted wins, a win's notice
+  says how long the board should have taken you, from your earlier
+  wins (a fit of their times against each board's minimum clicks,
+  proof steps per tier and proof depth), and how much faster or slower
+  you were. The Records table in Statistics gains a Pace column: your
+  last 20 wins' times over their expected times. Games recorded from
+  now on keep their board's proof counts; older wins are left out of
+  the fit.
+- A command-line tool: `ms5 generate`, `show`, `proof` and `verify`
+  (also `python -m cli`, or `python main.py` with the command) print a
+  level's board and its code, the board a code names with its
+  difficulty, its proof in plain language, or check a code's or a
+  save's proof with the independent checker. `--json` prints JSON.
+- Board codes: Game > Board code… shows the board's code (such as
+  `MS5-0400-0018-33SN-EB03-TGXD-0WC3`) with a Copy button, and plays a
+  pasted one from its first click. Level boards, drills, rungs and
+  boards from the editor all have codes; a mistyped code is refused. A
+  game chosen by code counts as assisted, like an opened save, and an
+  editor board's code is saved among your boards (under a numbered
+  name if another board has its name).
+- Errors are no longer lost: an error the app does not handle is
+  written to `crash.log` next to `stats.json` (time, version, platform
+  and traceback; the file stays under 256 KB), and the first one in a
+  run is shown in a dialog naming the file. A windowed Windows build
+  has no console, so these errors used to vanish.
+- Releases include a macOS zip (`Minesweeper.app`, Apple Silicon,
+  ad-hoc signed) beside the Windows one, and the tests and the UI smoke
+  test run on macOS for every pull request, in a workflow of their own.
+- Mutation testing runs weekly on GitHub and fails when a module has
+  more surviving mutants than its known equivalent ones
+  (`tools/mutation_baseline.json`).
 - Replay analysis explains every provable move step by step: each
   deduction of its proof with its rule and lesson, the common pattern
   (1-1, 1-2, ...) when two side-by-side clues make one, and clues that

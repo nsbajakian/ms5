@@ -9,6 +9,9 @@ description = "No-guess, proof-certified Minesweeper"
 requires-python = ">=3.14"
 dependencies = ["numba>=0.68", "numpy"]
 
+[project.scripts]
+ms5 = "cli.commands:run"
+
 [project.optional-dependencies]
 dev = ["hypothesis", "mypy", "pytest", "pytest-cov", "pytest-xdist", "ruff==0.17.7"]
 build = ["pyinstaller>=6.22"]
@@ -17,7 +20,7 @@ build = ["pyinstaller>=6.22"]
 version = { attr = "game.version.__version__" }
 
 [tool.setuptools.packages.find]
-include = ["analysis*", "analytics*", "board*", "game*", "generator*", "proof*", "solver*", "ui*"]
+include = ["analysis*", "analytics*", "board*", "cli*", "game*", "generator*", "proof*", "solver*", "ui*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -34,7 +37,9 @@ markers = ["slow: long-running property tests"]
 
 [tool.coverage.run]
 branch = true
-source = ["analysis", "analytics", "board", "game", "generator", "proof", "solver"]
+source = [
+    "analysis", "analytics", "board", "cli", "game", "generator", "proof", "solver"
+]
 # Jitted code is invisible to coverage here; tools/ci.py measures this
 # module separately with NUMBA_DISABLE_JIT=1 (tools/coverage-jit.toml).
 omit = ["solver/fast.py"]

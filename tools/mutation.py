@@ -11,8 +11,14 @@ fails, *survived* when all pass, and *timeout* when the run takes far
 longer than the unmutated baseline. Survivors are re-run against the
 whole test suite before being reported.
 
-Not part of CI: a full run executes several hundred test runs (about
-15 minutes on 8 cores).
+With ``--baseline FILE`` the run fails when a module has more
+survivors than the file allows (its known equivalent mutants, listed in
+docs/mutation.md), or when a module in the run is missing from it. A
+weekly workflow (.github/workflows/mutation.yml) runs it that way.
+``--write-baseline FILE`` records the run's survivor counts instead.
+
+Not part of the pull request checks: a full run executes several
+hundred test runs (about 15 minutes on 8 cores).
 """
 
 from __future__ import annotations
@@ -402,6 +408,48 @@ def summary(outcomes: list[Outcome]) -> str:
     return "\n".join(lines)
 
 
+def check_baseline(outcomes: list[Outcome], allowed: dict[str, int]) -> list[str]:
+    """Compare survivor counts with the baseline.
+
+    Args:
+        outcomes: Mutant outcomes.
+        allowed: Survivors each module may have.
+
+    Returns:
+        One line per module over its allowance (with its survivors), or
+        missing from the baseline; empty when the run passes.
+    """
+    problems: list[str] = []
+    for module in dict.fromkeys(o.module for o in outcomes):
+        survivors = [
+            o for o in outcomes if o.module == module and o.status == "survived"
+        ]
+        if module not in allowed:
+            problems.append(f"{module} is not in the baseline")
+        elif len(survivors) > allowed[module]:
+            listed = "; ".join(f"line {o.line}: {o.description}" for o in survivors)
+            problems.append(
+                f"{module}: {len(survivors)} survivors, {allowed[module]} allowed "
+                f"({listed})"
+            )
+    return problems
+
+
+def survivor_counts(outcomes: list[Outcome]) -> dict[str, int]:
+    """Count survivors per module, as a baseline.
+
+    Args:
+        outcomes: Mutant outcomes.
+
+    Returns:
+        Survivors per module, in run order.
+    """
+    return {
+        module: sum(o.module == module and o.status == "survived" for o in outcomes)
+        for module in dict.fromkeys(o.module for o in outcomes)
+    }
+
+
 def main() -> int:
     """Run mutation testing from the command line.
 
@@ -412,6 +460,8 @@ def main() -> int:
     parser.add_argument("modules", nargs="*", default=list(TARGETS))
     parser.add_argument("--jobs", type=int, default=max(1, (os.cpu_count() or 2) - 2))
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--baseline", type=Path, help="fail above these survivors")
+    parser.add_argument("--write-baseline", type=Path, help="record survivor counts")
     args = parser.parse_args()
     outcomes = run(args.modules, args.jobs)
     if args.out:
@@ -419,6 +469,16 @@ def main() -> int:
             json.dumps([asdict(o) for o in outcomes], indent=1), encoding="utf-8"
         )
     print(summary(outcomes))
+    if args.write_baseline:
+        args.write_baseline.write_text(
+            json.dumps(survivor_counts(outcomes), indent=1) + "\n", encoding="utf-8"
+        )
+    if args.baseline:
+        allowed = json.loads(args.baseline.read_text(encoding="utf-8"))
+        problems = check_baseline(outcomes, allowed)
+        for problem in problems:
+            print(f"BASELINE: {problem}")
+        return 1 if problems else 0
     return 0
 
 

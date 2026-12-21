@@ -3,8 +3,9 @@ name: CI
 # Jobs run in parallel: lint and type checks on Linux, the test suite on
 # Linux and Windows (each test run spread over all cores with
 # pytest-xdist), the Numba kernel's coverage run, and a scripted smoke
-# test of the real Tk app on Linux and Windows. macOS is left out: GitHub's
-# macOS runner capacity caused long queue delays. Every step is defined
+# test of the real Tk app on Linux and Windows. macOS runs the tests and
+# the smoke test in macos.yml, apart, since its runners can queue for a
+# long time. Every step is defined
 # once, in tools/ci.py; each job runs one of its stages, and
 # `python tools/ci.py` runs the same stages locally, in sequence.
 

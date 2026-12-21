@@ -13,6 +13,8 @@ only from unassisted games, so they always mean unaided play:
   unassisted game (a loss, an abandoned game or a win with a flag) ends
   the run. The longest run is the record; the current run is shown
   beside it.
+- *Pace*: recent win times over the times expected from the wins
+  before them (``game.expected``); under 100% is faster.
 
 Pruned records keep their summary, so they count fully. A win whose
 summary is unknown (no clicks recorded) counts as played and won, sets
@@ -27,6 +29,7 @@ from typing import Final
 
 from generator import Level
 
+from .expected import Pace
 from .history import GameRecord, ModeKind, Outcome
 from .skills import mode_label
 
@@ -38,6 +41,7 @@ RECORD_COLUMNS: Final = (
     "Best efficiency",
     "No-flag wins (best/now)",
     "Misclicks",
+    "Pace",
 )
 
 
@@ -54,6 +58,7 @@ class ModeRecords:
     flagless_run: int = 0
     best_flagless_run: int = 0
     misclicks: int = 0
+    pace: Pace = field(default_factory=Pace)
 
     def add(self, record: GameRecord) -> tuple[str, ...]:
         """Count one unassisted game.
@@ -74,6 +79,7 @@ class ModeRecords:
             self.misclicks += record.misclick
             return ()
         self.won += 1
+        self.pace.add(summary, record.seconds)
         if self.best_time is None or record.seconds < self.best_time:
             self.best_time = record.seconds
         beaten: list[str] = []
@@ -109,6 +115,7 @@ class ModeRecords:
         time = self.best_time
         clicks = self.fewest_clicks
         ratio = self.best_efficiency
+        pace = self.pace.pace
         return (
             self.label,
             f"{self.won}/{self.played}",
@@ -117,6 +124,7 @@ class ModeRecords:
             "-" if ratio is None else f"{ratio:.0%}",
             f"{self.best_flagless_run}/{self.flagless_run}",
             str(self.misclicks),
+            "-" if pace is None else f"{pace:.0%}",
         )
 
 
@@ -143,6 +151,8 @@ class RecordBook:
 
     loader: Callable[[], Iterable[GameRecord]]
     _modes: dict[str, ModeRecords] | None = field(default=None, init=False)
+    # The expected time of the game added last, when it was a win that had one.
+    last_expected: float | None = field(default=None, init=False)
 
     def get(self, key: str) -> ModeRecords | None:
         """Return a mode's records.
@@ -169,7 +179,13 @@ class RecordBook:
             assisted game.
         """
         modes = self._load(record.id)
-        return () if record.assisted else _count(modes, record)
+        self.last_expected = None
+        if record.assisted:
+            return ()
+        beaten = _count(modes, record)
+        if record.outcome is Outcome.WON:
+            self.last_expected = modes[record.mode.key].pace.last_expected
+        return beaten
 
     def rows(self) -> list[tuple[str, ...]]:
         """Format every mode's records for the Statistics table.

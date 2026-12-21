@@ -89,6 +89,8 @@ class Game:
         self._complete = True
         # The editor's board this game plays, if it is a custom game.
         self._custom: VerifiedBoard | None = None
+        # The cell a game from a board code must start from.
+        self._start: int | None = None
 
     @classmethod
     def for_level(
@@ -136,6 +138,30 @@ class Game:
             return generator.generate(request)
 
         return cls(preset.width, preset.height, preset.mines, factory)
+
+    @classmethod
+    def for_request(
+        cls, request: GenerationRequest, generator: Generator | None = None
+    ) -> Game:
+        """Create a game of one generated board, such as a board code's.
+
+        It starts only at the request's first click.
+
+        Args:
+            request: The board's request, seed and first click included.
+            generator: Generator to use; a sequential one if omitted.
+
+        Returns:
+            New game.
+        """
+        generator = generator or Generator()
+
+        def factory(_click: int) -> GeneratedBoard:
+            return generator.generate(request)
+
+        game = cls(request.width, request.height, request.mines, factory)
+        game._start = request.first_click
+        return game
 
     @classmethod
     def for_custom(cls, verified: VerifiedBoard) -> Game:
@@ -240,12 +266,14 @@ class Game:
         """Return the cell the game must start from, before it starts.
 
         Returns:
-            A custom board's first click while the game is ready; None
-            otherwise, when any cell may be opened.
+            A custom board's first click, or a board code's, while the
+            game is ready; None otherwise, when any cell may be opened.
         """
-        if self._custom is None or self._status is not GameStatus.READY:
+        if self._status is not GameStatus.READY:
             return None
-        return self._custom.board.first_click
+        if self._custom is not None:
+            return self._custom.board.first_click
+        return self._start
 
     @property
     def grid(self) -> Grid:

@@ -52,6 +52,7 @@ python main.py
 | Board editor: choose the size, place mines and choose the first click. As you edit it checks whether the board is no-guess and names the highest rule it needs; if it is not, the cells where the solver stops are outlined and the cells it never reaches are shaded. Proof… lists the solver's steps (choosing one outlines it), Save keeps the board in `boards.json` next to `stats.json`, and Play saves it and plays it as a custom game. A custom game starts at its first click (outlined green) and is recorded as its own mode, with its own bests and charts, outside the main statistics | Game > Board editor…: left click places or removes a mine, right click (or Ctrl-click) chooses the first click |
 | Misclick check: a losing click near a cell's edge, next to a cell the open numbers prove safe, or within 0.15 s of your previous move, asks whether it was a misclick. The loss counts either way; a misclick is kept with the game, its losing move is not judged as a missed deduction (skill report, ratings, Find the move), and Statistics counts misclicks per mode. Not an assist | Automatic, after the losing click |
 | Undo the losing move, to practice (after a loss) | The Undo button at the top, or Cmd+Z / Ctrl+Z. The loss still counts; nothing more from that game is recorded |
+| Board codes: a short text naming the board (`MS5-…`) to copy and share; pasting one plays the same board from its first click (outlined). A level's code is 24 characters; a board from the editor carries its name and every mine. A board chosen by code counts as assisted, like an opened save; an editor board's code is saved among your boards and played as a custom game | Game > Board code… |
 | Save / open a game (`.ms5.json`) | Cmd+S / Cmd+O on macOS, Ctrl+S / Ctrl+O elsewhere |
 | Pause (the board is hidden and the clock stops; not an assist) | F3 or the Pause key, the status bar's Pause button, or Game > Pause; click the board or press the key again to resume. Preferences > Pause can also pause when the window loses focus or is minimized |
 | Autosave (after each move, on pause and on quit, to `autosave.json` next to `stats.json`) | Automatic. The next start offers to resume the game; declining records it as abandoned. Levels, drills, rungs and custom boards are all saved |
@@ -79,7 +80,8 @@ python main.py
 | What you found, missed and how fast, per deduction rule, since the app started | Game > Sitting summary… (also shown once when you quit) |
 | Win rate, times, streaks, missed deductions per rule and split times over time, per mode and range | Game > Charts… |
 | This week: a plan built each Monday from your two lowest skill ratings and the puzzles due for review: win two drills of each rule, pass its lesson (or solve three more of its puzzles), review what came due, and a level goal (three wins at the hardest level you have won, or one win a level up once you have won half of at least ten recent games there). Progress follows your games and puzzles; each task has a button that starts it | Training > This week… |
-| Records per mode beyond time: fewest clicks, best efficiency and the longest run of wins without flags (with the run you are on). Beating a record is told in the panel | Game > Statistics… |
+| Records per mode beyond time: fewest clicks, best efficiency and the longest run of wins without flags (with the run you are on), and your pace. Beating a record is told in the panel | Game > Statistics… |
+| Expected time: after 10 unassisted wins in a mode, each win is told how long the board should have taken you ("expected 96.0 s, 12% faster"), from a fit of your earlier wins' times against their boards (minimum clicks, proof steps per tier and the proof's depth). Pace in the Records table is your last 20 wins' times over their expected times; under 100% is faster than your history predicts | Automatic, in the win notice and Game > Statistics… |
 | No chording: level games refuse chords and are recorded as their own mode (such as "Beginner, no chording"), with their own bests, charts and records, outside the main statistics. Drills, the ladder and custom boards are not affected | Game > No chording (starts a game at the current level) |
 | Skill ratings: a rating per deduction rule that rises and falls with how many of its deductions you find, games that needed the rule more counting more (1500 is half found, about 1900 is nine in ten). Rating chart… plots them over your games | Game > Statistics… |
 | Lessons: one per deduction rule, from Zero to Global. Each has a short text, its patterns from the library (1-1, 1-2, 1-2-1, 1-2-2-1, wall and corner cases and others; work each out, then Show answer), puzzles from fresh boards (find every cell the lesson's rules prove; the Full lesson asks for the mines), and the rule's drill to finish. Five different puzzles solved pass a lesson | Training > Lessons… |
@@ -93,18 +95,37 @@ python main.py
 
 The keys above are the defaults; Preferences changes them.
 
+If something goes wrong, the error is written to `crash.log` next to
+`stats.json`; the app says so the first time in a run.
+
 On Windows the menu bar and title bars are dark to match the board;
 macOS and Linux use the native menus.
+
+## Command line
+
+The same boards without the window. `ms5` is installed with the
+project; `python -m cli` and `python main.py` take the same commands.
+
+```bash
+ms5 generate expert --seed 42 --click 1,1   # a level's board and its code
+ms5 show MS5-0400-0018-33SN-EB03-TGXD-0WC3  # the board a code names
+ms5 proof MS5-0400-0018-33SN-EB03-TGXD-0WC3 # its proof, step by step
+ms5 verify game.ms5.json                    # check a save's or a code's proof
+```
+
+Each command takes `--json` (except `verify`, which exits 1 when the
+check fails). Cells are named by 1-based column and row, as in the app.
 
 ## Download / build
 
 Changes per version are in [CHANGELOG.md](CHANGELOG.md).
 
-Tagged versions (`v*`) publish a standalone Windows app on the
-repository's Releases page: a zip with `Minesweeper.exe`, which needs no
-Python install. It is not code-signed, so Windows SmartScreen may warn.
-For macOS, build `Minesweeper.app` yourself (below); it is ad-hoc signed,
-so right-click it and choose **Open** the first time. The first launch
+Tagged versions (`v*`) publish standalone apps on the repository's
+Releases page, which need no Python install: a Windows zip with
+`Minesweeper.exe` and a macOS zip with `Minesweeper.app` (Apple Silicon).
+Neither is signed with a developer certificate: Windows SmartScreen may
+warn, and the macOS app is ad-hoc signed, so right-click it and choose
+**Open** the first time. The first launch
 takes a few seconds longer while the solver kernels compile; later
 launches reuse the cache.
 
@@ -172,6 +193,7 @@ python tools/benchmark.py --seeds 100 --out docs/benchmarks.md
 | `game/` | Pure game rules, hints, auto-solver, save/load |
 | `ui/` | Tkinter front end |
 | `analytics/` | Benchmarks |
+| `cli/` | Command-line tool |
 | `tools/` | CI runner, docstring audit, benchmark script |
 
 Design, roadmap and status: [overall_plan.md](overall_plan.md).

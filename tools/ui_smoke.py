@@ -2611,8 +2611,82 @@ def build_steps(smoke: Smoke) -> None:
             and app.session.stats.mode.key == "level:beginner",
         )
 
+    coded: list[object] = []
+
+    def code_window() -> None:
+        # The board code window copies this board's code and plays it.
+        before = app.game.generated
+        assert before is not None
+        window = app.show_code()
+        code = window.code.get()
+        window.copy()
+        smoke.check(
+            "the board code window shows and copies the board's code",
+            code.startswith("MS5-") and app.root.clipboard_get() == code,
+            code,
+        )
+        window.pasted.set("MS5-ZZZZ")
+        window.play()
+        smoke.check(
+            "a mistyped code is refused and the window stays",
+            bool(window.window.winfo_exists()) and "mistyped" in smoke.panel(),
+            smoke.panel(),
+        )
+        window.pasted.set(code)
+        window.play()
+        start = app.game.start_cell
+        smoke.check(
+            "playing the code starts the same board at its first click",
+            not window.window.winfo_exists()
+            and start == before.request.first_click
+            and app.session.stats.assisted,
+            start,
+        )
+        coded.append(before)
+        assert start is not None
+        smoke.started = time.perf_counter()
+        smoke.click(start)
+
+    def code_played() -> None:
+        played = app.game.generated
+        before = coded[0]
+        smoke.check(
+            "the code's game has the coded board",
+            played is not None
+            and before is not None
+            and played.board == getattr(before, "board", None),
+        )
+
+    errors: list[str] = []
+
+    def crash_raise() -> None:
+        # An error in a Tk callback goes to the crash log and one dialog.
+        app.show_error = lambda title, text: errors.append(text)
+
+        def fail() -> None:
+            raise RuntimeError("smoke crash")
+
+        app.root.after(0, fail)
+        app.root.after(0, fail)
+
+    def crash_logged() -> None:
+        log = smoke.workdir / "crash.log"
+        text = log.read_text(encoding="utf-8") if log.exists() else ""
+        smoke.check(
+            "a callback error is written to crash.log",
+            text.count("RuntimeError: smoke crash") == 2,
+            text[-200:],
+        )
+        smoke.check(
+            "the player is told once, with the log's path",
+            len(errors) == 1 and str(log) in errors[0],
+            errors,
+        )
+
     smoke.steps = [
         workers,
+        crash_raise,
+        crash_logged,
         menus,
         scaling,
         save_before_start,
@@ -2676,6 +2750,10 @@ def build_steps(smoke: Smoke) -> None:
         first_click(Level.BEGINNER),
         generated(Level.BEGINNER),
         no_chord_played,
+        first_click(Level.BEGINNER),
+        generated(Level.BEGINNER),
+        code_window,
+        code_played,
     ]
 
 
