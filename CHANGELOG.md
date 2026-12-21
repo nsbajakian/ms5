@@ -2,7 +2,7 @@
 
 The version is set in `game/version.py`.
 
-## Unreleased
+## 0.4.0 (2026-12-21)
 
 - Hex boards: Game > Hex boards plays every level on hexagons, with
   six neighbors per cell and hex levels of their own (Intermediate 1–2
