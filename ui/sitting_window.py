@@ -40,7 +40,15 @@ class SittingWindow:
         """
         self._sitting = sitting
         self._on_close = on_close
-        self.window = widgets.window(root, theme, "This sitting", on_close=self.close)
+        # Shown at quit, it is a window of its own, so it still shows
+        # when the main window is minimized.
+        self.window = widgets.window(
+            root,
+            theme,
+            "This sitting",
+            on_close=self.close,
+            transient=on_close is None,
+        )
         self.text = tk.StringVar(self.window, value=sitting.text())
         body = widgets.section(self.window, theme, first=True)
         widgets.body_text(body, theme, textvariable=self.text, wrap=0)
