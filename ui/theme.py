@@ -56,7 +56,7 @@ PREMISE: Final = "#C2B45E"  # yellow: what a deduction talks about
 # The one louder color, for mistakes the flag check found: orange, so
 # it is not confused with a mine highlight (red) or a flag (tan).
 WARNING: Final = "#E57A3C"
-NEUTRAL: Final = "#8C929A"  # gray: cursor, pending moves, selection rings
+NEUTRAL: Final = "#8C929A"  # gray: cursor, pending moves, simple steps
 # Two more chart series, chosen to stay apart from the four accents.
 VIOLET: Final = "#A47AB0"
 SILVER: Final = "#A8ACB2"
