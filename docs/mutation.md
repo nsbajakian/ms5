@@ -179,7 +179,7 @@ Test gaps, now killed:
 | Mutant | What was untested | Now tested by |
 |---|---|---|
 | `replay.py:404`, unary minus removed | A loss is judged by the last move, not the second; the tests had only two moves. | `test_click_summary_compares_with_the_minimum` (a flag before the losing click) |
-| `stats.py:210`, `False` → `True` | An assisted win never sets a best. | `test_an_assisted_game_never_sets_a_best` |
+| `stats.py:210`, `False` → `True` | Only a timed win sets a best; a loss, an abandoned game or a win without a time does not. | `test_only_a_timed_win_sets_a_best` |
 | `stats.py:260`, `raise` → `pass` | The wrong-version test data had no `stamp`, so it failed with a `KeyError` anyway. | `test_only_the_current_version_loads` |
 | `stats.py:371`, `False` → `True` | A new recorder has recorded nothing (`recorded`, read by the session, is newer than the earlier triage). | `test_new_statistics_start_at_zero` |
 | `difficulty.py:80`, `True` → `False` | A short list of counts is refused, not truncated (`zip(strict=True)`). | `test_difficulty_maxima` |

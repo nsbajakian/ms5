@@ -4,8 +4,8 @@
  "solver/enumeration.py": 2,
  "solver/probability.py": 3,
  "proof/checker.py": 2,
- "game/replay.py": 5,
- "game/stats.py": 7,
+ "game/replay.py": 4,
+ "game/stats.py": 4,
  "game/save.py": 1,
- "generator/difficulty.py": 1
+ "generator/difficulty.py": 0
 }

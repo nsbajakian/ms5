@@ -263,11 +263,16 @@ def test_new_statistics_start_at_zero(tmp_path: Path) -> None:
     assert not StatsRecorder(tmp_path / "stats.json").recorded
 
 
-def test_an_assisted_game_never_sets_a_best() -> None:
+def test_only_a_timed_win_sets_a_best() -> None:
     stats = Stats()
-    recorded = stats.record(BEGINNER, Outcome.WON, 1.0, assisted=True)
-    assert recorded.assisted and not recorded.new_best
+    for outcome, seconds in (
+        (Outcome.LOST, None),
+        (Outcome.ABANDONED, None),
+        (Outcome.WON, None),
+    ):
+        assert not stats.record(BEGINNER, outcome, seconds, assisted=False).new_best
     assert stats.level(BEGINNER).best_time is None
+    assert stats.record(BEGINNER, Outcome.WON, 9.0, assisted=False).new_best
 
 
 def test_the_last_ten_times_are_kept() -> None:
