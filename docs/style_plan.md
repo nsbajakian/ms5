@@ -138,7 +138,25 @@ about 30 tool calls, medium about 30 to 80.
   (`menus.color_native_menu`). The audit reports nothing for these
   five files (216 findings in 15 files remain). Smoke test: the dark
   menu checks use `ttk.Button` and `instate`.
-- Next: Phase 3, the small windows.
+- **Phase 3 done** (2026-12-21). Proof, This sitting, Skill ratings,
+  This week, Why not?, Preferences and Statistics open through
+  `widgets.window`, lay out their content in `widgets.section`s and end
+  with `widgets.button_row` (Close last). New helpers: `widgets.frame`
+  (a plain frame on the background), `widgets.table` (header row in the
+  caption color, first column left-aligned, the rest right-aligned, so
+  numbers line up in a grid; used by the three Statistics tables) and
+  `widgets.list_box` (the proof list, in `ms5.mono` because its columns
+  are padded with spaces). Option menus are `widgets.Choice`: the
+  rating range, and the goal's kind and level (by display name).
+  Preferences' key buttons use the compact style, so the window is
+  shorter than before (919 against 985 pixels under Xvfb). It binds
+  Escape itself: cancel a capture, otherwise close. The audit reports
+  nothing for these seven files (116 findings in 8 files remain).
+  Smoke test: the Statistics buttons are `ttk.Button`, the goal's
+  target box is found as exactly `ttk.Entry` (a combo box is one too),
+  the rating range is set with `Choice.set`, and a new check sends a
+  real Escape to Preferences while a key is being captured.
+- Next: Phase 4, the large windows.
 
 ## Notes for the later phases
 - Named fonts are created through Tcl (`font create`): a
@@ -150,6 +168,11 @@ about 30 tool calls, medium about 30 to 80.
 - A ttk button gets its width from the style's `width` (clam's
   default is a minimum of about 11 characters); styles for buttons
   that should fit their text set `width=0`.
+- A `tk.Listbox` with `exportselection=False` does not get a
+  generated `<<ListboxSelect>>` here (the smoke test generates one), so
+  `widgets.list_box` keeps the default.
+- A `section` frame lays out its heading with `pack`; put a grid in a
+  `widgets.frame` inside it.
 - The status bar's buttons are only checked on Linux; on macOS look at
   whether Restart and Undo, stacked, still fit beside two lines of
   status text.

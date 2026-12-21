@@ -15,10 +15,10 @@ from typing import Final
 from game import Chart, GameRecord
 from game.charts import RANGES, rating_chart
 
+from . import widgets
 from .chart_canvas import ChartCanvas
-from .darkmode import enable_dark_title_bar
 from .scaling import dpi_factor
-from .theme import Theme
+from .theme import PAD, Theme
 
 CHART_HEIGHT: Final = 400
 
@@ -41,32 +41,27 @@ class RatingWindow:
                 on each refresh.
         """
         self._records = records
-        self.window = tk.Toplevel(root)
-        self.window.title("Skill ratings")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        self.range_labels = [label for label, _ in RANGES]
-        self.range_var = tk.StringVar(master=self.window, value=self.range_labels[0])
-        bar = tk.Frame(self.window, bg=theme.background)
-        bar.pack(fill="x", padx=8, pady=8)
-        tk.OptionMenu(
-            bar,
-            self.range_var,
-            *self.range_labels,
-            command=lambda _value: self.refresh(),
-        ).pack(side="left")
-        self.chart = ChartCanvas(self.window, theme, dpi_factor(root), CHART_HEIGHT)
+        self.window = widgets.window(
+            root, theme, "Skill ratings", on_close=self.close, resizable=True
+        )
+        bar = widgets.section(self.window, theme, first=True)
+        self.range = widgets.Choice(
+            bar, RANGES, RANGES[0][1], lambda _limit: self.refresh()
+        )
+        self.range.widget.pack(side="left")
+        widgets.button_row(self.window, theme, close=self.close)
+        body = widgets.section(self.window, theme)
+        body.pack_configure(fill="both", expand=True, pady=(PAD, 0))
+        self.chart = ChartCanvas(body, theme, dpi_factor(root), CHART_HEIGHT)
         self.canvas = self.chart.canvas
-        self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda _event: self.draw())
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self._chart: Chart = rating_chart([])
         self.refresh()
 
     def refresh(self) -> None:
         """Work the chart out again from the history, then draw."""
-        limit = dict(RANGES)[self.range_var.get()]
-        self._chart = rating_chart(self._records(), limit)
+        self._chart = rating_chart(self._records(), self.range.get())
         self.draw()
 
     def draw(self) -> None:

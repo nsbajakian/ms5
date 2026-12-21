@@ -11,11 +11,12 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable
 from functools import partial
+from tkinter import ttk
 
 from game.weekly import Task, WeekPlan
 
-from .darkmode import enable_dark_title_bar
-from .theme import Theme
+from . import widgets
+from .theme import GAP, PAD, SECTION, Theme
 
 
 class WeekWindow:
@@ -39,39 +40,29 @@ class WeekWindow:
         self.theme = theme
         self._plan = plan
         self._start = start
-        self.window = tk.Toplevel(root)
-        self.window.title("This week")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
+        self.window = widgets.window(root, theme, "This week", on_close=self.close)
         self.heading = tk.StringVar(master=self.window)
         self.focus = tk.StringVar(master=self.window)
         self.summary = tk.StringVar(master=self.window)
-        self._label(self.window, self.heading, ("TkDefaultFont", 12, "bold"))
-        self._label(self.window, self.focus)
-        self.table = tk.Frame(self.window, bg=theme.background)
-        self.table.pack(fill="x", padx=8, pady=4)
-        self._label(self.window, self.summary)
-        self.rows: list[tuple[tk.Label, tk.Label, tk.Button]] = []
+        top = widgets.section(self.window, theme, first=True)
+        title = widgets.heading(top, theme, "")
+        title.configure(textvariable=self.heading)
+        title.pack(fill="x", pady=(0, PAD))
+        widgets.body_text(top, theme, textvariable=self.focus)
+        tasks = widgets.section(self.window, theme, "Tasks")
+        self.table = widgets.frame(tasks, theme)
+        self.table.pack(fill="x")
+        widgets.body_text(
+            widgets.section(self.window, theme),
+            theme,
+            textvariable=self.summary,
+            secondary=True,
+        )
+        widgets.button_row(self.window, theme, close=self.close)
+        self.rows: list[tuple[tk.Label, tk.Label, ttk.Button]] = []
         self.plan = plan()
         self.window.bind("<FocusIn>", self._focused)
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.draw()
-
-    def _label(
-        self,
-        parent: tk.Misc,
-        variable: tk.StringVar,
-        font: tuple[str, int, str] | tuple[str, int] = ("TkDefaultFont", 10),
-    ) -> None:
-        tk.Label(
-            parent,
-            textvariable=variable,
-            justify="left",
-            anchor="w",
-            font=font,
-            bg=self.theme.background,
-            fg=self.theme.text,
-        ).pack(fill="x", padx=8, pady=4)
 
     def _focused(self, event: tk.Event[tk.Misc]) -> None:
         # The binding also fires for the window's widgets; once is enough.
@@ -100,18 +91,17 @@ class WeekWindow:
             progress.configure(text=task.progress)
             button.configure(text=task.action, command=partial(self._start, task))
 
-    def _row(self, row: int) -> tuple[tk.Label, tk.Label, tk.Button]:
-        labels = []
-        for column in range(2):
-            label = tk.Label(self.table, bg=self.theme.background, fg=self.theme.text)
-            label.grid(row=row, column=column, padx=6, pady=2, sticky="w")
-            labels.append(label)
-        button = tk.Button(self.table)
-        button.grid(row=row, column=2, padx=6, pady=2, sticky="w")
-        return labels[0], labels[1], button
+    def _row(self, row: int) -> tuple[tk.Label, tk.Label, ttk.Button]:
+        text = widgets.label(self.table, self.theme)
+        text.grid(row=row, column=0, sticky="w", pady=(0, GAP))
+        progress = widgets.label(self.table, self.theme, secondary=True)
+        progress.grid(row=row, column=1, sticky="e", padx=(SECTION, 0), pady=(0, GAP))
+        button = widgets.button(self.table, "", lambda: None)
+        button.grid(row=row, column=2, sticky="ew", padx=(SECTION, 0), pady=(0, GAP))
+        return text, progress, button
 
     @property
-    def buttons(self) -> list[tk.Button]:
+    def buttons(self) -> list[ttk.Button]:
         """Return the tasks' buttons, in order.
 
         Returns:

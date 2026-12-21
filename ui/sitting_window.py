@@ -13,7 +13,7 @@ from typing import Final
 
 from game import Sitting
 
-from .darkmode import enable_dark_title_bar
+from . import widgets
 from .theme import Theme
 
 REFRESH_MS: Final = 500
@@ -40,24 +40,24 @@ class SittingWindow:
         """
         self._sitting = sitting
         self._on_close = on_close
-        self.window = tk.Toplevel(root)
-        self.window.title("This sitting")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        self.text = tk.StringVar(value=sitting.text())
-        tk.Label(
+        # Shown at quit, it is a window of its own, so it still shows
+        # when the main window is minimized.
+        self.window = widgets.window(
+            root,
+            theme,
+            "This sitting",
+            on_close=self.close,
+            transient=on_close is None,
+        )
+        self.text = tk.StringVar(self.window, value=sitting.text())
+        body = widgets.section(self.window, theme, first=True)
+        widgets.body_text(body, theme, textvariable=self.text, wrap=0)
+        (self.button,) = widgets.button_row(
             self.window,
-            textvariable=self.text,
-            justify="left",
-            anchor="w",
-            bg=theme.background,
-            fg=theme.text,
-            font=("TkDefaultFont", 12),
-        ).pack(padx=12, pady=(12, 4), anchor="w")
-        label = "Close" if on_close is None else "Quit"
-        self.button = tk.Button(self.window, text=label, command=self.close)
-        self.button.pack(pady=(4, 12))
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
+            theme,
+            close=self.close,
+            close_text=widgets.CLOSE if on_close is None else "Quit",
+        )
         self._after = self.window.after(REFRESH_MS, self._refresh)
 
     def _refresh(self) -> None:

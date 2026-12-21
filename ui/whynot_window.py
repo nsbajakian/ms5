@@ -17,13 +17,15 @@ from board import Board, Grid
 from game.whynot import WhyNot
 from solver import KnowledgeState
 
+from . import widgets
 from .board_view import BoardView
-from .darkmode import enable_dark_title_bar
-from .theme import HIGHLIGHT_PREMISE, Theme
+from .theme import GAP, HIGHLIGHT_PREMISE, PAD, Theme
 
 SCALE: Final = 0.7
 MIN_CELL: Final = 12
 MARK_TAG: Final = "asked"
+# Width in pixels at which the answer wraps.
+WRAP: Final = 520
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,21 +63,21 @@ class WhyNotWindow:
             cell_size: The main board's cell edge; the layouts are drawn
                 smaller.
         """
-        self.window = tk.Toplevel(root)
-        self.window.title(f"Why not {cell_name(state.grid, answer.cell)}?")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        tk.Label(
-            self.window,
-            text=answer.text(state),
-            justify="left",
-            anchor="w",
-            wraplength=520,
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=10, pady=(10, 6))
-        row = tk.Frame(self.window, bg=theme.background)
-        row.pack(padx=4)
+        self.window = widgets.window(
+            root,
+            theme,
+            f"Why not {cell_name(state.grid, answer.cell)}?",
+            on_close=self.close,
+        )
+        widgets.body_text(
+            widgets.section(self.window, theme, first=True),
+            theme,
+            answer.text(state),
+            wrap=WRAP,
+        )
+        widgets.button_row(self.window, theme, close=self.close)
+        row = widgets.section(self.window, theme)
+        row.pack_configure(fill="none", pady=(PAD, 0))
         size = max(MIN_CELL, round(cell_size * SCALE))
         self.views: list[BoardView] = []
         for caption, layout in (
@@ -84,9 +86,11 @@ class WhyNotWindow:
         ):
             if layout is None:
                 continue
-            frame = tk.Frame(row, bg=theme.background)
-            frame.pack(side="left", padx=4, anchor="n")
-            tk.Label(frame, text=caption, bg=theme.background, fg=theme.text).pack()
+            frame = widgets.frame(row, theme)
+            frame.pack(side="left", padx=GAP, anchor="n")
+            widgets.label(frame, theme, caption, secondary=True).pack(
+                anchor="w", pady=(0, GAP)
+            )
             view = BoardView(frame, theme, size)
             view.resize(state.grid)
             shown = LayoutBoard(state.grid, Board(state.grid, layout), state.revealed)
@@ -125,7 +129,6 @@ class WhyNotWindow:
                 tags=MARK_TAG,
             )
             self.views.append(view)
-        tk.Button(self.window, text="Close", command=self.close).pack(pady=(4, 10))
 
     def close(self) -> None:
         """Close the window."""

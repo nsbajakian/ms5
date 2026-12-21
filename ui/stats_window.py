@@ -5,7 +5,7 @@ from __future__ import annotations
 import tkinter as tk
 from collections.abc import Callable, Mapping, Sequence
 from functools import partial
-from tkinter import messagebox
+from tkinter import messagebox, ttk
 
 from game import (
     Goal,
@@ -22,8 +22,8 @@ from game.mode_records import RECORD_COLUMNS
 from game.rating import PAR, RATING_COLUMNS, Ratings
 from generator import Level
 
-from .darkmode import enable_dark_title_bar
-from .theme import Theme
+from . import widgets
+from .theme import GAP, PAD, Theme
 
 COLUMNS = (
     "Level",
@@ -64,11 +64,12 @@ RATING_NOTE = (
 )
 
 
-GOAL_KINDS = {
-    "Win streak": GoalKind.WIN_STREAK,
-    "Best time under (s)": GoalKind.BEST_TIME,
-    "Wins": GoalKind.WINS,
-}
+GOAL_KINDS = (
+    ("Win streak", GoalKind.WIN_STREAK),
+    ("Best time under (s)", GoalKind.BEST_TIME),
+    ("Wins", GoalKind.WINS),
+)
+LEVELS = tuple((level.value.title(), level) for level in Level)
 
 
 def _confirm(question: str) -> bool:
@@ -161,160 +162,9 @@ def open_stats_window(
     Returns:
         The new window.
     """
-    window = tk.Toplevel(root)
-    window.title("Statistics")
-    window.configure(bg=theme.background)
-    enable_dark_title_bar(window)
-    table = tk.Frame(window, bg=theme.background)
-    table.pack(padx=8, pady=8)
-    record_table = tk.Frame(window, bg=theme.background)
-    record_table.pack(padx=8, pady=(0, 4), anchor="w")
-    tk.Label(
-        window,
-        text=RECORDS_NOTE,
-        justify="left",
-        bg=theme.background,
-        fg=theme.text,
-        font=("TkDefaultFont", 10),
-    ).pack(padx=8, pady=(0, 8), anchor="w")
-    rating_table = tk.Frame(window, bg=theme.background)
-    rating_table.pack(padx=8, pady=(0, 4), anchor="w")
-    tk.Label(
-        window,
-        text=RATING_NOTE,
-        justify="left",
-        bg=theme.background,
-        fg=theme.text,
-        font=("TkDefaultFont", 10),
-    ).pack(padx=8, anchor="w")
-    if rating_chart is not None:
-        tk.Button(window, text="Rating chart…", command=rating_chart).pack(
-            padx=8, pady=(4, 0), anchor="w"
-        )
-
-    def fill_ratings() -> None:
-        for child in rating_table.winfo_children():
-            child.destroy()
-        tk.Label(
-            rating_table,
-            text="Skill ratings",
-            bg=theme.background,
-            fg=theme.text,
-            font=("TkDefaultFont", 11, "bold"),
-        ).grid(row=0, column=0, sticky="w")
-        for r, values in enumerate([RATING_COLUMNS, *ratings().rows()], start=1):
-            for c, value in enumerate(values):
-                tk.Label(
-                    rating_table,
-                    text=value,
-                    bg=theme.background,
-                    fg=theme.text,
-                    font=("TkDefaultFont", 11, "bold" if r == 1 else "normal"),
-                ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
-
-    def fill_records() -> None:
-        for child in record_table.winfo_children():
-            child.destroy()
-        tk.Label(
-            record_table,
-            text="Records",
-            bg=theme.background,
-            fg=theme.text,
-            font=("TkDefaultFont", 11, "bold"),
-        ).grid(row=0, column=0, sticky="w")
-        for r, values in enumerate([RECORD_COLUMNS, *records()], start=1):
-            for c, value in enumerate(values):
-                tk.Label(
-                    record_table,
-                    text=value,
-                    bg=theme.background,
-                    fg=theme.text,
-                    font=("TkDefaultFont", 11, "bold" if r == 1 else "normal"),
-                ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
-
-    def fill() -> None:
-        for child in table.winfo_children():
-            child.destroy()
-        fill_records()
-        fill_ratings()
-        held = bests()
-        means = efficiencies()
-        rows = [
-            COLUMNS,
-            *(
-                row_values(
-                    lv,
-                    stats.level(lv),
-                    held.get(Mode.of_level(lv).key),
-                    means.get(Mode.of_level(lv).key),
-                )
-                for lv in Level
-            ),
-        ]
-        for r, values in enumerate(rows):
-            for c, value in enumerate(values):
-                tk.Label(
-                    table,
-                    text=value,
-                    bg=theme.background,
-                    fg=theme.text,
-                    font=("TkDefaultFont", 11, "bold" if r == 0 else "normal"),
-                ).grid(row=r, column=c, padx=6, pady=2, sticky="e" if c else "w")
-
-    goal_frame = tk.Frame(window, bg=theme.background)
-    goal_frame.pack(padx=8, pady=(8, 0), fill="x")
-    message = tk.StringVar()
-    kind_var = tk.StringVar(value=next(iter(GOAL_KINDS)))
-    level_var = tk.StringVar(value=Level.BEGINNER.value)
-    target_var = tk.StringVar()
-
-    def fill_goals() -> None:
-        for child in goal_frame.winfo_children():
-            child.destroy()
-        tk.Label(
-            goal_frame,
-            text="Goals",
-            bg=theme.background,
-            fg=theme.text,
-            font=("TkDefaultFont", 11, "bold"),
-        ).grid(row=0, column=0, sticky="w")
-        for r, goal in enumerate(goals.goals, start=1):
-            result = progress(goal, stats)
-            tk.Label(
-                goal_frame,
-                text=f"{goal.text}: {result.text}",
-                bg=theme.background,
-                fg=theme.text,
-            ).grid(row=r, column=0, sticky="w", padx=6)
-            tk.Button(
-                goal_frame, text="Remove", command=partial(remove_goal, goal)
-            ).grid(row=r, column=1, padx=6)
-
-    def remove_goal(goal: Goal) -> None:
-        goals.remove(goal)
-        fill_goals()
-
-    def add_goal() -> None:
-        try:
-            goal = parse_goal(
-                GOAL_KINDS[kind_var.get()], Level(level_var.get()), target_var.get()
-            )
-            message.set("" if goals.add(goal) else "That goal is already set.")
-        except ValueError as error:
-            message.set(str(error))
-        except OSError as error:
-            message.set(f"Could not save the goal: {error}")
-        fill_goals()
-
-    adder = tk.Frame(window, bg=theme.background)
-    adder.pack(padx=8, pady=(4, 0), anchor="w")
-    tk.OptionMenu(adder, kind_var, *GOAL_KINDS).pack(side="left")
-    tk.OptionMenu(adder, level_var, *(lv.value for lv in Level)).pack(side="left")
-    tk.Entry(adder, textvariable=target_var, width=6).pack(side="left", padx=4)
-    tk.Button(adder, text="Add goal", command=add_goal).pack(side="left")
-    tk.Label(window, textvariable=message, bg=theme.background, fg=theme.text).pack(
-        padx=8, anchor="w"
-    )
+    window = widgets.window(root, theme, "Statistics")
+    message = tk.StringVar(window)
+    target_var = tk.StringVar(window)
 
     def reset() -> None:
         if confirm("Clear all statistics and best times? This cannot be undone."):
@@ -322,15 +172,91 @@ def open_stats_window(
             fill()
             fill_goals()
 
+    widgets.button_row(window, theme, [("Reset…", reset)], close=window.destroy)
+    levels = widgets.section(window, theme, first=True)
+    table = widgets.frame(levels, theme)
+    table.pack(anchor="w")
+    widgets.body_text(levels, theme, NOTE, secondary=True, wrap=0).pack_configure(
+        pady=(GAP, 0)
+    )
+    records_section = widgets.section(window, theme, "Records")
+    record_table = widgets.frame(records_section, theme)
+    record_table.pack(anchor="w")
+    widgets.body_text(
+        records_section, theme, RECORDS_NOTE, secondary=True, wrap=0
+    ).pack_configure(pady=(GAP, 0))
+    ratings_section = widgets.section(window, theme, "Skill ratings")
+    rating_table = widgets.frame(ratings_section, theme)
+    rating_table.pack(anchor="w")
+    widgets.body_text(
+        ratings_section, theme, RATING_NOTE, secondary=True, wrap=0
+    ).pack_configure(pady=(GAP, 0))
+    if rating_chart is not None:
+        widgets.button(ratings_section, "Rating chart…", rating_chart).pack(
+            anchor="w", pady=(GAP, 0)
+        )
+
+    def fill() -> None:
+        widgets.table(record_table, theme, [RECORD_COLUMNS, *records()])
+        widgets.table(rating_table, theme, [RATING_COLUMNS, *ratings().rows()])
+        held = bests()
+        means = efficiencies()
+        widgets.table(
+            table,
+            theme,
+            [
+                COLUMNS,
+                *(
+                    row_values(
+                        lv,
+                        stats.level(lv),
+                        held.get(Mode.of_level(lv).key),
+                        means.get(Mode.of_level(lv).key),
+                    )
+                    for lv in Level
+                ),
+            ],
+        )
+
+    goal_section = widgets.section(window, theme, "Goals")
+    goal_list = widgets.frame(goal_section, theme)
+    goal_list.pack(fill="x")
+
+    def fill_goals() -> None:
+        for child in goal_list.winfo_children():
+            child.destroy()
+        for r, goal in enumerate(goals.goals):
+            result = progress(goal, stats)
+            widgets.label(goal_list, theme, f"{goal.text}: {result.text}").grid(
+                row=r, column=0, sticky="w", pady=(0, GAP)
+            )
+            widgets.button(goal_list, "Remove", partial(remove_goal, goal)).grid(
+                row=r, column=1, sticky="w", padx=(PAD, 0), pady=(0, GAP)
+            )
+
+    def remove_goal(goal: Goal) -> None:
+        goals.remove(goal)
+        fill_goals()
+
+    def add_goal() -> None:
+        try:
+            goal = parse_goal(kind.get(), level.get(), target_var.get())
+            message.set("" if goals.add(goal) else "That goal is already set.")
+        except ValueError as error:
+            message.set(str(error))
+        except OSError as error:
+            message.set(f"Could not save the goal: {error}")
+        fill_goals()
+
+    adder = widgets.frame(goal_section, theme)
+    adder.pack(anchor="w")
+    kind = widgets.Choice(adder, GOAL_KINDS, GoalKind.WIN_STREAK)
+    kind.widget.pack(side="left")
+    level = widgets.Choice(adder, LEVELS, Level.BEGINNER)
+    level.widget.pack(side="left", padx=(GAP, 0))
+    ttk.Entry(adder, textvariable=target_var, width=6).pack(side="left", padx=GAP)
+    widgets.button(adder, "Add goal", add_goal).pack(side="left")
+    widgets.body_text(goal_section, theme, textvariable=message, secondary=True)
     fill()
     fill_goals()
-    tk.Label(
-        window,
-        text=NOTE,
-        justify="left",
-        bg=theme.background,
-        fg=theme.text,
-        font=("TkDefaultFont", 10),
-    ).pack(padx=8, anchor="w")
-    tk.Button(window, text="Reset…", command=reset).pack(pady=8)
     return window
