@@ -19,6 +19,10 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 - Coverage must stay at 100% statement and branch. `solver/fast.py` is
   measured separately with `NUMBA_DISABLE_JIT=1` (the `kernel` stage).
 - Google-style docstrings, enforced by `tools/audit_docstrings.py`.
+- UI styling lives only in `ui/theme.py`, `ui/style.py` and
+  `ui/widgets.py` (board fonts in `ui/scaling.py`): `tools/audit_style.py --strict` (in `lint`) fails on
+  a color literal, font tuple, classic Tk control or numeric padding
+  anywhere else in `ui/`. Add a token or helper there instead.
 - US English spelling everywhere: code, comments, docs, UI text and
   commit messages (neighbor, color, center, analyze, behavior, canceled).
   The one exception is the golden-test key `centre`, which stays until

@@ -36,6 +36,12 @@ The version is set in `game/version.py`.
   name. Probability training's slider is a dark slider with the
   estimate shown beside it, and Calibration… sits by Close. Lessons
   shows its titles as headings and its list in the proportional font.
+- The board and chart colors match the rest of the palette: hint
+  highlights, replay verdicts, the thinking-time heatmap, chart lines,
+  proof graph tiers and the mine-chance numbers use the same muted
+  blue, green, amber, red and yellow instead of bright ones. Flag check
+  warnings are orange, so they no longer look like a mine highlight.
+  The heatmap is darker, so the numbers on it stay readable.
 - Fixed the 0.3.0 known issue: the UI smoke test sends the right click
   as button 2 on macOS, so it passes there again.
 

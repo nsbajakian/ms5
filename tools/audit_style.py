@@ -20,7 +20,8 @@ Usage:
     python tools/audit_style.py [--strict]
 
 Without ``--strict`` it always exits 0 (report only); with it, it exits
-1 when anything is reported.
+1 when anything is reported. The CI ``lint`` stage runs it with
+``--strict``.
 """
 
 from __future__ import annotations

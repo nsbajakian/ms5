@@ -28,9 +28,9 @@ from generator import Level
 from . import widgets
 from .board_view import BoardView
 from .chart_canvas import ChartCanvas
-from .puzzle_window import PICK_COLOR, POLL_MS, PuzzleBoard
+from .puzzle_window import POLL_MS, PuzzleBoard
 from .scaling import dpi_factor
-from .theme import GAP, PAD, SECTION, Theme
+from .theme import GAP, PAD, PICK_COLOR, SECTION, Theme
 
 MARK_TAG: Final = "estimate"
 CHART_HEIGHT: Final = 420

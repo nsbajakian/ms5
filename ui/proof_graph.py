@@ -11,13 +11,10 @@ from board import Grid
 from solver import Proof
 
 from . import widgets
-from .theme import GAP, PAD, Theme
+from .theme import EDGE_COLOR, GAP, PAD, SELECTED_OUTLINE, TIER_COLORS, Theme
 
-TIER_COLORS = ("#7D8590", "#6CA6FF", "#E0C341", "#FF7A7A")
 TIER_NAMES = ("T0 single clue", "T1 two clues", "T2 region", "T3 mine count")
 RADIUS = 9
-EDGE_COLOR = "#4A505A"
-SELECTED_OUTLINE = "#8C929A"
 ZOOM_STEP = 1.2
 
 
