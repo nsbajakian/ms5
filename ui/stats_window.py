@@ -69,7 +69,6 @@ GOAL_KINDS = (
     ("Best time under (s)", GoalKind.BEST_TIME),
     ("Wins", GoalKind.WINS),
 )
-LEVELS = tuple((level.value.title(), level) for level in Level)
 
 
 def _confirm(question: str) -> bool:
@@ -252,7 +251,7 @@ def open_stats_window(
     adder.pack(anchor="w")
     kind = widgets.Choice(adder, GOAL_KINDS, GoalKind.WIN_STREAK)
     kind.widget.pack(side="left")
-    level = widgets.Choice(adder, LEVELS, Level.BEGINNER)
+    level = widgets.Choice(adder, widgets.LEVELS, Level.BEGINNER)
     level.widget.pack(side="left", padx=(GAP, 0))
     ttk.Entry(adder, textvariable=target_var, width=6).pack(side="left", padx=GAP)
     widgets.button(adder, "Add goal", add_goal).pack(side="left")

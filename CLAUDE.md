@@ -47,7 +47,8 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   something as done; report failures honestly.
 - Leave other sessions' branches and worktrees (`claude/*`) alone.
 - Say when it is a good time to /clear: after each phase merges and CI
-  passes, before starting the next one.
+  passes, before starting the next one. Always write the next
+  session's prompt before suggesting /clear.
 
 ## State (2026-12-18)
 

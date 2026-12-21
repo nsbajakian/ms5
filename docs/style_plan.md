@@ -175,8 +175,31 @@ about 30 tool calls, medium about 30 to 80.
   the editor's buttons and saved-boards choice use `instate`, Charts
   sets its range and mode through `Choice.set`, and a new check drags
   Replay's slider.
-- Next: Phase 4b, the puzzle windows, Lessons, Probability training
-  and Calibration.
+- **Phase 4b done** (2026-12-21). Find the move, Flash quiz, Review
+  and Lesson puzzles (`puzzle_window.py`), Lessons and Probability
+  training with Calibration open through `widgets.window` (not
+  transient), with a top row of controls in a first section, the board
+  and text in a second, and `widgets.button_row` (Close last;
+  Lessons' Puzzles… and drill button, and Probability training's
+  Calibration…, sit beside it). Levels are a `widgets.Choice` over the
+  new `widgets.LEVELS` (moved from `stats_window.py`). Probability
+  training's `tk.Scale` is a `widgets.Slider` (0 to 100) with a
+  readout label beside it, since a ttk scale shows no value;
+  `show_estimate` moves both without changing the estimate. New
+  helper options: `heading(textvariable=...)`, `Slider.enable` and
+  `list_box(fixed=False)` (the body font, for Lessons' list of names).
+  The audit now reports only the Phase 5 canvas colors, 8 in 3 files:
+  `proof_graph.py`'s `TIER_COLORS`, `EDGE_COLOR` and
+  `SELECTED_OUTLINE` (6), `replay_window.py`'s pending-move outline
+  `#8C929A` (1) and `puzzle_window.py`'s `PICK_COLOR` `#6CA6FF` (1,
+  also used by `probability_window.py`). Canvas colors drawn from
+  the theme and left for Phase 5: `HIGHLIGHT_SAFE`, `HIGHLIGHT_PREMISE`
+  and `HIGHLIGHT_MINE` (graded puzzle outlines), the probability
+  overlay's `risk_color`, and the calibration chart's series. Smoke
+  test: the slider and Done use `instate`, Lessons' Previous too, the
+  quiz's level is set through `Choice.set`, and a new check drags the
+  probability slider.
+- Next: Phase 5, canvas colors and enforcement.
 
 ## Notes for the later phases
 - Named fonts are created through Tcl (`font create`): a

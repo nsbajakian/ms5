@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import tkinter as tk
 from collections.abc import Callable, Iterable
-from typing import Final, Literal
+from typing import Final
 
 from game.estimation import (
     START_ESTIMATE,
@@ -25,15 +25,16 @@ from game.practice_log import Attempt
 from game.puzzles import Stage
 from generator import Level
 
+from . import widgets
 from .board_view import BoardView
 from .chart_canvas import ChartCanvas
-from .darkmode import enable_dark_title_bar
 from .puzzle_window import PICK_COLOR, POLL_MS, PuzzleBoard
 from .scaling import dpi_factor
-from .theme import Theme
+from .theme import GAP, PAD, SECTION, Theme
 
 MARK_TAG: Final = "estimate"
 CHART_HEIGHT: Final = 420
+ESTIMATE_LABEL: Final = "Your estimate of the mine chance:"
 
 
 class ProbabilityWindow:
@@ -63,70 +64,67 @@ class ProbabilityWindow:
         self._make = make
         self._attempts = attempts
         self.runner = make(level)
-        self.window = tk.Toplevel(root)
-        self.window.title("Probability training")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        self.level = tk.StringVar(master=self.window, value=level.value)
-        self._build_controls()
-        self.board_view = BoardView(self.window, theme, cell_size)
-        self.estimate = tk.IntVar(master=self.window, value=START_ESTIMATE)
-        self.slider = tk.Scale(
-            self.window,
-            from_=0,
-            to=100,
-            orient="horizontal",
-            resolution=1,
-            label="Your estimate of the mine chance (%)",
-            variable=self.estimate,
-            command=self._slid,
-            bg=theme.background,
-            fg=theme.text,
-            troughcolor=theme.hidden,
-            activebackground=theme.opened,
-            highlightthickness=0,
+        self.window = widgets.window(
+            root, theme, "Probability training", on_close=self.close, transient=False
         )
-        self.slider.pack(fill="x", padx=8)
-        self.text = tk.StringVar(master=self.window)
-        tk.Label(
+        self._build_controls(level)
+        widgets.button_row(
             self.window,
-            textvariable=self.text,
-            justify="left",
-            anchor="w",
-            wraplength=480,
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=8, pady=(0, 8))
+            theme,
+            [("Calibration…", self.show_calibration)],
+            close=self.close,
+        )
+        body = widgets.section(self.window, theme)
+        self.board_view = BoardView(body, theme, cell_size)
+        widgets.body_text(body, theme, ESTIMATE_LABEL, secondary=True)
+        row = widgets.frame(body, theme)
+        row.pack(fill="x", pady=(0, PAD))
+        self.slider = widgets.Slider(row, 100, self._slid)
+        self.slider.widget.pack(side="left", fill="x", expand=True)
+        self.shown_estimate = tk.StringVar(master=self.window)
+        shown = widgets.label(row, theme, textvariable=self.shown_estimate)
+        shown.configure(width=5, anchor="e")
+        shown.pack(side="left", padx=(PAD, 0))
+        self.show_estimate(START_ESTIMATE)
+        self.text = tk.StringVar(master=self.window)
+        widgets.body_text(body, theme, textvariable=self.text)
         self.window.bind("<Return>", lambda _event: self.done())
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self._shown: PuzzleBoard | None = None
         self.calibration: CalibrationWindow | None = None
         self.runner.next()
         self.draw()
         self._after = self.window.after(POLL_MS, self._poll)
 
-    def _build_controls(self) -> None:
-        bar = tk.Frame(self.window, bg=self.theme.background)
-        bar.pack(fill="x", padx=8, pady=8)
-        self.next_button = tk.Button(bar, text="Next", command=self.next)
-        self.next_button.pack(side="left")
-        self.done_button = tk.Button(bar, text="Done", command=self.done)
-        self.done_button.pack(side="left", padx=(6, 0))
-        values = [level.value for level in Level]
-        menu = tk.OptionMenu(bar, self.level, *values, command=self._relevel)
-        menu.pack(side="left", padx=(12, 0))
-        tk.Button(bar, text="Calibration…", command=self.show_calibration).pack(
-            side="right"
+    def _build_controls(self, level: Level) -> None:
+        bar = widgets.frame(
+            widgets.section(self.window, self.theme, first=True), self.theme
         )
+        bar.pack(fill="x")
+        self.next_button = widgets.button(bar, "Next", self.next)
+        self.next_button.pack(side="left")
+        self.done_button = widgets.button(bar, "Done", self.done)
+        self.done_button.pack(side="left", padx=(GAP, 0))
+        self.level = widgets.Choice(bar, widgets.LEVELS, level, self._relevel)
+        self.level.widget.pack(side="left", padx=(SECTION, 0))
 
-    def _relevel(self, value: object) -> None:
+    def _relevel(self, level: Level) -> None:
         self.runner.close()
-        self.runner = self._make(Level(str(value)))
+        self.runner = self._make(level)
         self.runner.next()
         self.draw()
 
-    def _slid(self, value: str) -> None:
-        self.runner.set_estimate(int(float(value)))
+    def show_estimate(self, value: int) -> None:
+        """Move the slider and its readout without changing the estimate.
+
+        Args:
+            value: The estimate in percent.
+        """
+        self.slider.set(value)
+        self.shown_estimate.set(f"{value} %")
+
+    def _slid(self, value: int) -> None:
+        self.shown_estimate.set(f"{value} %")
+        self.runner.set_estimate(value)
 
     def next(self) -> None:
         """Deal the next puzzle."""
@@ -135,7 +133,7 @@ class ProbabilityWindow:
 
     def done(self) -> None:
         """Grade the estimate the slider shows."""
-        self.runner.set_estimate(self.estimate.get())
+        self.runner.set_estimate(self.slider.get())
         if self.runner.finish() is not None:
             self.draw()
             if self.calibration is not None and self.calibration.is_open():
@@ -155,7 +153,7 @@ class ProbabilityWindow:
 
     def _poll(self) -> None:
         if self.runner.poll():
-            self.estimate.set(self.runner.estimate)
+            self.show_estimate(self.runner.estimate)
             self.draw()
         self._after = self.window.after(POLL_MS, self._poll)
 
@@ -164,9 +162,8 @@ class ProbabilityWindow:
         runner = self.runner
         self.text.set(runner.text())
         showing = runner.stage is Stage.SHOWING
-        state: Literal["normal", "disabled"] = "normal" if showing else "disabled"
-        self.done_button.configure(state=state)
-        self.slider.configure(state=state)
+        self.done_button.state(["!disabled"] if showing else ["disabled"])
+        self.slider.enable(showing)
         canvas = self.board_view.canvas
         canvas.delete(MARK_TAG)
         puzzle = runner.puzzle
@@ -217,23 +214,24 @@ class CalibrationWindow:
             attempts: Reads the practice log; called on each refresh.
         """
         self._attempts = attempts
-        self.window = tk.Toplevel(root)
-        self.window.title("Calibration")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
+        self.window = widgets.window(
+            root,
+            theme,
+            "Calibration",
+            on_close=self.close,
+            resizable=True,
+            transient=False,
+        )
+        widgets.button_row(self.window, theme, close=self.close)
+        top = widgets.section(self.window, theme, first=True)
         self.summary = tk.StringVar(master=self.window)
-        tk.Label(
-            self.window,
-            textvariable=self.summary,
-            anchor="w",
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=8, pady=8)
-        self.chart = ChartCanvas(self.window, theme, dpi_factor(root), CHART_HEIGHT)
+        widgets.body_text(top, theme, textvariable=self.summary)
+        body = widgets.section(self.window, theme)
+        body.pack_configure(fill="both", expand=True, pady=(PAD, 0))
+        self.chart = ChartCanvas(body, theme, dpi_factor(root), CHART_HEIGHT)
         self.canvas = self.chart.canvas
-        self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.canvas.pack(fill="both", expand=True)
         self.canvas.bind("<Configure>", lambda _event: self.draw())
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
         self._chart = calibration_chart([])
         self.refresh()
 

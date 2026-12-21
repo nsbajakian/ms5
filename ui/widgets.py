@@ -17,6 +17,8 @@ from collections.abc import Callable, Sequence
 from tkinter import ttk
 from typing import Final
 
+from generator import Level
+
 from .darkmode import enable_dark_title_bar
 from .style import COMPACT_BUTTON, PRIMARY_BUTTON
 from .theme import (
@@ -33,6 +35,8 @@ from .theme import (
 # Width in pixels at which body text wraps.
 WRAP: Final = 440
 CLOSE: Final = "Close"
+# The levels as options for a ``Choice``, by display name.
+LEVELS: Final = tuple((level.value.title(), level) for level in Level)
 
 
 def window(
@@ -128,18 +132,25 @@ def label(
     return widget
 
 
-def heading(parent: tk.Misc, theme: Theme, text: str) -> tk.Label:
+def heading(
+    parent: tk.Misc,
+    theme: Theme,
+    text: str = "",
+    *,
+    textvariable: tk.StringVar | None = None,
+) -> tk.Label:
     """Make a section heading.
 
     Args:
         parent: Containing widget.
         theme: Colors.
-        text: Heading text.
+        text: Heading text; ignored when ``textvariable`` is given.
+        textvariable: Variable the heading follows.
 
     Returns:
         The label, not packed.
     """
-    widget = label(parent, theme, text, font=FONT_HEADING)
+    widget = label(parent, theme, text, textvariable=textvariable, font=FONT_HEADING)
     widget.configure(fg=theme.strong)
     return widget
 
@@ -438,6 +449,14 @@ class Slider:
         """
         return self._value
 
+    def enable(self, enabled: bool) -> None:
+        """Let the user drag the slider, or gray it out.
+
+        Args:
+            enabled: Whether the user may drag it.
+        """
+        self.widget.state(["!disabled"] if enabled else ["disabled"])
+
     def set(self, value: int) -> None:
         """Move the slider without calling ``on_change``.
 
@@ -602,17 +621,24 @@ def set_text(panel: tk.Text, text: str) -> None:
 
 
 def list_box(
-    parent: tk.Misc, theme: Theme, *, height: int = 10, width: int = 40
+    parent: tk.Misc,
+    theme: Theme,
+    *,
+    height: int = 10,
+    width: int = 40,
+    fixed: bool = True,
 ) -> tk.Listbox:
-    """Make a list of lines to pick from, in the fixed-width font.
+    """Make a list of lines to pick from.
 
-    The fixed-width font keeps columns laid out with spaces lined up.
+    The fixed-width font keeps columns laid out with spaces lined up;
+    a list of plain names uses the body font.
 
     Args:
         parent: Containing widget.
         theme: Colors.
         height: Height in lines.
         width: Width in characters.
+        fixed: Use the fixed-width font.
 
     Returns:
         The list, not packed.
@@ -621,7 +647,7 @@ def list_box(
         parent,
         height=height,
         width=width,
-        font=FONT_MONO,
+        font=FONT_MONO if fixed else FONT_BODY,
         bg=theme.panel,
         fg=theme.text,
         selectbackground=theme.hover,
