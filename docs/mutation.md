@@ -169,19 +169,27 @@ Equivalent mutants (remaining survivors):
 ## Baseline run (2026-12-21)
 
 The first run for `tools/mutation_baseline.json` (593 mutants; the
-total score is about 96%). The solver and checker modules have exactly
+total score is about 96%). The solver and checker modules had exactly
 the equivalent survivors listed above. The game and difficulty modules
-have grown since their triage, and these survivors are not examined
-yet; the baseline allows them, so only new ones fail the weekly run:
+had grown since their triage, and 8 survivors there were new. They are
+now triaged, and the baseline is recorded again.
 
-| Mutant |
-|---|
-| `replay.py:114`–`117`, defaults `0` → `1` (equivalent, as before) |
-| `replay.py:404`, unary minus removed |
-| `stats.py:169`, `and` → `or` |
-| `stats.py:209`, `False` → `True` |
-| `stats.py:259`, `raise` → `pass` |
-| `stats.py:325`, indent `1` → `2` (equivalent, as before) |
-| `stats.py:369`, `:370`, `:621`, `False` → `True` |
-| `save.py:62`, indent `1` → `2` (equivalent, as before) |
-| `difficulty.py:80`, `True` → `False` |
+Test gaps, now killed:
+
+| Mutant | What was untested | Now tested by |
+|---|---|---|
+| `replay.py:404`, unary minus removed | A loss is judged by the last move, not the second; the tests had only two moves. | `test_click_summary_compares_with_the_minimum` (a flag before the losing click) |
+| `stats.py:210`, `False` → `True` | Only a timed win sets a best; a loss, an abandoned game or a win without a time does not. | `test_only_a_timed_win_sets_a_best` |
+| `stats.py:260`, `raise` → `pass` | The wrong-version test data had no `stamp`, so it failed with a `KeyError` anyway. | `test_only_the_current_version_loads` |
+| `stats.py:371`, `False` → `True` | A new recorder has recorded nothing (`recorded`, read by the session, is newer than the earlier triage). | `test_new_statistics_start_at_zero` |
+| `difficulty.py:80`, `True` → `False` | A short list of counts is refused, not truncated (`zip(strict=True)`). | `test_difficulty_maxima` |
+
+Equivalent mutants (allowed by the baseline):
+
+| Mutant | Why it is equivalent |
+|---|---|
+| `replay.py:114`–`117`, defaults `0` → `1` | `summarize` always passes these fields. |
+| `stats.py:170`, `and` → `or` | A record has a level exactly when its mode is a level mode (`StatsRecorder.start` and `record_abandoned` keep that), so both tests agree; the second only narrows the type. |
+| `stats.py:326`, `save.py:62`, indent `1` → `2` | Whitespace only. |
+| `stats.py:370`, `False` → `True` | `_misclick` is read only for a started game, and `start` resets it. |
+| `stats.py:625`, `False` → `True` | The default is used only by `record_abandoned`, and only a loss keeps the mark. |

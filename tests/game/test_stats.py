@@ -249,14 +249,30 @@ def test_only_the_current_version_loads(tmp_path: Path) -> None:
     assert load(path).level(BEGINNER).played == 1
     assert load(path).stamp == "s"
     for version in (1, 99):
-        path.write_text(json.dumps({"version": version, "levels": levels}))
+        data = {"version": version, "stamp": "s", "levels": levels}
+        path.write_text(json.dumps(data))
         assert load(path) == Stats()
+        with pytest.raises(ValueError, match="Unsupported"):
+            Stats.from_json(data)
 
 
 def test_new_statistics_start_at_zero(tmp_path: Path) -> None:
     empty = LevelStats()
     assert (empty.current_streak, empty.best_streak) == (0, 0)
     assert not StatsRecorder(tmp_path / "stats.json").assisted
+    assert not StatsRecorder(tmp_path / "stats.json").recorded
+
+
+def test_only_a_timed_win_sets_a_best() -> None:
+    stats = Stats()
+    for outcome, seconds in (
+        (Outcome.LOST, None),
+        (Outcome.ABANDONED, None),
+        (Outcome.WON, None),
+    ):
+        assert not stats.record(BEGINNER, outcome, seconds, assisted=False).new_best
+    assert stats.level(BEGINNER).best_time is None
+    assert stats.record(BEGINNER, Outcome.WON, 9.0, assisted=False).new_best
 
 
 def test_the_last_ten_times_are_kept() -> None:

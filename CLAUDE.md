@@ -54,12 +54,14 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   passes, before starting the next one. Always write the next
   session's prompt before suggesting /clear.
 
-## State (2026-12-18)
+## State (2026-12-21)
 
-v0.3.0 is published (tag on `9059e7d`; the release workflow built the
-Windows zip). `docs/feature_plan.md` is complete. The 0.3.0 changelog's
-known issue (the macOS smoke test's right click) is fixed for the next
-version; changes since 0.3.0 go under `## Unreleased` in `CHANGELOG.md`.
+v0.3.0 is published (tag on `9059e7d`). `docs/plan_0.4.md` (v0.4.0:
+crash log, macOS CI and builds, board codes, the `ms5` command-line
+tool, expected time, hex boards, scheduled mutation testing) is
+complete: every phase is merged (pull request #14). v0.4.0 is not
+tagged yet; changes since 0.3.0 go under `## Unreleased` in
+`CHANGELOG.md`.
 
 ## Facts the code does not explain
 
