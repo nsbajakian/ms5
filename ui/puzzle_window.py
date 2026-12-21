@@ -23,9 +23,17 @@ from game.puzzles import PuzzleRunner, Stage
 from game.whynot import why_not
 from generator import Level
 
+from . import widgets
 from .board_view import BoardView
-from .darkmode import enable_dark_title_bar
-from .theme import HIGHLIGHT_MINE, HIGHLIGHT_PREMISE, HIGHLIGHT_SAFE, Theme
+from .theme import (
+    GAP,
+    HIGHLIGHT_MINE,
+    HIGHLIGHT_PREMISE,
+    HIGHLIGHT_SAFE,
+    PAD,
+    SECTION,
+    Theme,
+)
 from .whynot_window import WhyNotWindow
 
 POLL_MS: Final = 100
@@ -78,57 +86,50 @@ class PuzzleWindow:
         self.theme = theme
         self._make = make
         self.runner = make(level)
-        self.window = tk.Toplevel(root)
-        self.window.title(TITLES[self.runner.kind])
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        self.level = tk.StringVar(
-            master=self.window, value="" if level is None else level.value
+        self.window = widgets.window(
+            root,
+            theme,
+            TITLES[self.runner.kind],
+            on_close=self.close,
+            transient=False,
         )
-        self._build_controls(self.runner.kind)
-        self.board_view = BoardView(self.window, theme, cell_size)
+        self.level: widgets.Choice[Level] | None = None
+        self._build_controls(self.runner.kind, level)
+        widgets.button_row(self.window, theme, close=self.close)
+        body = widgets.section(self.window, theme)
+        self.board_view = BoardView(body, theme, cell_size)
         self.board_view.canvas.bind("<Button-1>", self._clicked)
         self.text = tk.StringVar(master=self.window)
-        tk.Label(
-            self.window,
-            textvariable=self.text,
-            justify="left",
-            anchor="w",
-            wraplength=480,
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=8, pady=(0, 8))
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        widgets.body_text(body, theme, textvariable=self.text)
         self._shown: PuzzleBoard | None = None
         self.runner.next()
         self.draw()
         self._after = self.window.after(POLL_MS, self._poll)
 
-    def _build_controls(self, kind: PuzzleKind | None) -> None:
+    def _build_controls(self, kind: PuzzleKind | None, level: Level | None) -> None:
         theme = self.theme
-        bar = tk.Frame(self.window, bg=theme.background)
-        bar.pack(fill="x", padx=8, pady=8)
-        self.next_button = tk.Button(bar, text="Next", command=self.next)
+        bar = widgets.frame(widgets.section(self.window, theme, first=True), theme)
+        bar.pack(fill="x")
+        self.next_button = widgets.button(bar, "Next", self.next)
         self.next_button.pack(side="left")
-        self.done_button = tk.Button(bar, text="Done", command=self.done)
+        self.done_button = widgets.button(bar, "Done", self.done)
         # "Why not?" is offered once a puzzle is graded, so it is no hint.
-        self.why_button = tk.Button(bar, text="Why not?", command=self.ask_why_not)
-        self.why_button.pack(side="right", padx=(6, 0))
+        self.why_button = widgets.button(bar, "Why not?", self.ask_why_not)
+        self.why_button.pack(side="right", padx=(GAP, 0))
         self.asking = False
         if kind is not PuzzleKind.FIND:
-            self.done_button.pack(side="left", padx=(6, 0))
-        if kind is PuzzleKind.QUIZ:
-            values = [level.value for level in Level]
-            menu = tk.OptionMenu(bar, self.level, *values, command=self._relevel)
-            menu.pack(side="left", padx=(12, 0))
+            self.done_button.pack(side="left", padx=(GAP, 0))
+        if kind is PuzzleKind.QUIZ and level is not None:
+            self.level = widgets.Choice(bar, widgets.LEVELS, level, self._relevel)
+            self.level.widget.pack(side="left", padx=(SECTION, 0))
         self.timer = tk.StringVar(master=self.window)
-        tk.Label(bar, textvariable=self.timer, bg=theme.background, fg=theme.text).pack(
-            side="right"
+        widgets.label(bar, theme, textvariable=self.timer).pack(
+            side="right", padx=(0, PAD)
         )
 
-    def _relevel(self, value: object) -> None:
+    def _relevel(self, level: Level) -> None:
         self.runner.close()
-        self.runner = self._make(Level(str(value)))
+        self.runner = self._make(level)
         self.runner.next()
         self.draw()
 

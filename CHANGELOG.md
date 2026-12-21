@@ -29,6 +29,13 @@ The version is set in `game/version.py`.
   own, and its text is in the proportional font. The editor groups its
   controls under Size and Saved boards, and Play is its main button.
   Chart axes use the caption color.
+- The training windows join them: Find the move, Flash quiz, Review,
+  Lesson puzzles, Lessons, Probability training and Calibration have
+  the dark controls, a Close button at the bottom right and Escape to
+  close. The quiz and probability training pick their level by display
+  name. Probability training's slider is a dark slider with the
+  estimate shown beside it, and Calibration… sits by Close. Lessons
+  shows its titles as headings and its list in the proportional font.
 - Fixed the 0.3.0 known issue: the UI smoke test sends the right click
   as button 2 on macOS, so it passes there again.
 

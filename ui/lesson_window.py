@@ -19,12 +19,12 @@ from analysis import Explanation
 from game.lessons import LESSONS, Lesson, LessonBook
 from game.practice_log import Attempt
 
+from . import widgets
 from .board_view import BoardView
-from .darkmode import enable_dark_title_bar
 from .puzzle_window import PuzzleBoard
-from .theme import Theme
+from .theme import GAP, PAD, SECTION, Theme
 
-TEXT_WIDTH: Final = 420
+LIST_WIDTH: Final = 22
 
 
 class LessonWindow:
@@ -53,71 +53,50 @@ class LessonWindow:
         self.book = LessonBook(attempts)
         self._puzzles = puzzles
         self._drill = drill
-        self.window = tk.Toplevel(root)
-        self.window.title("Lessons")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
-        self.lessons = tk.Listbox(
+        self.window = widgets.window(root, theme, "Lessons", transient=False)
+        buttons = widgets.button_row(
             self.window,
-            activestyle="none",
-            exportselection=False,
-            height=len(LESSONS),
-            width=22,
-            bg=theme.background,
-            fg=theme.text,
+            theme,
+            [("Puzzles…", self.puzzles), ("", self.drill)],
+            close=self.close,
         )
-        self.lessons.pack(side="left", fill="y", padx=8, pady=8)
+        self.puzzles_button, self.drill_button = buttons[:2]
+        body = widgets.section(self.window, theme, first=True)
+        self.lessons = widgets.list_box(
+            body, theme, height=len(LESSONS), width=LIST_WIDTH, fixed=False
+        )
+        self.lessons.pack(side="left", fill="y", anchor="n")
         self.lessons.bind("<<ListboxSelect>>", self._selected)
-        page = tk.Frame(self.window, bg=theme.background)
-        page.pack(side="left", fill="both", expand=True, padx=(0, 8), pady=8)
+        page = widgets.frame(body, theme)
+        page.pack(side="left", fill="both", expand=True, padx=(SECTION, 0))
         self.title = tk.StringVar(master=self.window)
         self.text = tk.StringVar(master=self.window)
         self.heading = tk.StringVar(master=self.window)
         self.explanation = tk.StringVar(master=self.window)
         self.progress = tk.StringVar(master=self.window)
-        self._label(page, self.title, ("TkDefaultFont", 12, "bold"))
-        self._label(page, self.text)
-        self._label(page, self.heading, ("TkDefaultFont", 10, "bold"))
+        widgets.heading(page, theme, textvariable=self.title).pack(
+            fill="x", pady=(0, GAP)
+        )
+        widgets.body_text(page, theme, textvariable=self.text)
+        widgets.heading(page, theme, textvariable=self.heading).pack(
+            fill="x", pady=(SECTION - GAP, GAP)
+        )
         self.board_view = BoardView(page, theme, cell_size)
-        self._label(page, self.explanation)
-        patterns = tk.Frame(page, bg=theme.background)
-        patterns.pack(fill="x", pady=(0, 8))
-        self.previous_button = tk.Button(
-            patterns, text="Previous", command=lambda: self.step(-1)
+        self.board_view.canvas.pack_configure(anchor="w", padx=0)
+        widgets.body_text(page, theme, textvariable=self.explanation)
+        patterns = widgets.frame(page, theme)
+        patterns.pack(fill="x", pady=(GAP, PAD))
+        self.previous_button = widgets.button(
+            patterns, "Previous", lambda: self.step(-1)
         )
         self.previous_button.pack(side="left")
-        self.next_button = tk.Button(
-            patterns, text="Next", command=lambda: self.step(1)
-        )
-        self.next_button.pack(side="left", padx=(6, 0))
-        self.answer_button = tk.Button(patterns, command=self.toggle_answer)
-        self.answer_button.pack(side="left", padx=(6, 0))
-        self._label(page, self.progress)
-        actions = tk.Frame(page, bg=theme.background)
-        actions.pack(fill="x")
-        self.puzzles_button = tk.Button(actions, text="Puzzles…", command=self.puzzles)
-        self.puzzles_button.pack(side="left")
-        self.drill_button = tk.Button(actions, command=self.drill)
-        self.drill_button.pack(side="left", padx=(6, 0))
+        self.next_button = widgets.button(patterns, "Next", lambda: self.step(1))
+        self.next_button.pack(side="left", padx=(GAP, 0))
+        self.answer_button = widgets.button(patterns, "", self.toggle_answer)
+        self.answer_button.pack(side="left", padx=(GAP, 0))
+        widgets.body_text(page, theme, textvariable=self.progress, secondary=True)
         self.window.bind("<FocusIn>", self._focused)
         self.draw()
-
-    def _label(
-        self,
-        parent: tk.Misc,
-        variable: tk.StringVar,
-        font: tuple[str, int, str] | tuple[str, int] = ("TkDefaultFont", 10),
-    ) -> None:
-        tk.Label(
-            parent,
-            textvariable=variable,
-            justify="left",
-            anchor="w",
-            wraplength=TEXT_WIDTH,
-            font=font,
-            bg=self.theme.background,
-            fg=self.theme.text,
-        ).pack(fill="x", pady=(0, 6))
 
     def _selected(self, _event: object) -> None:
         chosen = self.lessons.curselection()  # type: ignore[no-untyped-call]  # untyped in typeshed

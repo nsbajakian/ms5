@@ -1487,7 +1487,9 @@ def build_steps(smoke: Smoke) -> None:
             answer.close()
         logged = [a for a in app.practice.attempts() if a.kind is PuzzleKind.QUIZ]
         smoke.check("the attempt is in the practice log", len(logged) == 1)
-        window._relevel(Level.EXPERT.value)
+        assert window.level is not None
+        window.level.set(Level.EXPERT)
+        window._relevel(Level.EXPERT)
         smoke.steps.insert(0, puzzle_quiz_relevel)
 
     def puzzle_quiz_relevel() -> None:
@@ -1545,7 +1547,13 @@ def build_steps(smoke: Smoke) -> None:
         assert puzzle is not None
         outline = window.board_view.canvas.find_withtag("estimate")
         smoke.check("the asked cell is outlined", len(outline) == 1)
-        window.estimate.set(round(100 * float(puzzle.truth)))
+        window.slider.widget.set(30)
+        smoke.check(
+            "dragging the slider sets the estimate and shows it",
+            runner.estimate == 30 and window.shown_estimate.get() == "30 %",
+            (runner.estimate, window.shown_estimate.get()),
+        )
+        window.show_estimate(round(100 * float(puzzle.truth)))
         window.done_button.invoke()
         result = runner.result
         smoke.check(
@@ -1555,7 +1563,8 @@ def build_steps(smoke: Smoke) -> None:
         )
         smoke.check(
             "the slider is locked once graded",
-            str(window.slider.cget("state")) == "disabled",
+            window.slider.widget.instate(["disabled"])
+            and window.done_button.instate(["disabled"]),
         )
         logged = [
             a for a in app.practice.attempts() if a.kind is PuzzleKind.PROBABILITY
@@ -1608,7 +1617,7 @@ def build_steps(smoke: Smoke) -> None:
             "choosing a lesson shows its first pattern",
             window.title.get() == "Lesson 3: Subset"
             and window.heading.get().startswith("Pattern 1 of ")
-            and str(window.previous_button.cget("state")) == "disabled",
+            and window.previous_button.instate(["disabled"]),
             window.heading.get(),
         )
         pattern = window.book.pattern
