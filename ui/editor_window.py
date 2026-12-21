@@ -12,17 +12,17 @@ import sys
 import tkinter as tk
 from collections.abc import Callable, Mapping
 from tkinter import messagebox
-from typing import Final, Literal
+from typing import Final
 
 from analysis import Explanation
 from board import Board, Grid
 from game.custom import MAX_SIDE, MIN_SIDE, VerifiedBoard
 from game.editor import BoardEditor, EditorPicture
 
+from . import widgets
 from .board_view import BoardView
-from .darkmode import enable_dark_title_bar
 from .proof_window import open_proof_window
-from .theme import HIGHLIGHT_PREMISE, HIGHLIGHT_SAFE, Theme
+from .theme import GAP, HIGHLIGHT_PREMISE, HIGHLIGHT_SAFE, PAD, Theme
 
 POLL_MS: Final = 100
 OVERLAY_TAG: Final = "editor"
@@ -32,6 +32,8 @@ HELP: Final = (
 )
 REPLACE_QUESTION: Final = "A different board is saved as {name}. Replace it?"
 NO_BOARDS: Final = "No saved boards"
+# Width in pixels at which the help and the check's text wrap.
+WRAP: Final = 520
 
 
 def _ask_replace(question: str) -> bool:
@@ -106,97 +108,79 @@ class EditorWindow:
         self._play = play
         self._confirm = confirm
         self.highlight: Explanation | None = None
-        self.window = tk.Toplevel(root)
-        self.window.title("Board editor")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
+        self.window = widgets.window(
+            root, theme, "Board editor", on_close=self.close, transient=False
+        )
         self.width = tk.StringVar(master=self.window, value=str(editor.width))
         self.height = tk.StringVar(master=self.window, value=str(editor.height))
         self.name = tk.StringVar(master=self.window, value=editor.name)
-        self.saved = tk.StringVar(master=self.window)
         self._build_controls()
-        self.board_view = BoardView(self.window, theme, cell_size)
+        self.play_button, self.proof_button, _close = widgets.button_row(
+            self.window,
+            theme,
+            (("Play", self.play), ("Proof…", self.show_proof)),
+            close=self.close,
+            primary=True,
+        )
+        body = widgets.section(self.window, theme)
+        body.pack_configure(pady=(PAD, 0))
+        self.board_view = BoardView(body, theme, cell_size)
+        self.board_view.canvas.pack_configure(anchor="w", padx=0, pady=(0, PAD))
         canvas = self.board_view.canvas
         right = "2" if sys.platform == "darwin" else "3"
         canvas.bind("<Button-1>", self._left)
         canvas.bind("<Control-Button-1>", self._right)
         canvas.bind(f"<Button-{right}>", self._right)
         self.text = tk.StringVar(master=self.window)
-        tk.Label(
-            self.window,
-            textvariable=self.text,
-            justify="left",
-            anchor="w",
-            wraplength=520,
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=8)
-        actions = tk.Frame(self.window, bg=theme.background)
-        actions.pack(fill="x", padx=8, pady=8)
-        self.proof_button = tk.Button(actions, text="Proof…", command=self.show_proof)
-        self.proof_button.pack(side="left")
-        self.play_button = tk.Button(actions, text="Play", command=self.play)
-        self.play_button.pack(side="right")
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
+        widgets.body_text(body, theme, textvariable=self.text, wrap=WRAP)
         self._shown: _Shown | None = None
         self.draw()
         self._after = self.window.after(POLL_MS, self._poll)
 
     def _build_controls(self) -> None:
         theme = self.theme
-        size = tk.Frame(self.window, bg=theme.background)
-        size.pack(fill="x", padx=8, pady=(8, 0))
+        size = widgets.section(self.window, theme, "Size", first=True)
+        row = widgets.frame(size, theme)
+        row.pack(fill="x")
         for label, variable in (("Width", self.width), ("Height", self.height)):
-            tk.Label(size, text=label, bg=theme.background, fg=theme.text).pack(
-                side="left"
+            widgets.label(row, theme, label).pack(side="left", padx=(0, GAP))
+            widgets.spin_box(row, variable, MIN_SIDE, MAX_SIDE).pack(
+                side="left", padx=(0, PAD)
             )
-            tk.Spinbox(
-                size,
-                from_=MIN_SIDE,
-                to=MAX_SIDE,
-                width=4,
-                textvariable=variable,
-            ).pack(side="left", padx=(4, 8))
-        tk.Button(size, text="Resize", command=self.resize).pack(side="left")
-        tk.Button(size, text="Clear", command=self.clear).pack(side="left", padx=6)
-        library = tk.Frame(self.window, bg=theme.background)
-        library.pack(fill="x", padx=8, pady=(6, 0))
-        tk.Label(library, text="Name", bg=theme.background, fg=theme.text).pack(
-            side="left"
-        )
-        tk.Entry(library, textvariable=self.name, width=18).pack(
-            side="left", padx=(4, 4)
-        )
-        tk.Button(library, text="Save", command=self.save).pack(side="left")
-        self.saved_menu = tk.OptionMenu(library, self.saved, "")
-        self.saved_menu.pack(side="left", padx=(12, 4))
-        self.open_button = tk.Button(library, text="Open", command=self.open_saved)
-        self.open_button.pack(side="left")
-        self.delete_button = tk.Button(library, text="Delete", command=self.delete)
-        self.delete_button.pack(side="left", padx=4)
+        widgets.button(row, "Resize", self.resize).pack(side="left", padx=(0, GAP))
+        widgets.button(row, "Clear", self.clear).pack(side="left")
+        library = widgets.section(self.window, theme, "Saved boards")
+        row = widgets.frame(library, theme)
+        row.pack(fill="x")
+        widgets.label(row, theme, "Name").pack(side="left", padx=(0, GAP))
+        widgets.entry(row, self.name, width=18).pack(side="left", padx=(0, GAP))
+        widgets.button(row, "Save", self.save).pack(side="left")
+        row = widgets.frame(library, theme)
+        row.pack(fill="x", pady=(GAP, 0))
+        self.saved = widgets.Choice(row, [(NO_BOARDS, "")], "", width=24)
+        self.saved.widget.pack(side="left", padx=(0, GAP))
+        self.open_button = widgets.button(row, "Open", self.open_saved)
+        self.open_button.pack(side="left", padx=(0, GAP))
+        self.delete_button = widgets.button(row, "Delete", self.delete)
+        self.delete_button.pack(side="left")
         self._fill_saved()
-        tk.Label(
-            self.window,
-            text=HELP,
-            justify="left",
-            anchor="w",
-            wraplength=520,
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(fill="x", padx=8, pady=6)
+        widgets.body_text(
+            widgets.section(self.window, theme), theme, HELP, secondary=True, wrap=WRAP
+        )
 
-    def _fill_saved(self) -> None:
+    def _fill_saved(self, choose: str | None = None) -> None:
         names = self.editor.library.names
-        menu = self.saved_menu["menu"]
-        menu.delete(0, "end")
-        for name in names:
-            menu.add_command(label=name, command=lambda n=name: self.saved.set(n))
-        if self.saved.get() not in names:
-            self.saved.set(names[0] if names else NO_BOARDS)
-        state: Literal["normal", "disabled"] = "normal" if names else "disabled"
-        self.saved_menu.configure(state=state)
-        self.open_button.configure(state=state)
-        self.delete_button.configure(state=state)
+        current = self.saved.get() if choose is None else choose
+        if names:
+            self.saved.set_options(
+                [(name, name) for name in names],
+                current if current in names else names[0],
+            )
+        else:
+            self.saved.set_options([(NO_BOARDS, "")], "")
+        self.saved.enable(bool(names))
+        for button in (self.open_button, self.delete_button):
+            button.state(["!disabled"] if names else ["disabled"])
 
     def _cell(self, event: tk.Event[tk.Canvas]) -> int | None:
         return self.board_view.cell_at(event.x, event.y, self.editor.grid)
@@ -259,8 +243,7 @@ class EditorWindow:
         saved = self.editor.save(name) is not None
         if saved:
             self.name.set(self.editor.name)
-            self.saved.set(self.editor.name)
-            self._fill_saved()
+            self._fill_saved(self.editor.name)
         self.draw()
         return saved
 
@@ -292,8 +275,7 @@ class EditorWindow:
         verified = self.editor.playable(name)
         if verified is not None:
             self.name.set(self.editor.name)
-            self.saved.set(self.editor.name)
-            self._fill_saved()
+            self._fill_saved(self.editor.name)
             self._play(verified)
         self.draw()
         return verified
@@ -337,9 +319,9 @@ class EditorWindow:
             self.highlight = None
         self.text.set(editor.text())
         verdict = editor.verdict
-        self.proof_button.configure(state="disabled" if verdict is None else "normal")
+        self.proof_button.state(["disabled" if verdict is None else "!disabled"])
         playable = verdict is not None and verdict.no_guess
-        self.play_button.configure(state="normal" if playable else "disabled")
+        self.play_button.state(["!disabled" if playable else "disabled"])
         picture = editor.picture()
         if self._shown is None or self._shown.grid != picture.grid:
             self.board_view.resize(picture.grid)

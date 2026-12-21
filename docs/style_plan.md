@@ -156,7 +156,27 @@ about 30 tool calls, medium about 30 to 80.
   target box is found as exactly `ttk.Entry` (a combo box is one too),
   the rating range is set with `Choice.set`, and a new check sends a
   real Escape to Preferences while a key is being captured.
-- Next: Phase 4, the large windows.
+- **Phase 4a done** (2026-12-21). Replay, Board editor, Charts (with
+  `chart_canvas.py`) and Proof graph open through `widgets.window`
+  (resizable where they were, and not transient: they are windows of
+  their own), lay out their content in sections and end with
+  `widgets.button_row`. New helpers: `widgets.radio`, `widgets.entry`,
+  `widgets.spin_box`, `widgets.Slider` (a `ttk.Scale` over whole
+  numbers whose `set` does not call back, since `ttk.Scale.set` runs
+  its command) and `Choice.set_options` and `Choice.enable` (the
+  editor's saved boards, whose list changes). Replay's toggles moved
+  to a second row headed "Show:"; its panels are `text_panel`s. The
+  editor's Play is the primary button, beside Proof… and Close. The
+  chart canvas draws its text in the named fonts, axis labels in the
+  caption color. The audit reports for these files only the Phase 5
+  canvas colors: `proof_graph.py`'s `TIER_COLORS`, `EDGE_COLOR` and
+  `SELECTED_OUTLINE` (6) and the pending-move outline `#8C929A` in
+  `replay_window.py` (1); 52 findings in 5 files remain. Smoke test:
+  the editor's buttons and saved-boards choice use `instate`, Charts
+  sets its range and mode through `Choice.set`, and a new check drags
+  Replay's slider.
+- Next: Phase 4b, the puzzle windows, Lessons, Probability training
+  and Calibration.
 
 ## Notes for the later phases
 - Named fonts are created through Tcl (`font create`): a
@@ -173,6 +193,8 @@ about 30 tool calls, medium about 30 to 80.
   `widgets.list_box` keeps the default.
 - A `section` frame lays out its heading with `pack`; put a grid in a
   `widgets.frame` inside it.
+- `ttk.Scale.set` calls the scale's command; use `widgets.Slider`.
+- The large windows pass `transient=False` to `widgets.window`.
 - The status bar's buttons are only checked on Linux; on macOS look at
   whether Restart and Undo, stacked, still fit beside two lines of
   status text.

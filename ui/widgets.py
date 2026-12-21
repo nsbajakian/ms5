@@ -329,6 +329,129 @@ def check(
     return widget
 
 
+def radio(
+    parent: tk.Misc,
+    text: str,
+    value: str,
+    variable: tk.StringVar,
+    command: Callable[[], object] | None = None,
+) -> ttk.Radiobutton:
+    """Make a radio button, one of a group sharing ``variable``.
+
+    Args:
+        parent: Containing widget.
+        text: Label.
+        value: What ``variable`` holds while it is chosen.
+        variable: Shared by the group.
+        command: Called after the user chooses it, if given.
+
+    Returns:
+        The radio button, not packed.
+    """
+    widget = ttk.Radiobutton(parent, text=text, value=value, variable=variable)
+    if command is not None:
+        widget.configure(command=command)
+    return widget
+
+
+def entry(parent: tk.Misc, variable: tk.StringVar, *, width: int = 20) -> ttk.Entry:
+    """Make a one-line text field.
+
+    Args:
+        parent: Containing widget.
+        variable: Holds the text.
+        width: Width in characters.
+
+    Returns:
+        The field, not packed.
+    """
+    return ttk.Entry(parent, textvariable=variable, width=width)
+
+
+def spin_box(
+    parent: tk.Misc,
+    variable: tk.StringVar,
+    low: int,
+    high: int,
+    *,
+    width: int = 4,
+) -> ttk.Spinbox:
+    """Make a field for a whole number, with up and down arrows.
+
+    Args:
+        parent: Containing widget.
+        variable: Holds the number as text.
+        low: Smallest value the arrows reach.
+        high: Largest value the arrows reach.
+        width: Width in characters.
+
+    Returns:
+        The field, not packed.
+    """
+    return ttk.Spinbox(
+        parent, from_=low, to=high, increment=1, width=width, textvariable=variable
+    )
+
+
+class Slider:
+    """A horizontal ``ttk.Scale`` over the whole numbers 0 to ``high``.
+
+    ``on_change`` gets each whole number the user drags it to, once;
+    ``set`` moves it from code without calling ``on_change``.
+    """
+
+    def __init__(
+        self,
+        parent: tk.Misc,
+        high: int,
+        on_change: Callable[[int], object],
+        *,
+        length: int = 240,
+    ) -> None:
+        """Build the slider (not packed), at 0.
+
+        Args:
+            parent: Containing widget.
+            high: The largest value.
+            on_change: Called with the new value when the user moves it.
+            length: Length in pixels.
+        """
+        self._on_change = on_change
+        self._value = 0
+        self._quiet = False
+        self.widget = ttk.Scale(
+            parent, from_=0, to=max(high, 0), length=length, command=self._moved
+        )
+
+    def _moved(self, value: str) -> None:
+        number = round(float(value))
+        if self._quiet or number == self._value:
+            return
+        self._value = number
+        self._on_change(number)
+
+    def get(self) -> int:
+        """Return the value shown.
+
+        Returns:
+            The whole number the slider is at.
+        """
+        return self._value
+
+    def set(self, value: int) -> None:
+        """Move the slider without calling ``on_change``.
+
+        Args:
+            value: The whole number to show.
+        """
+        self._value = value
+        self._quiet = True
+        try:
+            self.widget.set(value)
+        finally:
+            self._quiet = False
+
+
 class Choice[T]:
     """A drop-down choice that shows labels and yields values.
 
@@ -373,6 +496,31 @@ class Choice[T]:
             width=width if width is not None else max(map(len, self._labels)) + 1,
         )
         self.widget.bind("<<ComboboxSelected>>", self._selected)
+
+    def set_options(self, options: Sequence[tuple[str, T]], value: T) -> None:
+        """Replace the options, without calling ``on_change``.
+
+        Args:
+            options: ``(label, value)`` per option, in menu order.
+            value: The value to show; must be one of the options.
+
+        Raises:
+            ValueError: ``options`` is empty or ``value`` is not in it.
+        """
+        if not options:
+            raise ValueError("a choice needs at least one option")
+        self._labels = [text for text, _ in options]
+        self._values = [v for _, v in options]
+        self.widget.configure(values=self._labels)
+        self.set(value)
+
+    def enable(self, enabled: bool) -> None:
+        """Let the user choose, or gray the choice out.
+
+        Args:
+            enabled: Whether the user may choose.
+        """
+        self.widget.configure(state="readonly" if enabled else "disabled")
 
     def _label_of(self, value: T) -> str:
         return self._labels[self._values.index(value)]

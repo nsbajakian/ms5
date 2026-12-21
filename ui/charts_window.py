@@ -15,10 +15,10 @@ from typing import Final
 from game import Chart, ChartKind, GameRecord, build_charts, mode_choices
 from game.charts import HISTORY_CHARTS, RANGES
 
+from . import widgets
 from .chart_canvas import TAG, ChartCanvas
-from .darkmode import enable_dark_title_bar
 from .scaling import dpi_factor
-from .theme import Theme
+from .theme import GAP, PAD, Theme
 
 __all__ = ["NO_GAMES", "TAG", "ChartsWindow"]
 
@@ -45,56 +45,41 @@ class ChartsWindow:
         self._records = records
         self._scale = dpi_factor(root)
         self._charts: dict[ChartKind, Chart] = {}
-        self.window = tk.Toplevel(root)
-        self.window.title("Charts")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
+        self.window = widgets.window(
+            root, theme, "Charts", on_close=self.close, resizable=True, transient=False
+        )
         history = list(records())
         self.choices = mode_choices(history)
-        self.range_labels = [label for label, _ in RANGES]
-        # Start with the mode of the newest game.
-        newest = history[-1].mode.key if history else None
-        last = next((c.label for c in self.choices if c.key == newest), "")
-        self.mode_var = tk.StringVar(value=last)
-        self.range_var = tk.StringVar(value=self.range_labels[0])
-        self.kind_var = tk.StringVar(value=ChartKind.WIN_RATE.value)
-        self._controls(theme)
-        self.chart = ChartCanvas(self.window, theme, self._scale)
-        self.canvas = self.chart.canvas
-        self.canvas.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        self.canvas.bind("<Configure>", lambda _event: self.draw())
-        self.window.protocol("WM_DELETE_WINDOW", self.close)
-        self.refresh()
-
-    def _controls(self, theme: Theme) -> None:
-        bar = tk.Frame(self.window, bg=theme.background)
-        bar.pack(fill="x", padx=8, pady=8)
+        self.kind_var = tk.StringVar(master=self.window, value=ChartKind.WIN_RATE.value)
+        bar = widgets.section(self.window, theme, first=True)
+        self.mode: widgets.Choice[str] | None = None
         if self.choices:
-            tk.OptionMenu(
+            # Start with the mode of the newest game.
+            keys = [c.key for c in self.choices]
+            newest = history[-1].mode.key
+            self.mode = widgets.Choice(
                 bar,
-                self.mode_var,
-                *(c.label for c in self.choices),
-                command=lambda _value: self.refresh(),
-            ).pack(side="left")
-        tk.OptionMenu(
-            bar,
-            self.range_var,
-            *self.range_labels,
-            command=lambda _value: self.refresh(),
-        ).pack(side="left", padx=(4, 12))
+                [(c.label, c.key) for c in self.choices],
+                newest if newest in keys else keys[0],
+                lambda _key: self.refresh(),
+            )
+            self.mode.widget.pack(side="left", padx=(0, GAP))
+        self.range = widgets.Choice(
+            bar, RANGES, RANGES[0][1], lambda _limit: self.refresh()
+        )
+        self.range.widget.pack(side="left")
         for kind in HISTORY_CHARTS:
-            tk.Radiobutton(
-                bar,
-                text=kind.value.capitalize(),
-                value=kind.value,
-                variable=self.kind_var,
-                command=self.draw,
-                bg=theme.background,
-                fg=theme.text,
-                selectcolor=theme.hidden,
-                activebackground=theme.background,
-                activeforeground=theme.text,
-            ).pack(side="left")
+            widgets.radio(
+                bar, kind.value.capitalize(), kind.value, self.kind_var, self.draw
+            ).pack(side="left", padx=(PAD, 0))
+        widgets.button_row(self.window, theme, close=self.close)
+        body = widgets.section(self.window, theme)
+        body.pack_configure(fill="both", expand=True, pady=(PAD, 0))
+        self.chart = ChartCanvas(body, theme, self._scale)
+        self.canvas = self.chart.canvas
+        self.canvas.pack(fill="both", expand=True)
+        self.canvas.bind("<Configure>", lambda _event: self.draw())
+        self.refresh()
 
     @property
     def kind(self) -> ChartKind:
@@ -108,9 +93,8 @@ class ChartsWindow:
     def refresh(self) -> None:
         """Work the charts out again from the history, then draw."""
         records = list(self._records())
-        keys = {c.label: c.key for c in self.choices}
-        key = keys.get(self.mode_var.get())
-        limit = dict(RANGES)[self.range_var.get()]
+        key = None if self.mode is None else self.mode.get()
+        limit = self.range.get()
         self._charts = (
             {}
             if key is None

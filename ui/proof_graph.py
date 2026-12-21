@@ -10,8 +10,8 @@ from analysis import Explanation, build_proof_graph, explain, layout_proof_graph
 from board import Grid
 from solver import Proof
 
-from .darkmode import enable_dark_title_bar
-from .theme import Theme
+from . import widgets
+from .theme import GAP, PAD, Theme
 
 TIER_COLORS = ("#7D8590", "#6CA6FF", "#E0C341", "#FF7A7A")
 TIER_NAMES = ("T0 single clue", "T1 two clues", "T2 region", "T3 mine count")
@@ -53,14 +53,15 @@ class ProofGraphWindow:
         self.selected: int | None = None
         self.layout = layout_proof_graph(build_proof_graph(proof, grid))
 
-        self.window = tk.Toplevel(root)
-        self.window.title("Proof graph")
-        self.window.configure(bg=theme.background)
-        enable_dark_title_bar(self.window)
+        self.window = widgets.window(
+            root, theme, "Proof graph", resizable=True, transient=False
+        )
         self._build_legend(theme)
-
-        frame = tk.Frame(self.window, bg=theme.background)
-        frame.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        widgets.button_row(self.window, theme, close=self.window.destroy)
+        body = widgets.section(self.window, theme)
+        body.pack_configure(fill="both", expand=True, pady=(PAD, 0))
+        frame = widgets.frame(body, theme)
+        frame.pack(fill="both", expand=True)
         self.canvas = tk.Canvas(
             frame,
             width=min(900, int(self.layout.width)),
@@ -68,14 +69,7 @@ class ProofGraphWindow:
             bg=theme.hidden,
             highlightthickness=0,
         )
-        x_scroll = tk.Scrollbar(frame, orient="horizontal", command=self.canvas.xview)
-        y_scroll = tk.Scrollbar(frame, orient="vertical", command=self.canvas.yview)
-        self.canvas.configure(xscrollcommand=x_scroll.set, yscrollcommand=y_scroll.set)
-        self.canvas.grid(row=0, column=0, sticky="nsew")
-        y_scroll.grid(row=0, column=1, sticky="ns")
-        x_scroll.grid(row=1, column=0, sticky="ew")
-        frame.rowconfigure(0, weight=1)
-        frame.columnconfigure(0, weight=1)
+        widgets.scrolled(self.canvas, horizontal=True)
 
         self._draw()
         self._bind_zoom()
@@ -114,23 +108,22 @@ class ProofGraphWindow:
         self._update_scrollregion()
 
     def _build_legend(self, theme: Theme) -> None:
-        legend = tk.Frame(self.window, bg=theme.background)
-        legend.pack(fill="x", padx=8, pady=6)
+        legend = widgets.section(self.window, theme, first=True)
+        tiers = widgets.frame(legend, theme)
+        tiers.pack(fill="x")
         for color, name in zip(TIER_COLORS, TIER_NAMES, strict=True):
             swatch = tk.Canvas(
-                legend, width=14, height=14, bg=theme.background, highlightthickness=0
+                tiers, width=14, height=14, bg=theme.background, highlightthickness=0
             )
             swatch.create_oval(2, 2, 12, 12, fill=color, outline="")
-            swatch.pack(side="left")
-            tk.Label(legend, text=name, bg=theme.background, fg=theme.text).pack(
-                side="left", padx=(2, 12)
-            )
-        tk.Label(
+            swatch.pack(side="left", padx=(0, GAP))
+            widgets.label(tiers, theme, name).pack(side="left", padx=(0, PAD + GAP))
+        widgets.body_text(
             legend,
-            text="Click a step to show it; Ctrl/Cmd + wheel or +/- to zoom",
-            bg=theme.background,
-            fg=theme.text,
-        ).pack(side="right")
+            theme,
+            "Click a step to show it; Ctrl/Cmd + wheel or +/- to zoom.",
+            secondary=True,
+        ).pack_configure(pady=(GAP, 0))
 
     def _draw(self) -> None:
         canvas = self.canvas
@@ -161,7 +154,7 @@ class ProofGraphWindow:
         box = self.canvas.bbox("all")
         if box is not None:
             x1, y1, x2, y2 = box
-            self.canvas.configure(scrollregion=(x1 - 8, y1 - 8, x2 + 8, y2 + 8))
+            self.canvas.configure(scrollregion=(x1 - PAD, y1 - PAD, x2 + PAD, y2 + PAD))
 
     def _bind_zoom(self) -> None:
         modifier = "Command" if sys.platform == "darwin" else "Control"

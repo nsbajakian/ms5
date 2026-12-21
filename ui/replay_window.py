@@ -35,10 +35,13 @@ from game import (
 from game.whynot import why_not
 from solver import KnowledgeState
 
+from . import widgets
 from .board_view import BoardView
-from .darkmode import enable_dark_title_bar
 from .theme import (
+    FONT_SMALL,
+    GAP,
     HEAT_COLORS,
+    PAD,
     REPLAY_ARROW,
     REPLAY_FATAL,
     REPLAY_FORCED,
@@ -98,9 +101,9 @@ class ReplayWindow:
         self._analyzer = ReplayAnalyzer(board, moves)
         self._clicks = describe_clicks(board, moves)
 
-        self.window = tk.Toplevel(root)
-        self.window.title("Replay analysis")
-        self.window.configure(bg=theme.background)
+        self.window = widgets.window(
+            root, theme, "Replay analysis", resizable=True, transient=False
+        )
         self.show_probability = tk.BooleanVar(value=False, master=self.window)
         self.show_heat = tk.BooleanVar(value=False, master=self.window)
         self.show_proof = tk.BooleanVar(value=False, master=self.window)
@@ -111,10 +114,11 @@ class ReplayWindow:
         self._proof = ProofBoard(board, stages)
         self._differences = differences(board.grid, player_stages(moves), stages)
         self._build_controls()
-        self.body = tk.Frame(self.window, bg=theme.background)
-        self.body.pack()
+        widgets.button_row(self.window, theme, close=self.window.destroy)
+        self.body = widgets.section(self.window, theme)
+        self.body.pack_configure(fill="none", pady=(PAD, 0))
         self.board_view = BoardView(self.body, theme, cell_size)
-        self.board_view.canvas.pack_configure(side="left", anchor="n")
+        self.board_view.canvas.pack_configure(side="left", anchor="n", padx=0)
         self.board_view.resize(self.state.grid)
         self.board_view.canvas.bind("<Button-1>", self._clicked)
         # "Why not?": the next click on the board asks about that cell.
@@ -122,23 +126,12 @@ class ReplayWindow:
         self._build_proof_column(max(PROOF_CELL_MIN, cell_size // 2))
         self.legend = self._build_legend()
         # A proof can take several steps, so the text scrolls.
-        text_frame = tk.Frame(self.window, bg=theme.background)
-        text_frame.pack(fill="both", expand=True, padx=8, pady=(0, 8))
-        self.panel = tk.Text(
-            text_frame,
-            height=12,
-            width=60,
-            wrap="word",
-            bg=theme.hidden,
-            fg=theme.text,
-            relief="flat",
-            padx=6,
-            pady=4,
-        )
-        scroll = tk.Scrollbar(text_frame, command=self.panel.yview)
-        self.panel.configure(yscrollcommand=scroll.set, state="disabled")
-        scroll.pack(side="right", fill="y")
-        self.panel.pack(side="left", fill="both", expand=True)
+        text_frame = widgets.section(self.window, theme)
+        text_frame.pack_configure(fill="both", expand=True, pady=(PAD, 0))
+        holder = widgets.frame(text_frame, theme)
+        holder.pack(fill="both", expand=True)
+        self.panel = widgets.text_panel(holder, theme, height=12, width=60)
+        widgets.scrolled(self.panel)
         self.text_frame = text_frame
 
         self.window.bind("<Left>", lambda _e: self.step(-1))
@@ -147,7 +140,6 @@ class ReplayWindow:
         self.window.bind("<End>", lambda _e: self.go(self.state.length))
         self.window.bind("<space>", lambda _e: self.toggle_play())
         self.window.bind("<Destroy>", self._destroyed)
-        enable_dark_title_bar(self.window)
 
         self._thread = threading.Thread(target=self._work, daemon=True)
         self._thread.start()
@@ -156,65 +148,36 @@ class ReplayWindow:
 
     def _build_controls(self) -> None:
         theme = self.theme
-        bar = tk.Frame(self.window, bg=theme.background)
-        bar.pack(fill="x", padx=8, pady=8)
+        bar = widgets.section(self.window, theme, first=True)
+        steps = widgets.frame(bar, theme)
+        steps.pack(fill="x")
         for label, command in (
             ("|<", lambda: self.go(0)),
             ("<", lambda: self.step(-1)),
             (">", lambda: self.step(1)),
             (">|", lambda: self.go(self.state.length)),
         ):
-            tk.Button(bar, text=label, width=3, command=command).pack(side="left")
-        self.play_button = tk.Button(
-            bar, text="Play", width=6, command=self.toggle_play
-        )
-        self.play_button.pack(side="left", padx=(6, 0))
-        self.slider = tk.Scale(
-            bar,
-            from_=0,
-            to=self.state.length,
-            orient="horizontal",
-            showvalue=False,
-            length=240,
-            bg=theme.background,
-            fg=theme.text,
-            highlightthickness=0,
-            command=lambda value: self.go(int(value)),
-        )
-        self.slider.pack(side="left", padx=8)
-        tk.Checkbutton(
-            bar,
-            text="Probabilities",
-            variable=self.show_probability,
-            command=self.refresh,
-            bg=theme.background,
-            fg=theme.text,
-            selectcolor=theme.hidden,
-            activebackground=theme.background,
-            activeforeground=theme.text,
-        ).pack(side="left")
+            widgets.button(steps, label, command, width=3).pack(
+                side="left", padx=(0, GAP)
+            )
+        self.play_button = widgets.button(steps, "Play", self.toggle_play, width=6)
+        self.play_button.pack(side="left")
+        self.slider = widgets.Slider(steps, self.state.length, self.go)
+        self.slider.widget.pack(side="left", padx=PAD)
+        self.status = widgets.label(steps, theme, secondary=True)
+        self.status.pack(side="right")
+        shows = widgets.frame(bar, theme)
+        shows.pack(fill="x", pady=(GAP, 0))
+        widgets.label(shows, theme, "Show:", secondary=True).pack(side="left")
         for label, variable in (
+            ("Probabilities", self.show_probability),
             ("Thinking time", self.show_heat),
             ("Proof's run", self.show_proof),
         ):
-            tk.Checkbutton(
-                bar,
-                text=label,
-                variable=variable,
-                command=self.refresh,
-                bg=theme.background,
-                fg=theme.text,
-                selectcolor=theme.hidden,
-                activebackground=theme.background,
-                activeforeground=theme.text,
-            ).pack(side="left")
-        tk.Button(bar, text="Why not?", command=self.ask_why_not).pack(
-            side="left", padx=(6, 0)
-        )
-        self.status = tk.Label(
-            bar, text="", bg=theme.background, fg=theme.text, anchor="e"
-        )
-        self.status.pack(side="right")
+            widgets.check(shows, label, variable, self.refresh).pack(
+                side="left", padx=(PAD, 0)
+            )
+        widgets.button(shows, "Why not?", self.ask_why_not).pack(side="right")
 
     def ask_why_not(self) -> None:
         """Answer "why not?" for the next cell clicked on the board."""
@@ -246,37 +209,30 @@ class ReplayWindow:
         # The proof's run: a small board and the list of differences,
         # packed beside the main board only while the toggle is on.
         theme = self.theme
-        self.proof_column = tk.Frame(self.body, bg=theme.background)
-        self.proof_label = tk.Label(
-            self.proof_column, text="", bg=theme.background, fg=theme.text
-        )
-        self.proof_label.pack(anchor="w")
+        self.proof_column = widgets.frame(self.body, theme)
+        self.proof_label = widgets.label(self.proof_column, theme, secondary=True)
+        self.proof_label.pack(anchor="w", padx=PAD, pady=(0, GAP))
         self.proof_view = BoardView(self.proof_column, theme, cell_size)
         self.proof_view.resize(self._proof.grid)
-        self.proof_list = tk.Text(
-            self.proof_column,
-            height=6,
-            width=34,
-            wrap="word",
-            bg=theme.hidden,
-            fg=theme.text,
-            relief="flat",
-            padx=6,
-            pady=4,
+        self.proof_view.canvas.pack_configure(anchor="w")
+        self.proof_list = widgets.text_panel(
+            self.proof_column, theme, height=6, width=34
         )
-        self.proof_list.pack(fill="x", padx=8, pady=(0, 4))
+        self.proof_list.pack(fill="x", padx=PAD)
         lines = [describe_difference(d, self._proof.grid) for d in self._differences]
-        self.proof_list.insert("1.0", "\n".join(lines) or NO_DIFFERENCE)
-        self.proof_list.configure(state="disabled")
+        widgets.set_text(self.proof_list, "\n".join(lines) or NO_DIFFERENCE)
 
     def _build_legend(self) -> tk.Frame:
         # One swatch per level of the heatmap, quick to slow.
         theme = self.theme
-        legend = tk.Frame(self.window, bg=theme.background)
+        legend = widgets.frame(self.window, theme)
+        widgets.label(legend, theme, "Thinking time:", secondary=True).pack(
+            side="left", padx=(0, GAP)
+        )
         for color, text in zip(HEAT_COLORS, self._heat.legend, strict=True):
-            tk.Label(legend, text=text, bg=color, fg="#D0D4DA", padx=4).pack(
-                side="left"
-            )
+            swatch = widgets.label(legend, theme, text, font=FONT_SMALL)
+            swatch.configure(bg=color, fg=theme.strong, padx=GAP)
+            swatch.pack(side="left")
         return legend
 
     # Navigation.
@@ -350,13 +306,15 @@ class ReplayWindow:
         # Show or hide the legend and the proof's column, and bring the
         # proof's board level with the player's share of open cells.
         if self.show_heat.get():
-            self.legend.pack(before=self.text_frame, pady=(0, 4))
+            self.legend.pack(
+                before=self.text_frame, anchor="w", padx=PAD, pady=(PAD, 0)
+            )
         else:
             self.legend.pack_forget()
         if not self.show_proof.get():
             self.proof_column.pack_forget()
             return
-        self.proof_column.pack(side="left", anchor="n", padx=(0, 8))
+        self.proof_column.pack(side="left", anchor="n", padx=(PAD, 0))
         self._proof.show(opened)
         safe = self.state.grid.size - self.state.board.mine_count
         self.proof_label.configure(text=f"The proof's run: {opened} of {safe} cells")
@@ -420,10 +378,7 @@ class ReplayWindow:
         return f"End of the game. {text} {self._clicks}".rstrip()
 
     def _say(self, text: str) -> None:
-        self.panel.configure(state="normal")
-        self.panel.delete("1.0", "end")
-        self.panel.insert("1.0", text)
-        self.panel.configure(state="disabled")
+        widgets.set_text(self.panel, text)
 
     # Background analysis.
 
