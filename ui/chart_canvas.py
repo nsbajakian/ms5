@@ -18,6 +18,9 @@ from .theme import (
     CHART_COLORS,
     CHART_GRID,
     CHART_STREAK_COLORS,
+    FONT_BODY,
+    FONT_HEADING,
+    FONT_SMALL,
     Theme,
 )
 
@@ -69,11 +72,18 @@ class ChartCanvas:
         height = max(self.canvas.winfo_height(), round(self._height * self._scale) // 2)
         if chart is None or not chart.has_data:
             text = message if chart is None else chart.empty
-            self._text(width / 2, height / 2, text, "center", size=12)
+            self._text(width / 2, height / 2, text, "center", font=FONT_BODY)
             return
         s = self._scale
         box = (LEFT * s, TOP * s, width - RIGHT * s, height - BOTTOM * s)
-        self._text(box[0], 12 * s, f"{chart.title} ({chart.y_label})", "w", bold=True)
+        self._text(
+            box[0],
+            12 * s,
+            f"{chart.title} ({chart.y_label})",
+            "w",
+            font=FONT_HEADING,
+            strong=True,
+        )
         self._axes(chart, box)
         colors = (
             CHART_STREAK_COLORS if chart.kind is ChartKind.STREAKS else CHART_COLORS
@@ -102,13 +112,15 @@ class ChartCanvas:
         for y in chart.y_ticks:
             py = to_pixels(chart.x_range[0], y)[1]
             self.canvas.create_line(left, py, right, py, fill=CHART_GRID, tags=TAG)
-            self._text(left - 6 * self._scale, py, f"{y:g}", "e")
+            self._text(left - 6 * self._scale, py, f"{y:g}", "e", secondary=True)
         for x in chart.x_ticks:
             px = to_pixels(x, chart.y_range[0])[0]
             self.canvas.create_line(
                 px, bottom, px, bottom + 4 * self._scale, fill=CHART_AXIS, tags=TAG
             )
-            self._text(px, bottom + 14 * self._scale, f"{x:g}", "center")
+            self._text(
+                px, bottom + 14 * self._scale, f"{x:g}", "center", secondary=True
+            )
         self.canvas.create_line(left, top, left, bottom, fill=CHART_AXIS, tags=TAG)
         self.canvas.create_line(left, bottom, right, bottom, fill=CHART_AXIS, tags=TAG)
         if chart.y_range[0] < 0:
@@ -175,15 +187,14 @@ class ChartCanvas:
         text: str,
         anchor: Anchor,
         *,
-        size: int = 10,
-        bold: bool = False,
+        font: str = FONT_SMALL,
+        secondary: bool = False,
+        strong: bool = False,
     ) -> int:
+        theme = self._theme
+        color = theme.secondary if secondary else theme.text
+        if strong:
+            color = theme.strong
         return self.canvas.create_text(
-            x,
-            y,
-            text=text,
-            anchor=anchor,
-            fill=self._theme.text,
-            font=("TkDefaultFont", size, "bold" if bold else "normal"),
-            tags=TAG,
+            x, y, text=text, anchor=anchor, fill=color, font=font, tags=TAG
         )

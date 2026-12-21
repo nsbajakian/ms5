@@ -1005,7 +1005,14 @@ def build_steps(smoke: Smoke) -> None:
             "replay board can show probabilities and play",
             window.board_view.canvas.winfo_exists() == 1,
         )
+        window.slider.widget.set(2)
+        moved = window.state.position
         window.go(1)
+        smoke.check(
+            "the replay slider moves the replay and follows the buttons",
+            moved == 2 and window.slider.get() == 1,
+            (moved, window.slider.get()),
+        )
         window.ask_why_not()
         hidden = min(set(window.state.grid.cells()) - window.state.revealed.keys())
         size = window.board_view.cell_size
@@ -1223,7 +1230,7 @@ def build_steps(smoke: Smoke) -> None:
         smoke.check("closed", not window.window.winfo_exists())
 
     def charts_window() -> None:
-        from game.charts import HISTORY_CHARTS
+        from game.charts import HISTORY_CHARTS, RANGES
         from ui.app import CHARTS_LABEL, GAME_MENU
         from ui.charts_window import NO_GAMES, TAG, ChartsWindow
 
@@ -1253,11 +1260,11 @@ def build_steps(smoke: Smoke) -> None:
                 f"the {kind.value} chart draws something",
                 bool(window.canvas.find_withtag(TAG)),
             )
-        window.range_var.set(window.range_labels[-1])
+        window.range.set(RANGES[-1][1])
         window.refresh()
         smoke.check("a range change redraws", bool(window.canvas.find_withtag(TAG)))
-        if window.choices:
-            window.mode_var.set(window.choices[0].label)
+        if window.mode is not None:
+            window.mode.set(window.choices[0].key)
             window.refresh()
             smoke.check("switching mode redraws", bool(drawn(window)))
         window.close()
@@ -2351,10 +2358,11 @@ def build_steps(smoke: Smoke) -> None:
             "the editor opens on an empty 9 by 9 board",
             int(canvas.cget("width")) == 9 * size
             and window.text.get().startswith("9 by 9, 0 mines. Right-click")
-            and window.saved.get() == "No saved boards"
-            and str(window.open_button.cget("state")) == "disabled"
-            and str(window.play_button.cget("state")) == "disabled"
-            and str(window.proof_button.cget("state")) == "disabled",
+            and window.saved.variable.get() == "No saved boards"
+            and window.saved.widget.instate(["disabled"])
+            and window.open_button.instate(["disabled"])
+            and window.play_button.instate(["disabled"])
+            and window.proof_button.instate(["disabled"]),
             window.text.get(),
         )
         window.width.set("5")
@@ -2392,8 +2400,8 @@ def build_steps(smoke: Smoke) -> None:
             and len(outlines) == len(verdict.stuck) + 1 + 7
             and bool(shaded)
             and fill == app.theme.hidden
-            and str(window.play_button.cget("state")) == "disabled"
-            and str(window.proof_button.cget("state")) == "normal",
+            and window.play_button.instate(["disabled"])
+            and not window.proof_button.instate(["disabled"]),
             window.text.get(),
         )
         window.play()
@@ -2416,7 +2424,7 @@ def build_steps(smoke: Smoke) -> None:
             "a no-guess board names its highest rule",
             "No-guess. The highest rule it needs is Global (tier 3)"
             in window.text.get()
-            and str(window.play_button.cget("state")) == "normal",
+            and not window.play_button.instate(["disabled"]),
             window.text.get(),
         )
         verdict = window.editor.verdict
@@ -2441,6 +2449,7 @@ def build_steps(smoke: Smoke) -> None:
             saved
             and app.boards.names == ["Smoke board"]
             and window.saved.get() == "Smoke board"
+            and not window.open_button.instate(["disabled"])
             and (smoke.workdir / "boards.json").exists(),
             app.boards.names,
         )

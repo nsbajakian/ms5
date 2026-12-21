@@ -22,6 +22,13 @@ The version is set in `game/version.py`.
   each of them (in Preferences, while a key is being changed, Escape
   still cancels the change). Drop-down lists show display names
   ("Beginner", not "beginner"). Preferences is shorter.
+- Replay analysis, the board editor, Charts and the proof graph share
+  that look too: dark buttons, check boxes, radio buttons, drop-down
+  lists, fields, sliders and scroll bars, a Close button at the bottom
+  right, and Escape to close. Replay's toggles are on a row of their
+  own, and its text is in the proportional font. The editor groups its
+  controls under Size and Saved boards, and Play is its main button.
+  Chart axes use the caption color.
 - Fixed the 0.3.0 known issue: the UI smoke test sends the right click
   as button 2 on macOS, so it passes there again.
 
