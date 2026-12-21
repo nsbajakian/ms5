@@ -384,6 +384,14 @@ def test_click_summary_compares_with_the_minimum() -> None:
         "Clicks: 2; opening every safe cell takes at least 2."
     )
     assert describe_clicks(ONE_TWO_ONE, ()) == ""
+    # The last move decides a loss, not the second one (here a flag).
+    flagged = play(ONE_TWO_ONE, ONE_TWO_ONE_CLICK)
+    flagged.toggle_flag(2, 2.0)
+    flagged.reveal(0, 3.0)
+    assert len(flagged.moves) == 3
+    assert describe_clicks(ONE_TWO_ONE, flagged.moves) == (
+        "Clicks: 2; opening every safe cell takes at least 2."
+    )
 
 
 def marked(board: Board, click: int, *cells: int) -> Game:

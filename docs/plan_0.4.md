@@ -7,10 +7,10 @@ reviewed and merged before the next starts. Changes go under
 `## Unreleased` in `CHANGELOG.md`.
 
 ## Status (2026-12-21)
-- Phases 1 to 4 are in pull request #14 (one pull request, since
-  Phase 1's mutation baseline came last).
-- Phases 5 and 6 (hex boards) are done on `main-ero913`, in the pull
-  request after #14. Choices made there:
+- Every phase is merged, all six in pull request #14 (one pull
+  request, since Phase 1's mutation baseline came last and the hex
+  phases followed on the same branch).
+- Choices made for hex boards (Phases 5 and 6):
   - Hex presets (`HEX_PRESETS`) keep the square sizes; the floors are
     lower, since boards rarely need more than Zero and Full with six
     neighbors. Intermediate 44 mines, 1–2 Subset steps and no Overlap;

@@ -123,6 +123,9 @@ def test_difficulty_maxima() -> None:
     assert capped.deficit_from_counts([5, 0, 4, 0, 0, 0]) == 2
     assert capped.deficit_from_counts([5, 0, 1, 1, 0, 0]) == 1
     assert capped.deficit_from_counts([5, 0, 0, 0, 0, 0]) == 1
+    # A count per rule, no fewer: a short list is refused, not truncated.
+    with pytest.raises(ValueError):
+        capped.deficit_from_counts([5, 0, 2, 0, 0])
     # Intermediate stays below Advanced's floor on both counts.
     inter = PRESETS[Level.INTERMEDIATE].difficulty
     adv = PRESETS[Level.ADVANCED].difficulty
