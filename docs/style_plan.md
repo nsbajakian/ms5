@@ -115,6 +115,24 @@ about 30 tool calls, medium about 30 to 80.
    `CLAUDE.md`, and put the before/after contact sheets in the pull
    request.
 
+## Status
+- **Phase 1 done** (2026-12-21). Tokens and spacing in `ui/theme.py`;
+  the ttk theme and named fonts in `ui/style.py`, installed by `App`;
+  helpers in `ui/widgets.py`; `tools/ui_gallery.py`,
+  `tools/audit_style.py` (report only, in `lint`: 238 findings in 20
+  files to start) and `tools/style_sample.py`, a window with one of
+  each control for a quick look on any platform. The "before" contact
+  sheets are in `docs/style/before/`. No window changed yet.
+- Next: Phase 2, the main window.
+
+## Notes for the later phases
+- Named fonts are created through Tcl (`font create`): a
+  `tkinter.font.Font` object deletes its font when garbage collected.
+- In `clam`, a button's border shows only with `relief="raised"`; the
+  theme sets matching light and dark colors so it stays flat.
+- The Linux CI and this container use Tk's core X11 fonts (no Xft), so
+  font sizes in screenshots are approximate there.
+
 ## Risks
 - ttk changes some widget APIs the smoke test pokes at (state, values
   of combo boxes). Each phase updates the smoke test with the windows

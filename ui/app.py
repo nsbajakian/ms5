@@ -82,6 +82,7 @@ from .scaling import (
 from .sitting_window import SittingWindow
 from .stats_window import open_stats_window
 from .status_bar import StatusBar
+from .style import install as install_style
 from .theme import Theme
 from .week_window import WeekWindow
 from .whynot_window import WhyNotWindow
@@ -197,6 +198,7 @@ class App:
         self.theme = theme or Theme()
         enable_dpi_awareness()
         self.root = tk.Tk()
+        install_style(self.root, self.theme)
         self.root.title(self.theme.title)
         self.root.configure(bg=self.theme.background)
         self.root.resizable(False, False)

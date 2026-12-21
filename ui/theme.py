@@ -1,12 +1,38 @@
-"""Colors and fonts shared by every UI component.
+"""Colors, fonts and spacing shared by every UI component.
 
 The palette is muted and low-contrast on purpose, so the window sits
-quietly beside other dark-mode apps.
+quietly beside other dark-mode apps. Windows take every color from
+``Theme``, every font from the named fonts below (created by
+``ui.style.install``) and every padding from the spacing constants;
+``tools/audit_style.py`` reports styling written anywhere else.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
+from typing import Final
+
+# Spacing in pixels: between related controls, around a window's
+# content, and between sections.
+GAP: Final = 4
+PAD: Final = 8
+SECTION: Final = 16
+
+# Named Tk fonts, created by ``ui.style.install``. Sizes are in points,
+# so Tk scales them with the screen's DPI.
+FONT_BODY: Final = "ms5.body"
+FONT_SMALL: Final = "ms5.small"
+FONT_HEADING: Final = "ms5.heading"
+FONT_TITLE: Final = "ms5.title"
+FONT_MONO: Final = "ms5.mono"
+# Name: (base font whose family is used, size in points, weight).
+FONTS: Final = {
+    FONT_BODY: ("TkDefaultFont", 11, "normal"),
+    FONT_SMALL: ("TkDefaultFont", 10, "normal"),
+    FONT_HEADING: ("TkDefaultFont", 12, "bold"),
+    FONT_TITLE: ("TkDefaultFont", 14, "bold"),
+    FONT_MONO: ("TkFixedFont", 11, "normal"),
+}
 
 NUMBER_COLORS = {
     1: "#7891B0",
@@ -43,14 +69,36 @@ HEAT_COLORS = ("#2D3B52", "#3F4F6B", "#6A5A72", "#9A5F5F", "#C26A4A")
 
 @dataclass(frozen=True, slots=True)
 class Theme:
-    """Window title and colors."""
+    """Window title and colors.
+
+    Surfaces, from the window behind everything to a pressed button:
+    ``background``, ``panel`` (text panels, lists, input fields),
+    ``raised`` (button faces), ``hover`` and ``pressed``, with
+    ``outline`` for borders. Text comes in three strengths: ``strong``
+    (headings), ``text`` and ``secondary`` (captions, axes), plus
+    ``disabled``. The accents are one muted set that every feature
+    draws from: ``accent`` (selection, focus, information), ``success``,
+    ``caution`` and ``danger``. ``hidden``, ``opened`` and the rest are
+    the board's own colors.
+    """
 
     title: str = "Minesweeper"
     background: str = "#101114"
+    panel: str = "#16181C"
+    raised: str = "#22262C"
+    hover: str = "#2B3037"
+    pressed: str = "#343A42"
     hidden: str = "#1A1D22"
     opened: str = "#262A31"
     outline: str = "#333840"
+    strong: str = "#C4C8CE"
     text: str = "#9DA2A9"
+    secondary: str = "#6B7280"
+    disabled: str = "#4A505A"
+    accent: str = "#6F93C2"
+    success: str = "#6FA67C"
+    caution: str = "#C49A5C"
+    danger: str = "#C46A6A"
     flag: str = "#B0946A"
     mark: str = "#8A5252"
     note: str = "#52708A"
