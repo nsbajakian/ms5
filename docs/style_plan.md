@@ -1,0 +1,126 @@
+# Plan: one visual style for the whole UI
+
+Every window styles its own widgets today, so the app looks like
+several apps. This plan moves all styling into one place and then
+moves each window onto it. Generation, proofs and saves do not change,
+so the golden tests stay as they are.
+
+## What is wrong now (survey, 2026-12-21)
+Found by reading `ui/` and screenshotting every window from the smoke
+test under Xvfb.
+
+- **Buttons.** Every window uses plain `tk.Button` with Tk's default
+  light gray face, so bright gray slabs sit on the dark windows
+  (Preferences key buttons, This week, Probability training, Proof).
+  Disabled buttons are light gray too. On macOS `tk.Button` ignores
+  colors entirely. Only the Windows menu bar (`DarkMenuBar`) has dark
+  buttons, with its own private `_Palette`.
+- **Other controls.** `tk.Checkbutton` draws a box outline around each
+  label (Preferences, Replay). `tk.OptionMenu`, `tk.Spinbox`,
+  `tk.Entry`, `tk.Scale` and `tk.Scrollbar` keep their native light
+  look (Editor, Charts, Ratings, Probability training, Proof graph).
+  Option menus show raw values ("beginner") where the rest of the UI
+  says "Beginner".
+- **Fonts.** About 25 hand-written font tuples at sizes 10, 11, 12 and
+  14, bold or not, and many widgets with no font at all, which falls
+  back to each widget class's default. `tk.Text` panels (the main
+  explanation panel, Replay) default to the fixed-width font, so
+  monospaced and proportional text sit side by side.
+- **Spacing.** Paddings of 1, 2, 4, 6, 8, 10 and 12 pixels, chosen per
+  window; Preferences and This sitting use 12, the rest mostly 8.
+  Section headings in Preferences are smaller than the body text.
+- **Colors.** `ui/theme.py` holds a muted `Theme` plus loose module
+  constants in a much brighter set (`#6CA6FF`, `#6FCF7F`, `#FF5C5C`,
+  `#FFB347`), and ten color literals live outside it (`proof_graph.py`,
+  `replay_window.py`, `board_view.py`, `puzzle_window.py`).
+  `risk_color` yields neon green (`#50FF60`) beside the muted numbers.
+- **Windows and buttons rows.** Each window sets its own title, title
+  bar, background and resizing. Close buttons are bottom right
+  (Preferences), centered (Why not?) or missing; Escape closes some
+  windows and not others. Native `tk.Menu` (Linux, macOS) and message
+  boxes are left in the system's light colors.
+
+## Decided (confirmed by the user, 2026-12-21)
+1. **ttk with one custom theme** for controls: buttons, check and
+   radio buttons, entries, spin boxes, combo boxes (in place of
+   `tk.OptionMenu`), scales, scroll bars and progress bars. The theme
+   is built on `clam`, which honors colors on Windows, macOS and Linux,
+   so buttons are dark everywhere, and the custom Windows menu bar can
+   use the same button style. `tk.Canvas`, `tk.Text`, `tk.Listbox`
+   and plain frames and labels stay `tk`, colored from the theme.
+2. **Design tokens in `ui/theme.py`**, nothing styled anywhere else:
+   - Surfaces: window, panel, raised (button), hover, pressed, border.
+   - Text: primary, secondary (captions, axes), disabled.
+   - Accents, one muted set used by every feature: accent (blue),
+     success (green), caution (amber), danger (red), plus the
+     highlight set. The bright highlight and chart colors are toned
+     down to match the rest of the palette. Board highlights, replay verdicts, chart series,
+     the proof graph tiers and the heatmap all draw from it.
+   - Fonts: named Tk fonts `ms5.body`, `ms5.small`, `ms5.heading`,
+     `ms5.title`, `ms5.mono` (only for aligned numbers), created once
+     at startup and scaled with the DPI factor. Board fonts keep
+     following the cell size (`scaling.py`).
+   - Spacing: `GAP` 4, `PAD` 8, `SECTION` 16; nothing else.
+3. **Widget helpers in a new `ui/widgets.py`**: `window(parent,
+   title)` (background, dark title bar, transient, Escape closes), `section(parent, heading)`, `body_text`,
+   `button_row(parent, primary, *others)` with Close always last and
+   right-aligned, `text_panel` (proportional font, theme colors,
+   read-only), `scrolled(widget)`. Windows call these and pass no
+   colors or fonts.
+4. **Proportional text everywhere**, including the explanation and
+   replay panels; columns of numbers (statistics, ratings, proof list)
+   use `ms5.mono` or tab stops so they still line up.
+5. **Native parts that cannot be themed stay native**: message boxes
+   and file dialogs. Native menus get the theme's colors where the
+   platform allows it (Linux); macOS keeps the system menu bar.
+6. **A style audit**, `tools/audit_style.py`, in the `lint` stage: no
+   color literal, font tuple or `tk.Button`/`tk.Checkbutton`/
+   `tk.OptionMenu`/`tk.Scale`/`tk.Scrollbar`/`tk.Spinbox`/`tk.Entry`
+   outside `theme.py` and `widgets.py`, and only the spacing constants
+   as padding. Report-only until Phase 5, failing after.
+7. **A screenshot gallery**, `tools/ui_gallery.py`: runs the smoke
+   steps under a display, captures each window once, and writes PNGs
+   and a contact sheet to a folder given on the command line. Used for
+   before/after review in every phase; not a CI stage.
+
+## Phases
+Each phase is its own branch and pull request, reviewed and merged
+under the usual rules. Each ends with CI, the smoke test and a gallery
+run compared with the previous one. Sizes are rough: small is under
+about 30 tool calls, medium about 30 to 80.
+
+1. **Foundations (medium).** Tokens in `theme.py` (the existing `Theme`
+   fields keep their names where they mean the same thing), the ttk
+   theme, named fonts, `ui/widgets.py`, `tools/ui_gallery.py`, and
+   `tools/audit_style.py` in report-only mode. `App` installs the
+   theme at startup. No window changes yet, except that the existing
+   gallery output is kept as the "before" set.
+2. **Main window (medium).** Status bar, explanation panel
+   (`assist.py`), ghost strip, board view literals, the Windows menu
+   bar on the shared button style and `_Palette` removed, native menu
+   colors on Linux, the restart and pause buttons.
+3. **Small windows (medium).** Proof, This sitting, Skill ratings,
+   This week, Why not?, Preferences, Statistics: `widgets.window`,
+   sections, button rows, ttk controls, combo boxes with display names.
+4. **Large windows (medium to large).** Replay, Board editor, the
+   puzzle windows (Find the move, Flash quiz, Review, Lesson puzzles),
+   Lessons, Probability training and Calibration, Charts, Proof graph.
+   The smoke test changes where it reads Tk-only options (for example
+   `cget("state")` becomes `instate(["disabled"])`).
+5. **Canvas colors and enforcement (small to medium).** Board
+   highlights, replay verdicts, heatmap, chart series, proof graph
+   tiers and `risk_color` move to the muted accent set; check that
+   flags, warnings and highlights stay easy to tell apart at every
+   zoom level. Turn the style audit to failing, add a line about it to
+   `CLAUDE.md`, and put the before/after contact sheets in the pull
+   request.
+
+## Risks
+- ttk changes some widget APIs the smoke test pokes at (state, values
+  of combo boxes). Each phase updates the smoke test with the windows
+  it touches.
+- `clam` on macOS has not been seen in this project, and CI has no
+  macOS smoke run, so macOS gets a manual look from the user at the
+  end of Phase 2 and Phase 4.
+- Toning down the accents must not cost legibility: highlights and
+  warnings must still stand out against hidden and opened cells.
