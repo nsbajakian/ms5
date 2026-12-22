@@ -54,14 +54,14 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
   passes, before starting the next one. Always write the next
   session's prompt before suggesting /clear.
 
-## State (2026-12-21)
+## State (2026-12-22)
 
-v0.4.0 is released in `CHANGELOG.md` and `game/version.py` (crash
-log, macOS CI and builds, board codes, the `ms5` command-line tool,
-expected time, hex boards, scheduled mutation testing; `docs/plan_0.4.md`
-is complete and the mutation baseline is recorded). The `v0.4.0` tag
-waits for the user's go-ahead. Later changes go under a new
-`## Unreleased` heading at the top of `CHANGELOG.md`.
+v0.4.0 is published: the `v0.4.0` tag is on 9015043 and the GitHub
+release has the macOS and Windows builds. It added the crash log, macOS
+CI and builds, board codes, the `ms5` command-line tool, expected time,
+hex boards and scheduled mutation testing (`docs/plan_0.4.md` is
+complete and the mutation baseline is recorded). v0.5 has no plan yet.
+Later changes go under `## Unreleased` at the top of `CHANGELOG.md`.
 
 ## Facts the code does not explain
 
