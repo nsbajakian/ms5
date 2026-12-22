@@ -56,12 +56,12 @@ deviations. `docs/benchmarks.md` and `docs/mutation.md` hold measurements.
 
 ## State (2026-12-21)
 
-v0.3.0 is published (tag on `9059e7d`). `docs/plan_0.4.md` (v0.4.0:
-crash log, macOS CI and builds, board codes, the `ms5` command-line
-tool, expected time, hex boards, scheduled mutation testing) is
-complete: every phase is merged (pull request #14). v0.4.0 is not
-tagged yet; changes since 0.3.0 go under `## Unreleased` in
-`CHANGELOG.md`.
+v0.4.0 is released in `CHANGELOG.md` and `game/version.py` (crash
+log, macOS CI and builds, board codes, the `ms5` command-line tool,
+expected time, hex boards, scheduled mutation testing; `docs/plan_0.4.md`
+is complete and the mutation baseline is recorded). The `v0.4.0` tag
+waits for the user's go-ahead. Later changes go under a new
+`## Unreleased` heading at the top of `CHANGELOG.md`.
 
 ## Facts the code does not explain
 
